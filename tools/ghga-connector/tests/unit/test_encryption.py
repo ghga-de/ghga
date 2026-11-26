@@ -312,4 +312,4 @@ def test_process_file_reuses_parts_given_back(
     assert sizes[-1] == total - part_size * (len(sizes) - 1)
     full_parts = [part for part in yielded if len(part) == part_size]
     assert len({id(part) for part in full_parts}) == min(in_flight, len(full_parts))
-    assert encryptor._free.empty()
+    assert encryptor._reusable_buffers.empty()

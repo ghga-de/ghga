@@ -35,13 +35,13 @@ from ghga_connector.core.crypt.checksums import Checksums
 
 FileProcessor = Generator[tuple[int, bytearray], Any, None]
 
+
 SEGMENT_SIZE = crypt4gh.lib.SEGMENT_SIZE
-# Each encrypted segment carries its nonce in front and its MAC behind
 NONCE_SIZE = 12
 SEGMENT_OVERHEAD = crypt4gh.lib.CIPHER_DIFF
-# How much plaintext is read at a time: whole segments, so that only the file's last
-#  segment can be short
-READ_SEGMENTS = 64
+# The plaintext is read 64 segments (4 MiB) at a time, so that reading, hashing and
+#  drawing nonces happen once per read rather than once per segment.
+READ_BUFFER_SIZE = 64 * SEGMENT_SIZE
 
 
 def _read_full(file: BufferedReader, buffer: memoryview) -> int:
@@ -82,12 +82,10 @@ class Crypt4GHEncryptor:
         )
 
         # Full-size part buffers given back after their upload, for the next parts.
-        #  A new bytearray is zero-filled and, at this size, fresh memory from the
-        #  kernel, which a reused buffer skips. Filled on the event loop and emptied
-        #  on the encryption worker, hence the thread-safe queue.
-        self._free: queue.SimpleQueue[bytearray] = queue.SimpleQueue()
+        # Filled on the event loop and emptied  on the encryption worker, hence the thread-safe queue.
+        self._reusable_buffers: queue.SimpleQueue[bytearray] = queue.SimpleQueue()
         self._full_parts = self.expected_ciphertext_size // part_size
-        self._full_parts_taken = 0
+        self._full_parts_started = 0
 
         # Decode the Data Hub public key
         self._data_hub_public_key = base64.b64decode(
@@ -110,15 +108,16 @@ class Crypt4GHEncryptor:
         return self._ciphertext_size
 
     def give_back(self, part: bytearray) -> None:
-        """Take back a part that nothing reads any more, to reuse its buffer.
+        """Hand back a part's buffer for a later part to reuse.
 
-        Only call this once the part's upload and hashes are done. A buffer is kept
-        only while the file still needs as many full-size parts as are kept, so none
-        sits idle until the file ends.
+        Call this only once the part's upload and hashes are done, because a later
+        part overwrites the buffer.
         """
-        wanted = self._full_parts - self._full_parts_taken - self._free.qsize()
+        wanted = (
+            self._full_parts - self._full_parts_started - self._reusable_buffers.qsize()
+        )
         if len(part) == self._part_size and wanted > 0:
-            self._free.put(part)
+            self._reusable_buffers.put(part)
 
     def _new_part(self) -> bytearray:
         """Return the buffer for the next part, sized to what is left of the file.
@@ -130,9 +129,9 @@ class Crypt4GHEncryptor:
         left = self.expected_ciphertext_size - self._ciphertext_size
         if 0 < left < self._part_size:
             return bytearray(left)
-        self._full_parts_taken += 1
+        self._full_parts_started += 1
         try:
-            return self._free.get_nowait()
+            return self._reusable_buffers.get_nowait()
         except queue.Empty:
             return bytearray(self._part_size)
 
@@ -147,14 +146,13 @@ class Crypt4GHEncryptor:
     def process_file(self, *, file: BufferedReader) -> FileProcessor:
         """Encrypt the file part by part, yielding each part's number and content.
 
-        The plaintext is read a few MiB at a time into one reused buffer, and each
-        segment is encrypted straight into the current part behind its nonce. Only a
-        segment that crosses the end of a part goes through a scratch buffer, to be
-        split between that part and the next. The envelope opens the first part.
-        Each part's buffer comes from those given back by `give_back`, if any.
+        The plaintext is read `READ_BUFFER_SIZE` at a time into one reused buffer,
+        and each segment is encrypted straight into the current part behind its
+        nonce. Only a segment that crosses the end of a part goes through a scratch
+        buffer, to be split between that part and the next.
         """
         cipher = ChaCha20Poly1305(self._file_secret)
-        plain = memoryview(bytearray(READ_SEGMENTS * SEGMENT_SIZE))
+        plain = memoryview(bytearray(READ_BUFFER_SIZE))
         scratch = memoryview(bytearray(SEGMENT_SIZE + SEGMENT_OVERHEAD))
 
         part = self._new_part()

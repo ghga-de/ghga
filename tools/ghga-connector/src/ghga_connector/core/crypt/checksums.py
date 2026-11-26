@@ -29,11 +29,7 @@ def sha256_hex(data: bytes | bytearray) -> str:
 
 
 class Checksums:
-    """Container for checksum calculation
-
-    The plaintext SHA-256 grows as the file is read. The hashes of the encrypted parts
-    are set per part number, in any order, and read back in part order.
-    """
+    """Container for checksum calculation."""
 
     def __init__(self):
         self.decrypted_sha256 = hashlib.sha256()
