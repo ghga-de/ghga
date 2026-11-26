@@ -23,6 +23,7 @@ import signal
 import weakref
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
@@ -34,6 +35,7 @@ from ghga_connector import exceptions
 from ghga_connector.constants import BATCH_RETRY_BACKOFF_SEC
 from ghga_connector.core.crypt.checksums import Checksums
 from ghga_connector.core.crypt.encryption import Crypt4GHEncryptor
+from ghga_connector.core.termination import TerminatedError, cancel_on_termination
 from ghga_connector.core.uploading import batch_processing
 from ghga_connector.core.uploading.batch_processing import (
     _MAX_NAME_WIDTH,
@@ -114,6 +116,45 @@ async def test_upload_files_from_list_deletes_on_errors(error: BaseException):
                 my_private_key=SecretBytes(b"\x00" * 32),
                 max_concurrent_uploads=1,
             )
+
+        mock_uploader.delete_file.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        exceptions.CreateFileUploadError(
+            file_alias="test-file", exception=RuntimeError("something went wrong")
+        ),
+        KeyboardInterrupt(),
+    ],
+)
+async def test_upload_files_from_list_deletes_before_reporting(error: BaseException):
+    """A failed or aborted file is deleted before any message about it, so a message
+    that cannot be written, e.g. to a pipe whose reader is gone, cannot skip that.
+    """
+    with NamedTemporaryFile() as f:
+        file_info = make_file_info_for_upload(path=Path(f.name))
+        mock_uploader = make_mock_uploader(upload_raises=error)
+
+        with (
+            patch(
+                "ghga_connector.core.uploading.batch_processing.Uploader",
+                return_value=mock_uploader,
+            ),
+            patch("ghga_connector.core.uploading.batch_processing.Crypt4GHEncryptor"),
+            patch(
+                "ghga_connector.core.uploading.batch_processing.CLIMessageDisplay"
+            ) as mock_display,
+        ):
+            mock_display.failure.side_effect = BrokenPipeError(32, "Broken pipe")
+            with pytest.raises(BrokenPipeError):
+                await upload_files_from_list(
+                    upload_client=AsyncMock(),
+                    file_info_list=[file_info],
+                    my_private_key=SecretBytes(b"\x00" * 32),
+                    max_concurrent_uploads=1,
+                )
 
         mock_uploader.delete_file.assert_called_once()
 
@@ -630,6 +671,103 @@ async def test_run_batch_upload_stops_when_box_listing_fails():
 
     fake_batch_cycle.assert_not_called()
     mock_display.failure.assert_called_once_with("Batch upload failed: listing failed")
+
+
+@pytest.mark.parametrize("overwrite", [True, False])
+async def test_run_batch_upload_restarts_unfinished_only_with_overwrite(
+    overwrite: bool,
+):
+    """A file whose upload in the box is unfinished is skipped with a hint, unless
+    overwrite is set, which restarts it. Uploaded files are skipped either way.
+    """
+    with NamedTemporaryFile() as f1, NamedTemporaryFile() as f2:
+        file_infos = [
+            make_file_info_for_upload(path=Path(f1.name), alias="interrupted"),
+            make_file_info_for_upload(path=Path(f2.name), alias="done"),
+        ]
+        upload_client = _make_upload_client(
+            [
+                UploadedFileInfo(file_id=uuid4(), alias="interrupted", state="init"),
+                UploadedFileInfo(file_id=uuid4(), alias="done", state="interrogated"),
+            ]
+        )
+
+        captured: list[list[str]] = []
+
+        async def fake_batch_cycle(*, file_info_list, **_kwargs):
+            captured.append([fi.alias for fi in file_info_list])
+            return BatchPassResult(failed=[], halted=False)
+
+        with (
+            patch(
+                "ghga_connector.core.uploading.batch_processing.upload_files_from_list",
+                fake_batch_cycle,
+            ),
+            patch(
+                "ghga_connector.core.uploading.batch_processing.CLIMessageDisplay"
+            ) as mock_display,
+        ):
+            await run_batch_upload(
+                upload_client=upload_client,
+                file_info_list=file_infos,
+                my_private_key=SecretBytes(b"\x00" * 32),
+                max_concurrent_uploads=1,
+                max_retries=0,
+                overwrite=overwrite,
+            )
+
+    messages = " ".join(
+        str(call.args[0]) for call in mock_display.display.call_args_list
+    )
+    if overwrite:
+        assert captured == [["interrupted"]]
+        assert "Restarting 1 file(s)" in messages
+    else:
+        assert captured == []
+        assert "--overwrite" in messages
+        # Not every file is uploaded, so no success is reported
+        mock_display.success.assert_not_called()
+
+
+async def test_run_batch_upload_names_the_unfinished_files_it_left():
+    """Without overwrite, the summary names the files skipped for an unfinished upload
+    and reports no success, even when every other file was uploaded.
+    """
+    with NamedTemporaryFile() as f1, NamedTemporaryFile() as f2:
+        file_infos = [
+            make_file_info_for_upload(path=Path(f1.name), alias="interrupted"),
+            make_file_info_for_upload(path=Path(f2.name), alias="fresh"),
+        ]
+        upload_client = _make_upload_client(
+            [UploadedFileInfo(file_id=uuid4(), alias="interrupted", state="init")]
+        )
+
+        async def fake_batch_cycle(**_kwargs):
+            return BatchPassResult(failed=[], halted=False)
+
+        with (
+            patch(
+                "ghga_connector.core.uploading.batch_processing.upload_files_from_list",
+                fake_batch_cycle,
+            ),
+            patch(
+                "ghga_connector.core.uploading.batch_processing.CLIMessageDisplay"
+            ) as mock_display,
+        ):
+            await run_batch_upload(
+                upload_client=upload_client,
+                file_info_list=file_infos,
+                my_private_key=SecretBytes(b"\x00" * 32),
+                max_concurrent_uploads=1,
+                max_retries=0,
+            )
+
+    failures = " ".join(
+        str(call.args[0]) for call in mock_display.failure.call_args_list
+    )
+    assert "were not uploaded because their upload in the box is unfinished" in failures
+    assert "interrupted" in failures
+    mock_display.success.assert_not_called()
 
 
 @pytest.mark.parametrize("overwrite", [True, False])
@@ -1485,6 +1623,73 @@ async def test_run_batch_upload_retries_all_but_refused_files(tmp_path: Path):
     assert not any("Batch upload complete" in message for message in successes)
 
 
+async def test_sigterm_deletes_every_file_in_flight(tmp_path: Path):
+    """SIGTERM stops a pass with several files in flight as Ctrl+C does."""
+    file_infos = make_files_in_flight(tmp_path, {f"file-{i}": 3 for i in range(4)})
+    client = RecordingUploadClient(part_seconds=10, delete_seconds=0.05)
+
+    async def send_sigterm_once_parts_fly():
+        await client.parts_started.wait()
+        await asyncio.sleep(0.05)
+        os.kill(os.getpid(), signal.SIGTERM)
+
+    sender = asyncio.create_task(send_sigterm_once_parts_fly())
+    with pytest.raises(TerminatedError):
+        await cancel_on_termination(
+            upload_in_flight(client, file_infos, parts=6, files=3)
+        )
+    await sender
+
+    assert len(client.created) == 3
+    assert sorted(client.deleted) == sorted(client.created)
+
+
+async def test_sigterm_during_a_cleanup_lets_it_finish(tmp_path: Path):
+    """SIGTERM while a failed file's upload is deleted lets the deletion finish and
+    starts no further file.
+    """
+    file_infos = make_files_in_flight(tmp_path, {"failing": 2, "next": 2})
+    client = RecordingUploadClient(failing=("failing",), delete_seconds=0.2)
+
+    async def send_sigterm_once_the_deletion_starts():
+        await client.deletes_started.wait()
+        os.kill(os.getpid(), signal.SIGTERM)
+
+    sender = asyncio.create_task(send_sigterm_once_the_deletion_starts())
+    with pytest.raises(TerminatedError):
+        await cancel_on_termination(
+            upload_in_flight(client, file_infos, parts=2, files=1)
+        )
+    await sender
+
+    assert client.created == ["failing"]
+    assert client.deleted == ["failing"]
+
+
+async def test_sigterm_during_a_create_sends_no_further_create(tmp_path: Path):
+    """SIGTERM while UCS creates an upload stops the batch, and the files waiting for
+    their create send none. The stopped create may leave its upload, as the message
+    after it says.
+    """
+    file_infos = make_files_in_flight(tmp_path, {f"file-{i}": 2 for i in range(3)})
+    client = RecordingUploadClient(create_seconds=0.5)
+
+    async def send_sigterm_once_creates_start():
+        await client.creates_started.wait()
+        await asyncio.sleep(0.05)
+        os.kill(os.getpid(), signal.SIGTERM)
+
+    sender = asyncio.create_task(send_sigterm_once_creates_start())
+    with pytest.raises(TerminatedError):
+        await cancel_on_termination(
+            upload_in_flight(client, file_infos, parts=6, files=3)
+        )
+    await sender
+
+    assert len(client.created) == 1
+    assert client.deleted == []
+
+
 async def test_box_with_one_free_upload_slot_ends_the_batch(tmp_path: Path):
     """With four other uploads open in a box that accepts five, the batch uploads its
     files one at a time and then ends.
@@ -1585,7 +1790,7 @@ async def test_box_at_its_upload_limit_holds_files_back(tmp_path: Path):
 
 async def test_box_full_of_other_uploads_stops_the_pass(tmp_path: Path):
     """With the box full of uploads that are not the batch's, the pass stops and
-    says how to free the box, since nothing in the batch can free it.
+    names them, since nothing in the batch can free them.
     """
     file_infos = make_files_in_flight(tmp_path, {"one": 2, "two": 1})
     others = tuple(f"stale-{i}" for i in range(5))
@@ -1600,7 +1805,8 @@ async def test_box_full_of_other_uploads_stops_the_pass(tmp_path: Path):
     assert [fi.alias for fi in result.failed] == ["one", "two"]
     assert client.created == []
     [message] = [call.args[0] for call in display.failure.call_args_list]
-    assert "ghga-connector ubox" in message
+    assert "stale-0, stale-1, stale-2, stale-3, stale-4" in message
+    assert "--overwrite" in message
 
 
 async def test_other_429_keeps_its_retries(tmp_path: Path):
@@ -1627,6 +1833,39 @@ async def test_last_file_takes_the_part_slots_the_others_free(tmp_path: Path):
     await upload_in_flight(client, file_infos, parts=10, files=4)
 
     assert client.max_per_file == 10
+
+
+async def test_overwrite_restarts_unfinished_files_first(tmp_path: Path):
+    """With overwrite into a box at its limit, the batch's unfinished uploads restart
+    first, since UCS lets them replace their upload at the limit. The other files
+    follow as they end.
+    """
+    file_infos = make_files_in_flight(
+        tmp_path, {"s1": 1, "s2": 1, "n1": 2, "n2": 2, "n3": 2, "n4": 2}
+    )
+    client: Any = RecordingUploadClient(
+        open_limit=5, others_open=("s1", "s2", "other-1", "other-2", "other-3")
+    )
+
+    with (
+        patch(
+            "ghga_connector.core.uploading.batch_processing.Crypt4GHEncryptor",
+            side_effect=fake_encryptor,
+        ),
+        patch("ghga_connector.core.uploading.batch_processing.CLIMessageDisplay"),
+    ):
+        await run_batch_upload(
+            upload_client=client,
+            file_info_list=file_infos,
+            my_private_key=SecretBytes(b"\x00" * 32),
+            max_concurrent_uploads=10,
+            max_concurrent_files=4,
+            max_retries=0,
+            overwrite=True,
+        )
+
+    assert client.created[:2] == ["s1", "s2"]
+    assert sorted(client.completed) == sorted(fi.alias for fi in file_infos)
 
 
 async def test_box_full_of_other_uploads_ends_with_the_given_advice(tmp_path: Path):
