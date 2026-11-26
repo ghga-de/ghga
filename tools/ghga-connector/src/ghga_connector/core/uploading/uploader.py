@@ -201,20 +201,14 @@ class Uploader:
     async def _upload_file_part(
         self, file_processor: FileProcessor, encryption_pool: ThreadPoolExecutor
     ) -> None:
-        """Encrypt and upload a file part.
+        """Encrypt the next part of the file and upload it.
 
-        Fetches the next part from the file_processor. The part's URL is requested
-        while the part is encrypted: the single encryption worker serves the parts in
-        the order they were asked for, so the n-th request yields part n. Should the
-        number differ, the URL is dropped and the right one is fetched. The
-        part's MD5 and SHA-256 are computed in threads while it uploads, and recorded
-        once both are done.
+        The part's URL is fetched while the part is encrypted, and its hashes are
+        computed while it uploads. Its buffer then goes back to the encryptor.
 
         Raises:
-            UploadFileError: If there is a problem during content transfer.
+            UploadFileError: If encrypting or uploading the part fails.
             CancelledError: If the task is cancelled.
-            RequestFailedError: If the request fails without returning a response code.
-            UnexpectedError: If the status code is not 200.
         """
         async with self._part_slots:
             part_number = 0  # defined here so it can be used in the exception
@@ -235,6 +229,7 @@ class Uploader:
                             "The file processor stopped after an earlier part failed."
                         )
                     part_number, part = next_part
+                    # The URL was fetched for the number this part was expected to have
                     url = await url_task if part_number == expected_number else None
                 finally:
                     _discard(url_task)
@@ -252,9 +247,11 @@ class Uploader:
                         url=url,
                     ),
                 )
-                # Both are set in `.upload_file()`
+                # These are set in `.upload_file()`
                 self._checksums.set_part(part_number, md5=md5, sha256=sha256)
                 self._progress_bar.advance(len(part))
+                # Only on success: after a failure a hash thread may still read the part
+                self._encryptor.give_back(part)
 
             except BaseException as exc:
                 # correctly reraise CancelledError, else this might get stuck waiting
@@ -276,6 +273,7 @@ class Uploader:
             CompleteFileUploadError: If there's an error completing the file upload.
         """
         # Encrypt and upload file parts in parallel
+        self._encryptor = encryptor
         self._checksums: Checksums = encryptor.checksums
         self._parts_submitted = 0
         self._progress_bar = self.new_progress_bar()
