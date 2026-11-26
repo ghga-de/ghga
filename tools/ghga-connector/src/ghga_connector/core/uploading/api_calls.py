@@ -448,12 +448,15 @@ def _s3_part_error(response: httpx2.Response) -> Exception:
     """Translate S3's answer to a failed part upload into an error.
 
     A presigned URL is answered by S3, not by the Upload API: its error is an XML body
-    with a code and a message.
+    with a code and a message. A missing multipart upload gets the same error as when
+    the Upload API reports it.
     """
     code = _S3_ERROR_CODE.search(response.text)
     if not code:
         # Not S3's XML, e.g. a proxy's error page: only the status code tells
         return exceptions.S3PartUploadError(f"status code {response.status_code}")
+    if code.group(1) == "NoSuchUpload":
+        return exceptions.S3UploadMissingError()
     message = _S3_ERROR_MESSAGE.search(response.text)
     return exceptions.S3PartUploadError(
         f"{code.group(1)}: {message.group(1)}" if message else code.group(1)

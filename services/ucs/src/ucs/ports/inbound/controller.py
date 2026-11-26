@@ -317,7 +317,8 @@ class UploadControllerPort(ABC):
         Raises:
         - `FileUploadNotFound` if the FileUpload is not found.
         - `UnknownStorageAliasError` if the storage alias is not known.
-        - `UploadSessionNotFoundError` if the upload session can't be found.
+        - `UploadSessionNotFoundError` if the FileUpload is no longer in the 'init'
+          state, so its multipart upload is gone.
         - `BucketMissingError` if the configured bucket does not exist in S3.
         - `S3OperationError` if S3 returns any other unexpected error.
         """
