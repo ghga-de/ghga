@@ -14,8 +14,8 @@ The demo and the test bed run without most of them ([ADR-0028](../adrs/adr-0028-
 
 | Concern | Chart default and demo | Production |
 |---|---|---|
-| Traffic between workloads | Plain HTTP | mTLS through the Istio ambient mesh |
-| Callers of an internal API | `authorizationPolicy.enabled: false` | An Istio `AuthorizationPolicy` per service |
+| Traffic between workloads | Plain HTTP | mTLS through the Istio ambient mesh; a `STRICT` `PeerAuthentication` refuses plaintext |
+| Callers of an internal API | `authorizationPolicy.enabled: false` | An Istio `AuthorizationPolicy` per service, reached only through the waypoint |
 | Kafka | `kafkaUser.enabled: false`, plaintext broker | TLS, one `KafkaUser` with ACLs per workload |
 | Secrets | Kubernetes Secrets from a pre-install Job | Vault Agent injection ([ADR-0035](../adrs/adr-0035-secrets-and-tls.md)); a CSI provider is planned |
 | Logs | Container output | Readable by the DevOps team only |
@@ -24,7 +24,7 @@ The demo and the test bed run without most of them ([ADR-0028](../adrs/adr-0028-
 ## Traffic between workloads
 
 Production runs Istio in ambient mode.
-Its ztunnel encrypts and authenticates all traffic between workloads with mTLS, including `auth-km-jobs` reaching Vault.
+Its ztunnel encrypts and authenticates all traffic between workloads with mTLS, including `auth-km-jobs` reaching Vault, and a mesh-wide `STRICT` `PeerAuthentication` refuses plaintext from outside the mesh.
 The demo has no mesh, so its traffic is plain HTTP ([ADR-0032](../adrs/adr-0032-self-contained-edge-envoy-gateway.md)).
 
 ## Internal APIs
@@ -35,6 +35,7 @@ What each caller may do, its methods and paths, is listed under `authorizationPo
 Who each caller is, its ServiceAccount or principals, the platform layer sets under `authorizationPolicy.identities`, and it adds the gateway.
 A caller without an identity fails the render instead of opening the service.
 In ambient mode only a waypoint can check paths and methods, so a policy with callers binds to the chart's Service through `targetRefs`.
+Traffic sent straight to a pod IP skips the waypoint, so a policy that ztunnel enforces at the pods admits only the waypoint.
 A policy with `denyAll` has no path rules and selects the pods instead, where ztunnel enforces it.
 
 A service that starts calling another service, or a new path on it, adds itself to the callee's `callers`, and the platform layer adds its identity; otherwise production denies the call.
