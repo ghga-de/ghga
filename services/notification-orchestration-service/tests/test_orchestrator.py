@@ -15,6 +15,7 @@
 #
 """Tests for event sub/pub"""
 
+from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
@@ -564,7 +565,7 @@ async def test_send_code_via_sms(
 
 
 async def test_access_request_with_form_is_stored(joint_fixture: JointFixture):
-    """An access request with an ethics approval date in its form can be stored."""
+    """An access request with a form, including its dates, can be stored."""
     form = event_schemas.AccessRequestForm.model_validate(
         {
             "requester": {
@@ -588,7 +589,7 @@ async def test_access_request_with_form_is_stored(joint_fixture: JointFixture):
             "ethics": {
                 "status": "approved",
                 "committee": "Some committee",
-                "approval_date": "2026-01-15",
+                "approval_date": "2026-01-14T23:00:00Z",
                 "reference": "S-1/2026",
             },
             "data_handling": {
@@ -612,4 +613,6 @@ async def test_access_request_with_form_is_stored(joint_fixture: JointFixture):
     db = joint_fixture.mongodb.client[joint_fixture.config.db_name]
     stored = db["accessRequests"].find_one({"_id": access_request.id})
     assert stored
-    assert stored["form"]["ethics"]["approval_date"] == "2026-01-15"
+    assert stored["form"]["ethics"]["approval_date"] == datetime(
+        2026, 1, 14, 23, tzinfo=UTC
+    )

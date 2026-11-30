@@ -19,7 +19,6 @@ Please note, these pydantic-based schemas are the source of truth for all other
 schema representations such as json-schema.
 """
 
-from datetime import date
 from enum import StrEnum
 from typing import Any, Literal
 from uuid import uuid4
@@ -31,7 +30,6 @@ from pydantic import (
     ConfigDict,
     EmailStr,
     Field,
-    field_serializer,
 )
 
 from ghga_service_commons.utils.utc_dates import UTCDatetime
@@ -536,8 +534,11 @@ class AccessRequestEthics(BaseModel):
     committee: str | None = Field(
         default=None, description="The ethics committee that approved the project"
     )
-    approval_date: date | None = Field(
-        default=None, description="Date of the ethics approval"
+    approval_date: UTCDatetime | None = Field(
+        default=None,
+        description="Day of the ethics approval, as the start of that day"
+        " in the Europe/Berlin time zone",
+        examples=["2026-03-14T23:00:00Z"],
     )
     reference: str | None = Field(
         default=None, description="Reference number of the ethics approval"
@@ -545,13 +546,6 @@ class AccessRequestEthics(BaseModel):
     reason: str | None = Field(
         default=None, description="Why no ethics approval is required"
     )
-
-    # Consumers store the event as it is, and MongoDB has no type for a date without
-    # a time. Without a return annotation, the schema of the field stays a date.
-    @field_serializer("approval_date")
-    def serialize_approval_date(self, approval_date: date | None):
-        """Dump the approval date as an ISO 8601 string in every mode."""
-        return approval_date.isoformat() if approval_date else None
 
 
 class AccessRequestDataHandling(BaseModel):

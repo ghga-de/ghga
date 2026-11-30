@@ -16,7 +16,7 @@
 """Test the access request details event and its form."""
 
 from copy import deepcopy
-from datetime import date
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -79,7 +79,7 @@ FORM: dict[str, Any] = {
     "ethics": {
         "status": "approved",
         "committee": "Some committee",
-        "approval_date": "2026-01-15",
+        "approval_date": "2026-01-14T23:00:00Z",
         "reference": "S-123/2026",
     },
     "data_handling": {
@@ -123,14 +123,12 @@ def test_event_with_form_round_trips():
     assert str(details.iva_id) == IVA_ID
     assert form.project.purpose is ResearchPurpose.DS
     assert form.ethics.status is EthicsStatus.APPROVED
-    assert form.ethics.approval_date == date(2026, 1, 15)
+    assert form.ethics.approval_date == datetime(2026, 1, 14, 23, tzinfo=UTC)
     assert form.data_handling.location is DataLocation.CLOUD
     assert form.data_handling.it_security.name is None
 
     dumped = details.model_dump(mode="json")
     assert AccessRequestDetails.model_validate(dumped) == details
-    # a plain date would keep consumers from storing the event in MongoDB
-    assert details.model_dump()["form"]["ethics"]["approval_date"] == "2026-01-15"
     assert dumped["form"]["requester"]["department"] is None
     assert dumped["note_to_dac"] == "Please grant access."
 
