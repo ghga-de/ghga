@@ -129,6 +129,8 @@ def test_event_with_form_round_trips():
 
     dumped = details.model_dump(mode="json")
     assert AccessRequestDetails.model_validate(dumped) == details
+    # a plain date would keep consumers from storing the event in MongoDB
+    assert details.model_dump()["form"]["ethics"]["approval_date"] == "2026-01-15"
     assert dumped["form"]["requester"]["department"] is None
     assert dumped["note_to_dac"] == "Please grant access."
 

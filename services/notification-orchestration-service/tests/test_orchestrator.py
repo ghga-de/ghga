@@ -561,3 +561,55 @@ async def test_send_code_via_sms(
         in_topic=joint_fixture.config.notification_topic,
     ):
         await joint_fixture.event_subscriber.run(forever=False)
+
+
+async def test_access_request_with_form_is_stored(joint_fixture: JointFixture):
+    """An access request with an ethics approval date in its form can be stored."""
+    form = event_schemas.AccessRequestForm.model_validate(
+        {
+            "requester": {
+                "institution": {"name": "Example University"},
+                "street": "Example Street 1",
+                "postcode": "12345",
+                "city": "Example City",
+                "country": "DE",
+                "is_responsible": True,
+            },
+            "project": {
+                "title": "A project",
+                "aims": "Some aims.",
+                "cohort": "Some cohort.",
+                "analysis": "Some analysis.",
+                "lay_summary": "Some summary.",
+                "publication_consent": False,
+                "purpose": "HMB",
+                "commercial": False,
+            },
+            "ethics": {
+                "status": "approved",
+                "committee": "Some committee",
+                "approval_date": "2026-01-15",
+                "reference": "S-1/2026",
+            },
+            "data_handling": {
+                "location": "hpc",
+                "environment": "Institutional HPC cluster.",
+                "security_confirmed": True,
+                "protection_concept": False,
+                "dpo": {"name": "Dr. Data Protector", "email": "dpo@example.org"},
+                "it_security": {"email": "it@example.org"},
+            },
+        }
+    )
+    access_request = make_access_request(TEST_USER.user_id).model_copy(
+        update={"form": form}
+    )
+
+    await joint_fixture.orchestrator.upsert_access_request(
+        access_request=access_request
+    )
+
+    db = joint_fixture.mongodb.client[joint_fixture.config.db_name]
+    stored = db["accessRequests"].find_one({"_id": access_request.id})
+    assert stored
+    assert stored["form"]["ethics"]["approval_date"] == "2026-01-15"

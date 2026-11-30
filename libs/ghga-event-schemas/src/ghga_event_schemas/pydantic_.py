@@ -24,7 +24,15 @@ from enum import StrEnum
 from typing import Any, Literal
 from uuid import uuid4
 
-from pydantic import UUID4, AliasChoices, BaseModel, ConfigDict, EmailStr, Field
+from pydantic import (
+    UUID4,
+    AliasChoices,
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
+    field_serializer,
+)
 
 from ghga_service_commons.utils.utc_dates import UTCDatetime
 
@@ -537,6 +545,13 @@ class AccessRequestEthics(BaseModel):
     reason: str | None = Field(
         default=None, description="Why no ethics approval is required"
     )
+
+    # Consumers store the event as it is, and MongoDB has no type for a date without
+    # a time. Without a return annotation, the schema of the field stays a date.
+    @field_serializer("approval_date")
+    def serialize_approval_date(self, approval_date: date | None):
+        """Dump the approval date as an ISO 8601 string in every mode."""
+        return approval_date.isoformat() if approval_date else None
 
 
 class AccessRequestDataHandling(BaseModel):
