@@ -120,6 +120,20 @@ def test_note_to_dac_is_optional_and_limited():
             "requester.responsible_investigator.name is required",
         ),
         ("requester", {"orcid": "0000-0002-1825-0098"}, "requester.orcid must be"),
+        (
+            "requester",
+            {"institution": {"name": "x" * 151}},
+            "requester.institution.name must have at most 150",
+        ),
+        ("requester", {"department": "x" * 151}, "requester.department must have"),
+        ("requester", {"street": "x" * 151}, "requester.street must have at most"),
+        ("requester", {"postcode": "1" * 151}, "requester.postcode must have"),
+        ("requester", {"city": "x" * 151}, "requester.city must have at most"),
+        (
+            "requester",
+            {"responsible_investigator": {"name": "x" * 151, "email": "a@b.de"}},
+            "requester.responsible_investigator.name must have at most 150",
+        ),
         # project
         ("project", {"title": ""}, "project.title is required"),
         ("project", {"title": "x" * 151}, "project.title must have at most 150"),
@@ -153,10 +167,13 @@ def test_note_to_dac_is_optional_and_limited():
         ),
         ("project", {"disease": None}, "project.disease is required"),
         ("project", {"disease": " "}, "project.disease is required"),
+        ("project", {"disease": "x" * 151}, "project.disease must have at most"),
         # ethics
         ("ethics", {"committee": None}, "ethics.committee is required"),
         ("ethics", {"approval_date": None}, "ethics.approval_date is required"),
         ("ethics", {"reference": ""}, "ethics.reference is required"),
+        ("ethics", {"committee": "x" * 151}, "ethics.committee must have at most"),
+        ("ethics", {"reference": "x" * 151}, "ethics.reference must have at most"),
         (
             "ethics",
             {"status": "not_required", "reason": None},
@@ -177,6 +194,26 @@ def test_note_to_dac_is_optional_and_limited():
             "data_handling",
             {"cloud_region": ""},
             "data_handling.cloud_region is required",
+        ),
+        (
+            "data_handling",
+            {"cloud_provider": "x" * 151},
+            "data_handling.cloud_provider must have at most 150",
+        ),
+        (
+            "data_handling",
+            {"cloud_region": "x" * 151},
+            "data_handling.cloud_region must have at most 150",
+        ),
+        (
+            "data_handling",
+            {"dpo": {"name": "x" * 151, "email": "dpo@example.org"}},
+            "data_handling.dpo.name must have at most 150",
+        ),
+        (
+            "data_handling",
+            {"it_security": {"name": "x" * 151, "email": "it@example.org"}},
+            "data_handling.it_security.name must have at most 150",
         ),
         (
             "data_handling",

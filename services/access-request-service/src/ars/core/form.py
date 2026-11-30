@@ -42,6 +42,7 @@ FORM_VERSION = 1
 MAX_NOTE_LENGTH = 1000
 MAX_KEYWORDS = 5
 MAX_KEYWORDS_LENGTH = 200  # all keywords, joined with ", " as the portal shows them
+MAX_LINE_LENGTH = 150  # a single-line answer, such as a name or the project title
 
 # matched with fullmatch, and with [0-9] since \d also matches non-ASCII digits
 ROR_ID_PATTERN = re.compile(r"https://ror\.org/0[a-hj-km-np-tv-z0-9]{6}[0-9]{2}")
@@ -82,6 +83,14 @@ class _Checker:
         self.require(path, value)
         self.limit(path, value, max_length)
 
+    def require_line(self, path: str, value: str | None) -> None:
+        """Require a single-line text and limit its length."""
+        self.require_text(path, value, MAX_LINE_LENGTH)
+
+    def limit_line(self, path: str, value: str | None) -> None:
+        """Limit the length of an optional single-line text."""
+        self.limit(path, value, MAX_LINE_LENGTH)
+
     def check(self, condition: bool, message: str) -> None:
         """Record the message if the condition does not hold."""
         if not condition:
@@ -92,19 +101,21 @@ def form_errors(form: AccessRequestForm) -> list[str]:
     """Return a description of each rule the form breaks, or an empty list."""
     checker = _Checker()
     require, require_text, check = checker.require, checker.require_text, checker.check
+    require_line, limit_line = checker.require_line, checker.limit_line
 
     check(form.version == FORM_VERSION, f"version must be {FORM_VERSION}")
 
     requester = form.requester
-    require("requester.institution.name", requester.institution.name)
+    require_line("requester.institution.name", requester.institution.name)
     ror_id = requester.institution.ror_id
     check(
         not ror_id or bool(ROR_ID_PATTERN.fullmatch(ror_id)),
         "requester.institution.ror_id must be a ROR ID like https://ror.org/04cdgtt98",
     )
-    require("requester.street", requester.street)
-    require("requester.postcode", requester.postcode)
-    require("requester.city", requester.city)
+    limit_line("requester.department", requester.department)
+    require_line("requester.street", requester.street)
+    require_line("requester.postcode", requester.postcode)
+    require_line("requester.city", requester.city)
     check(
         bool(COUNTRY_PATTERN.fullmatch(requester.country)),
         "requester.country must be an ISO 3166-1 alpha-2 code like DE",
@@ -113,14 +124,14 @@ def form_errors(form: AccessRequestForm) -> list[str]:
         investigator = requester.responsible_investigator
         require("requester.responsible_investigator", investigator)
         if investigator:
-            require("requester.responsible_investigator.name", investigator.name)
+            require_line("requester.responsible_investigator.name", investigator.name)
     check(
         not requester.orcid or is_valid_orcid(requester.orcid),
         "requester.orcid must be a valid ORCID iD like 0000-0002-1825-0097",
     )
 
     project = form.project
-    require_text("project.title", project.title, 150)
+    require_line("project.title", project.title)
     require_text("project.aims", project.aims, 1000)
     require_text("project.cohort", project.cohort, 1000)
     require_text("project.analysis", project.analysis, 1500)
@@ -136,27 +147,28 @@ def form_errors(form: AccessRequestForm) -> list[str]:
     )
     checker.limit("project.keywords", ", ".join(keywords), MAX_KEYWORDS_LENGTH)
     if project.purpose == ResearchPurpose.DS:
-        require("project.disease", project.disease)
+        require_line("project.disease", project.disease)
 
     ethics = form.ethics
     if ethics.status == EthicsStatus.APPROVED:
-        require("ethics.committee", ethics.committee)
+        require_line("ethics.committee", ethics.committee)
         require("ethics.approval_date", ethics.approval_date)
-        require("ethics.reference", ethics.reference)
+        require_line("ethics.reference", ethics.reference)
     elif ethics.status == EthicsStatus.NOT_REQUIRED:
         require("ethics.reason", ethics.reason)
     checker.limit("ethics.reason", ethics.reason, 300)
 
     handling = form.data_handling
     if handling.location == DataLocation.CLOUD:
-        require("data_handling.cloud_provider", handling.cloud_provider)
-        require("data_handling.cloud_region", handling.cloud_region)
+        require_line("data_handling.cloud_provider", handling.cloud_provider)
+        require_line("data_handling.cloud_region", handling.cloud_region)
     require_text("data_handling.environment", handling.environment, 500)
     check(
         handling.security_confirmed,
         "data_handling.security_confirmed must be true",
     )
-    require("data_handling.dpo.name", handling.dpo.name)
+    require_line("data_handling.dpo.name", handling.dpo.name)
+    limit_line("data_handling.it_security.name", handling.it_security.name)
 
     return checker.errors
 
