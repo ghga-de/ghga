@@ -77,6 +77,8 @@ def submit_pending_metadata(  # noqa: PLR0913
     """
     submission_registry = build_submission_registry(config=config)
 
+    # refuses a submission that is not pending or holds another study PID, before
+    # the question, so the user is not asked about a submission that is refused anyway
     submission_registry.check_study_pid(
         submission_id=submission_id, study_pid=study_pid
     )
