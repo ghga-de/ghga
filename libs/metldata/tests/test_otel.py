@@ -42,7 +42,7 @@ async def test_api_is_instrumented(otel, joint_fixture: JointFixture):  # noqa: 
     """The request is traced by the FastAPI instrumentor.
 
     An app built from the class FastAPI had before the OpenTelemetry setup is traced
-    by FastAPI's own tracing instead, which records `fastapi.endpoint` and ignores
+    by FastAPI's own tracing instead, which ignores
     `OTEL_PYTHON_EXCLUDED_URLS`, so health probes would become traces.
     """
     # The fixture's config holds what the loader needs; the combined app takes the same.
@@ -52,6 +52,7 @@ async def test_api_is_instrumented(otel, joint_fixture: JointFixture):  # noqa: 
         response = await client.get("/health")
     assert response.status_code == 200
 
-    names = otel.get_span_names()
-    assert "GET /health" in names
-    assert "fastapi.endpoint" not in names
+    # FastAPI's own tracing names the request span the same, but reports its own scope.
+    span = otel.assert_has_span("GET /health")
+    assert span.instrumentation_scope
+    assert span.instrumentation_scope.name == "opentelemetry.instrumentation.fastapi"
