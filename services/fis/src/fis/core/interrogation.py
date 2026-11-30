@@ -42,6 +42,7 @@ from fis.ports.outbound.event_pub import EventPubTranslatorPort
 from fis.ports.outbound.interrogation_queue import InterrogationQueuePort
 from fis.ports.outbound.secrets import SecretsClientPort
 from ghga_event_schemas import pydantic_ as event_schemas
+from ghga_service_commons.utils.utc_dates import UTCDatetime
 from hexkit.protocols.dao import (
     MultipleHitsFoundError,
     NoHitsFoundError,
@@ -589,6 +590,113 @@ class InterrogationHandler(InterrogationHandlerPort):
 
         # Not reached, since the loop raises this after the last try, but mypy can't tell
         raise self.FileClaimError(storage_alias=storage_alias)
+
+    async def _get_file_of_hub(
+        self, *, storage_alias: str, file_id: UUID4
+    ) -> models.FileUnderInterrogation:
+        """Get a file, but only if it belongs to the given storage alias.
+
+        The Data Hub JWT proves who the caller is, not that the file belongs to it.
+
+        Raises:
+        - FileNotFoundError if the file doesn't exist or belongs to another storage
+          alias.
+        """
+        try:
+            file = await self._file_dao.get_by_id(file_id)
+        except ResourceNotFoundError as err:
+            raise self.FileNotFoundError(file_id=file_id) from err
+        if file.storage_alias != storage_alias:
+            raise self.FileNotFoundError(file_id=file_id)
+        return file
+
+    def _get_renewal_refusal_reason(
+        self,
+        *,
+        file: models.FileUnderInterrogation,
+        claimant_id: UUID4,
+        renewal_time: UTCDatetime,
+    ) -> str | None:
+        """Return why the caller can't renew its lease on the file, or None if it can."""
+        if file.state != "inbox" or file.interrogated:
+            return "The file is no longer waiting for interrogation."
+        if file.leased_by != claimant_id:
+            return "The caller no longer holds the lease."
+        hold_cap_start = renewal_time - timedelta(
+            seconds=self._config.max_lease_hold_seconds
+        )
+        if file.claimed_at is None or file.claimed_at <= hold_cap_start:
+            return (
+                "The claim has reached the hold cap of"
+                + f" {self._config.max_lease_hold_seconds} seconds."
+            )
+        return None
+
+    async def renew_lease(
+        self, *, storage_alias: str, file_id: UUID4, claimant_id: UUID4
+    ) -> None:
+        """Extend the caller's lease on a file to `LEASE_SECONDS` from now.
+
+        This works after the lease has run out too, as long as no other claimant has
+        claimed the file since. Only `leased_until` changes.
+
+        A lost race reads the file again, so a claim that wins it gets the renewal
+        refused.
+
+        Raises:
+        - FileNotFoundError if the file doesn't exist or belongs to another storage
+          alias.
+        - RenewalRefusedError if the caller no longer holds the lease, the file is no
+          longer waiting for interrogation, or the claim has reached the hold cap.
+        - FileUpdateError if other writes keep changing the file first.
+        """
+        log_extra = {
+            "file_id": file_id,
+            "storage_alias": storage_alias,
+            "claimant_id": claimant_id,
+        }
+        async for attempt in race_condition_retries(
+            description=f"renew the lease of file {file_id}",
+            error_on_failure=lambda: self.FileUpdateError(file_id=file_id),
+            logger=log,
+        ):
+            with attempt:
+                file = await self._get_file_of_hub(
+                    storage_alias=storage_alias, file_id=file_id
+                )
+                renewal_time = now_utc_ms_prec()
+                reason = self._get_renewal_refusal_reason(
+                    file=file, claimant_id=claimant_id, renewal_time=renewal_time
+                )
+                if reason:
+                    log.info(
+                        "Refused to renew the lease of file %s for claimant %s: %s",
+                        file_id,
+                        claimant_id,
+                        reason,
+                        extra={**log_extra, "leased_by": file.leased_by},
+                    )
+                    raise self.RenewalRefusedError(file_id=file_id, reason=reason)
+
+                # Like the claim, this leaves `state_updated` alone
+                renewed_file = file.model_copy(
+                    update={
+                        "leased_until": renewal_time + timedelta(seconds=LEASE_SECONDS)
+                    }
+                )
+                await self._update_unless_changed(
+                    updated_file=renewed_file, read_file=file
+                )
+                log.debug(
+                    "Renewed the lease of file %s for claimant %s.",
+                    file_id,
+                    claimant_id,
+                    extra=log_extra,
+                )
+                return
+
+        # Not reached, since the loop raises this after the last try, but mypy can't tell
+        raise self.FileUpdateError(file_id=file_id)
 
     async def delete_file(self, *, file_id: UUID4) -> None:
         """Delete a file and its interrogation report (if any) from the database.
