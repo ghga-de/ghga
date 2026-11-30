@@ -325,10 +325,13 @@ components:
       properties:
         approval_date:
           anyOf:
-          - format: date
+          - format: date-time
             type: string
           - type: 'null'
-          description: Date of the ethics approval
+          description: Day of the ethics approval, as the start of that day in the
+            Europe/Berlin time zone
+          examples:
+          - '2026-03-14T23:00:00Z'
           title: Approval Date
         committee:
           anyOf:
