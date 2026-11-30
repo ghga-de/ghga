@@ -125,7 +125,7 @@ ACCESS_REQUESTS = [
         dac_alias="Some DAC1",
         dac_email="dac1@org.dev",
         email="me@john-doe.name",
-        request_text="Can I access some dataset?",
+        note_to_dac="Can I access some dataset?",
         access_starts=IAT + timedelta(days=30),
         access_ends=IAT + timedelta(days=180),
         full_user_name="Dr. John Doe",
@@ -142,7 +142,7 @@ ACCESS_REQUESTS = [
         dac_alias="Some DAC2",
         dac_email="dac2@org.dev",
         email="me@john-doe.name",
-        request_text="Can I access another dataset?",
+        note_to_dac="Can I access another dataset?",
         access_starts=IAT + timedelta(days=42),
         access_ends=IAT + timedelta(days=420),
         full_user_name="Dr. John Doe",
@@ -159,7 +159,7 @@ ACCESS_REQUESTS = [
         dac_alias="Some DAC3",
         dac_email="dac3@org.dev",
         email="me@john-doe.name",
-        request_text="Can I access yet another dataset?",
+        note_to_dac="Can I access yet another dataset?",
         access_starts=IAT + timedelta(days=1),
         access_ends=IAT + timedelta(days=90),
         full_user_name="Dr. John Doe",
@@ -176,7 +176,7 @@ ACCESS_REQUESTS = [
         dac_alias="Some DAC7",
         dac_email="dac7@org.dev",
         email="me@john-doe.name",
-        request_text="Can I access a new dataset?",
+        note_to_dac="Can I access a new dataset?",
         access_starts=IAT + timedelta(days=50),
         access_ends=IAT + timedelta(days=500),
         full_user_name="Dr. John Doe",
@@ -193,7 +193,7 @@ ACCESS_REQUESTS = [
         dac_alias="Some DAC",
         dac_email="dac@org.dev",
         email="me@jane-roe.name",
-        request_text="Can I access the same dataset as Joe?",
+        note_to_dac="Can I access the same dataset as Joe?",
         access_starts=IAT + timedelta(days=5),
         access_ends=IAT + timedelta(days=200),
         full_user_name="Dr. Jane Roe",
@@ -211,7 +211,7 @@ ACCESS_REQUESTS = [
         dac_alias="Some DAC3",
         dac_email="dac3@org.dev",
         email="me@john-doe.name",
-        request_text="Can I access yet another dataset using this IVA?",
+        note_to_dac="Can I access yet another dataset using this IVA?",
         access_starts=IAT + timedelta(days=5),
         access_ends=IAT + timedelta(days=250),
         full_user_name="Dr. John Doe",
@@ -438,7 +438,7 @@ async def test_dao_dummy_honours_precondition():
     """Test that the dummy DAO's `update` honours a precondition like MongoDB."""
     request = ACCESS_REQUESTS[0]
     assert request.status == AccessRequestStatus.ALLOWED
-    changed = request.model_copy(update={"request_text": "Changed"})
+    changed = request.model_copy(update={"note_to_dac": "Changed"})
 
     with pytest.raises(PreconditionFailedError):
         await access_request_dao.update(
@@ -464,7 +464,7 @@ async def test_can_create_request():
         user_id=ID_OF_JOHN_DOE,
         dataset_id="DS001",
         email="me@john-doe.name",
-        request_text="Can I access some dataset?",
+        note_to_dac="Can I access some dataset?",
         access_starts=access_starts,
         access_ends=access_ends,
     )
@@ -486,7 +486,7 @@ async def test_can_create_request():
     assert request.iva_id is None
     assert request.dataset_id == "DS001"
     assert request.email == "me@john-doe.name"
-    assert request.request_text == "Can I access some dataset?"
+    assert request.note_to_dac == "Can I access some dataset?"
     assert request.access_starts == request.request_created
     assert request.access_ends == creation_data.access_ends
     assert request.full_user_name == "Dr. John Doe"
@@ -508,7 +508,7 @@ async def test_can_create_request_with_an_iva():
         iva_id=SOME_IVA_ID,
         dataset_id="DS001",
         email="me@john-doe.name",
-        request_text="Can I access some dataset?",
+        note_to_dac="Can I access some dataset?",
         access_starts=access_starts,
         access_ends=access_ends,
     )
@@ -540,7 +540,7 @@ async def test_cannot_create_request_for_somebody_else():
         user_id=uuid4(),
         dataset_id="DS001",
         email="me@john-doe.name",
-        request_text="Can I access some dataset?",
+        note_to_dac="Can I access some dataset?",
         access_starts=access_starts,
         access_ends=access_ends,
     )
@@ -557,7 +557,7 @@ async def test_silently_correct_request_that_is_too_early():
         user_id=ID_OF_JOHN_DOE,
         dataset_id="DS001",
         email="me@john-doe.name",
-        request_text="Can I access some dataset?",
+        note_to_dac="Can I access some dataset?",
         access_starts=access_starts,
         access_ends=access_ends,
     )
@@ -589,7 +589,7 @@ async def test_cannot_create_request_too_much_in_advance():
         user_id=ID_OF_JOHN_DOE,
         dataset_id="DS001",
         email="me@john-doe.name",
-        request_text="Can I access some dataset?",
+        note_to_dac="Can I access some dataset?",
         access_starts=access_starts,
         access_ends=access_ends,
     )
@@ -610,7 +610,7 @@ async def test_cannot_create_request_too_short():
         user_id=ID_OF_JOHN_DOE,
         dataset_id="DS001",
         email="me@john-doe.name",
-        request_text="Can I access some dataset?",
+        note_to_dac="Can I access some dataset?",
         access_starts=access_starts,
         access_ends=access_ends,
     )
@@ -631,7 +631,7 @@ async def test_cannot_create_request_too_long():
         user_id=ID_OF_JOHN_DOE,
         dataset_id="DS001",
         email="me@john-doe.name",
-        request_text="Can I access some dataset?",
+        note_to_dac="Can I access some dataset?",
         access_starts=access_starts,
         access_ends=access_ends,
     )
@@ -652,7 +652,7 @@ async def test_cannot_create_request_nonexistent_dataset():
         user_id=ID_OF_JOHN_DOE,
         dataset_id="DS404",
         email="me@john-doe.name",
-        request_text="Can I access some dataset?",
+        note_to_dac="Can I access some dataset?",
         access_starts=access_starts,
         access_ends=access_ends,
     )

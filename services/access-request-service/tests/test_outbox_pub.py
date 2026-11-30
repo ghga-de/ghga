@@ -43,7 +43,7 @@ CREATION_DATA = AccessRequestCreationData(
     iva_id=uuid4(),
     dataset_id="DS001",
     email="me@john-doe.name",
-    request_text="Can I access some dataset?",
+    note_to_dac="Can I access some dataset?",
     access_starts=datetime(2025, 5, 6, 6, 45, 29, tzinfo=UTC),
     access_ends=datetime(2025, 10, 6, 7, 45, 29, tzinfo=UTC),
 )
