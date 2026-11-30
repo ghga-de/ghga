@@ -65,7 +65,7 @@ export class AccessRequestService {
         user_id: data.userId,
         dataset_id: data.datasetID,
         email: data.email,
-        request_text: data.description,
+        note_to_dac: data.description,
         access_starts: data.fromDate?.toISOString(),
         access_ends: data.untilDate?.toISOString(),
       })
@@ -194,7 +194,7 @@ export class AccessRequestService {
         fromDate: undefined,
         toDate: undefined,
         status: AccessRequestStatus.pending,
-        requestText: '',
+        noteToDac: '',
         noteToRequester: '',
         internalNote: '',
       },
@@ -271,10 +271,10 @@ export class AccessRequestService {
       if (filter.status) {
         requests = requests.filter((ar) => ar.status === filter.status);
       }
-      const requestText = filter.requestText?.trim().toLowerCase();
-      if (requestText) {
+      const noteToDac = filter.noteToDac?.trim().toLowerCase();
+      if (noteToDac) {
         requests = requests.filter((ar) =>
-          ar.request_text.toLowerCase().includes(requestText),
+          ar.note_to_dac?.toLowerCase().includes(noteToDac),
         );
       }
       const noteToRequester = filter.noteToRequester?.trim().toLowerCase();

@@ -60,7 +60,7 @@ export class AccessRequestManagerFilter {
       fromDate: this.#filter().fromDate ?? (null as Date | null),
       toDate: this.#filter().toDate ?? (null as Date | null),
       status: (this.#filter().status ?? '') as AccessRequestStatus | '',
-      requestText: this.#filter().requestText ?? '',
+      noteToDac: this.#filter().noteToDac ?? '',
       noteToRequester: this.#filter().noteToRequester ?? '',
       internalNote: this.#filter().internalNote ?? '',
     }),
@@ -79,7 +79,7 @@ export class AccessRequestManagerFilter {
       fromDate: filter.fromDate ?? undefined,
       toDate: filter.toDate ?? undefined,
       status: filter.status || undefined,
-      requestText: filter.requestText || undefined,
+      noteToDac: filter.noteToDac || undefined,
       noteToRequester: filter.noteToRequester || undefined,
       internalNote: filter.internalNote || undefined,
     });

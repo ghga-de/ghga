@@ -89,7 +89,7 @@
               <strong class="inline-block min-w-50">Request details:</strong>
               <div class="max-h-38 overflow-y-auto">
                 @for (
-                  line of ar.request_text | splitLines;
+                  line of ar.note_to_dac ?? '' | splitLines;
                   track line;
                   let last = $last
                 ) {
