@@ -196,6 +196,7 @@ config:
   primary_artifact_name: embedded_public
   primary_dataset_name: EmbeddedDataset
   service_instance_id: 'rest.1'
+  kafka_compression_type: zstd
   publishable_artifacts:
   - "added_accessions"
 configPrefix: metldata
