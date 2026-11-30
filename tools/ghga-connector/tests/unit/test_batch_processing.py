@@ -1218,6 +1218,24 @@ async def test_files_in_flight_share_the_budget(tmp_path: Path):
     assert client.max_total > client.max_per_file  # files were in flight together
 
 
+async def test_each_upload_is_announced_when_it_starts(tmp_path: Path):
+    """Each file's upload is announced in plain text before its parts go up, so a
+    log or a pipe, where the live display draws nothing, shows it too.
+    """
+    file_infos = make_files_in_flight(tmp_path, {"one": 1, "two": 2})
+    client = RecordingUploadClient()
+
+    with patch(
+        "ghga_connector.core.uploading.batch_processing.CLIMessageDisplay"
+    ) as display:
+        await upload_in_flight(client, file_infos, parts=4, files=2)
+
+    messages = [str(call.args[0]) for call in display.mock_calls if call.args]
+    for alias in ("one", "two"):
+        announced = messages.index(f"Uploading file '{alias}'...")
+        assert announced < messages.index(f"Successfully uploaded {alias}.")
+
+
 async def test_failed_file_leaves_the_others_running(tmp_path: Path):
     """A file that fails is deleted while the others finish."""
     file_infos = make_files_in_flight(tmp_path, {"one": 3, "bad": 3, "three": 3})

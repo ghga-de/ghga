@@ -404,6 +404,8 @@ async def _upload_one_file(  # noqa: PLR0911
         file_size=file_info.decrypted_size,
         storage_alias=storage_alias,
     )
+    # Plain text, unlike the progress row, also shows in a log or a pipe
+    CLIMessageDisplay.display(f"Uploading file '{display_alias}'...")
     try:
         await uploader.upload_file(encryptor=encryptor)
     except USER_ABORT_EXCEPTIONS:
