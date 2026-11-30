@@ -18,8 +18,18 @@
 import inspect
 from collections.abc import Callable
 from typing import Any
+from unittest.mock import AsyncMock
+
+import pytest
 
 from dlqs.cli import cli
+from dlqs.inject import prepare_rest_app
+from ghga_service_commons.api.testing import AsyncTestClient
+from hexkit.opentelemetry.testutils import (  # noqa: F401
+    otel_fixture,
+    otel_provider_fixture,
+)
+from tests.fixtures.config import get_config
 
 
 def configures_otel(command: Callable[..., Any]) -> bool:
@@ -48,3 +58,25 @@ def test_long_running_commands_configure_otel():
         name for name, callback in commands.items() if not configures_otel(callback)
     )
     assert not missing, f"Commands not configuring OpenTelemetry: {missing}"
+
+
+@pytest.mark.asyncio()
+async def test_rest_app_is_instrumented(otel):
+    """The request is traced by the FastAPI instrumentor.
+
+    An app built from the class FastAPI had before the OpenTelemetry setup is traced
+    by FastAPI's own tracing instead, which records `fastapi.endpoint` and ignores
+    `OTEL_PYTHON_EXCLUDED_URLS`, so health probes would become traces.
+    """
+    config = get_config()
+    async with (
+        prepare_rest_app(config=config, dlq_manager_override=AsyncMock()) as app,
+        AsyncTestClient(app=app) as client,
+    ):
+        otel.reset()
+        response = await client.get("/health")
+    assert response.status_code == 200
+
+    names = otel.get_span_names()
+    assert "GET /health" in names
+    assert "fastapi.endpoint" not in names

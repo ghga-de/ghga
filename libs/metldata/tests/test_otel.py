@@ -17,7 +17,17 @@
 
 import inspect
 
+import pytest
+
+from ghga_service_commons.api.testing import AsyncTestClient
+from hexkit.opentelemetry.testutils import (  # noqa: F401
+    otel_fixture,
+    otel_provider_fixture,
+)
 from metldata.cli import run_api
+from metldata.combined import get_app
+from metldata.config import Config
+from tests.fixtures.load.joint import JointFixture, joint_fixture  # noqa: F401
 
 
 def test_run_api_configures_otel():
@@ -25,3 +35,23 @@ def test_run_api_configures_otel():
     assert (
         "configure_opentelemetry" in inspect.getclosurevars(run_api.__wrapped__).globals
     )
+
+
+@pytest.mark.asyncio()
+async def test_api_is_instrumented(otel, joint_fixture: JointFixture):  # noqa: F811
+    """The request is traced by the FastAPI instrumentor.
+
+    An app built from the class FastAPI had before the OpenTelemetry setup is traced
+    by FastAPI's own tracing instead, which records `fastapi.endpoint` and ignores
+    `OTEL_PYTHON_EXCLUDED_URLS`, so health probes would become traces.
+    """
+    # The fixture's config holds what the loader needs; the combined app takes the same.
+    config = Config(**joint_fixture.config.model_dump())
+    async with get_app(config=config) as app, AsyncTestClient(app=app) as client:
+        otel.reset()
+        response = await client.get("/health")
+    assert response.status_code == 200
+
+    names = otel.get_span_names()
+    assert "GET /health" in names
+    assert "fastapi.endpoint" not in names

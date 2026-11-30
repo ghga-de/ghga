@@ -928,6 +928,15 @@
             "null"
           ]
         },
+        "enable_opentelemetry": {
+          "default": false,
+          "description": "If set to true, this will run necessary setup code.If set to false, no setup code is run, which leaves tracing disabled.",
+          "title": "Enable Opentelemetry",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "db_version_collection": {
           "description": "The name of the collection containing DB version information for this service",
           "examples": [
@@ -970,15 +979,6 @@
             3600
           ],
           "title": "Migration Max Wait Sec"
-        },
-        "enable_opentelemetry": {
-          "default": false,
-          "description": "If set to true, this will run necessary setup code.If set to false, no setup code is run, which leaves tracing disabled.",
-          "title": "Enable Opentelemetry",
-          "type": [
-            "boolean",
-            "null"
-          ]
         },
         "otel_trace_sampling_rate": {
           "default": 1.0,

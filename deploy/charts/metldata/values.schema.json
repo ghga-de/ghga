@@ -1079,6 +1079,15 @@
             "null"
           ]
         },
+        "enable_opentelemetry": {
+          "default": false,
+          "description": "If set to true, this will run necessary setup code.If set to false, no setup code is run, which leaves tracing disabled.",
+          "title": "Enable Opentelemetry",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "publishable_artifacts": {
           "description": "List of artifacts to be published in their entirety when loaded into the Loader API.",
           "examples": [
@@ -1093,15 +1102,6 @@
           "title": "Publishable Artifacts",
           "type": [
             "array",
-            "null"
-          ]
-        },
-        "enable_opentelemetry": {
-          "default": false,
-          "description": "If set to true, this will run necessary setup code.If set to false, no setup code is run, which leaves tracing disabled.",
-          "title": "Enable Opentelemetry",
-          "type": [
-            "boolean",
             "null"
           ]
         },
