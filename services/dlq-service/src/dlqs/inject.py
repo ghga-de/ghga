@@ -23,6 +23,7 @@ from dlqs.adapters.inbound.event_sub import DLQSubTranslator
 from dlqs.adapters.inbound.fastapi_ import dummies
 from dlqs.adapters.inbound.fastapi_.configure import get_configured_app
 from dlqs.adapters.outbound.dao import EventDaoPort, get_event_dao
+from dlqs.adapters.outbound.metrics import dead_letter_counter
 from dlqs.config import Config
 from dlqs.core.dlq_manager import DLQManager
 from dlqs.ports.inbound.dlq_manager import DLQManagerPort
@@ -81,6 +82,21 @@ def prepare_core_with_override(
 
 
 @asynccontextmanager
+async def report_dead_letters(*, config: Config) -> AsyncGenerator[None]:
+    """Report the number of stored events as the gauge `dlqs.dead_letters`."""
+    async with (
+        dead_letter_counter(config=config) as count,
+        refresh_gauge(
+            name="dlqs.dead_letters",
+            description="Events stored in the dead letter queue.",
+            unit="{event}",
+            read=count,
+        ),
+    ):
+        yield
+
+
+@asynccontextmanager
 async def prepare_rest_app(
     *,
     config: Config,
@@ -97,12 +113,7 @@ async def prepare_rest_app(
             config=config,
             dlq_manager_override=dlq_manager_override,
         ) as dlq_manager,
-        refresh_gauge(
-            name="dlqs.dead_letters",
-            description="Events stored in the dead letter queue.",
-            unit="{event}",
-            read=dlq_manager.count_dead_letters,
-        )
+        report_dead_letters(config=config)
         if config.enable_otel_metrics
         else nullcontext(),
     ):

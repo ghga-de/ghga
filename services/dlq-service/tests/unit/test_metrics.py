@@ -38,7 +38,15 @@ async def test_dead_letter_gauge(monkeypatch: pytest.MonkeyPatch, enabled: bool)
         gauges.append(kwargs)
         yield
 
+    async def count() -> int:
+        return 0
+
+    @asynccontextmanager
+    async def fake_dead_letter_counter(**kwargs):
+        yield count
+
     monkeypatch.setattr(inject, "refresh_gauge", fake_refresh_gauge)
+    monkeypatch.setattr(inject, "dead_letter_counter", fake_dead_letter_counter)
     config = get_config(enable_opentelemetry=enabled, enable_otel_metrics=enabled)
     dlq_manager = AsyncMock()
 
@@ -50,4 +58,4 @@ async def test_dead_letter_gauge(monkeypatch: pytest.MonkeyPatch, enabled: bool)
         return
     assert len(gauges) == 1
     assert gauges[0]["name"] == "dlqs.dead_letters"
-    assert gauges[0]["read"] is dlq_manager.count_dead_letters
+    assert gauges[0]["read"] is count
