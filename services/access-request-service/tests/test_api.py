@@ -22,12 +22,14 @@ from uuid import uuid4
 
 import pytest
 
+from ghga_event_schemas.pydantic_ import AccessRequestForm
 from ghga_service_commons.http.mock_api import respond
 from hexkit.custom_types import JsonObject
 from hexkit.providers.mongodb.testutils import MongoDbFixture
 from hexkit.utils import now_utc_ms_prec
 from tests.fixtures import RestFixture
 from tests.fixtures.access_grants import AccessGrantsMock
+from tests.fixtures.forms import FULL_FORM, form_with
 
 pytestmark = pytest.mark.asyncio()
 
@@ -53,7 +55,7 @@ CREATION_DATA = {
     "dataset_id": "DS001",
     "iva_id": SOME_IVA_ID,
     "email": "me@john-doe.name",
-    "request_text": "Can I access some dataset?",
+    "note_to_dac": "Can I access some dataset?",
     "access_starts": isoformat(DATE_NOW),
     "access_ends": isoformat(DATE_NOW + ONE_YEAR),
 }
@@ -153,7 +155,7 @@ async def test_create_access_request(
 
     payload = recorded_event.payload
     norm_payload(payload)
-    for key in ["user_id", "dataset_id", "request_text", "access_ends"]:
+    for key in ["user_id", "dataset_id", "note_to_dac", "access_ends"]:
         assert payload[key] == CREATION_DATA[key]
 
     assert payload["status"] == "pending"
@@ -288,6 +290,79 @@ async def test_create_access_request_that_is_too_long(
     )
     assert response.status_code == 422
     assert response.json()["detail"] == "Access end date is invalid"
+
+
+async def test_create_access_request_with_form(
+    rest: RestFixture, auth_headers_doe: dict[str, str]
+):
+    """Test that the form is stored, returned and published with the request."""
+    client = rest.rest_client
+    kafka = rest.kafka
+    topic = rest.config.access_request_topic
+    async with kafka.record_events(in_topic=topic) as recorder:
+        response = await client.post(
+            "/access-requests",
+            json={**CREATION_DATA, "form": FULL_FORM},
+            headers=auth_headers_doe,
+        )
+    assert response.status_code == 201
+    access_request_id = response.json()
+    # the form as returned, with the optional answers that were left out
+    full_form = AccessRequestForm.model_validate(FULL_FORM).model_dump(mode="json")
+
+    response = await client.get(
+        f"/access-requests/{access_request_id}", headers=auth_headers_doe
+    )
+    assert response.status_code == 200
+    assert response.json()["form"] == full_form
+
+    assert len(recorder.recorded_events) == 1
+    payload = recorder.recorded_events[0].payload
+    # compared as models, since the event writes UTC as +00:00 and the API as Z
+    assert AccessRequestForm.model_validate(
+        payload["form"]
+    ) == AccessRequestForm.model_validate(FULL_FORM)
+    assert payload["iva_id"] == SOME_IVA_ID
+
+
+async def test_create_access_request_without_note(
+    rest: RestFixture, auth_headers_doe: dict[str, str]
+):
+    """Test that the note to the DAC can be left out."""
+    client = rest.rest_client
+    data = {**CREATION_DATA, "form": FULL_FORM}
+    del data["note_to_dac"]
+    response = await client.post(
+        "/access-requests", json=data, headers=auth_headers_doe
+    )
+    assert response.status_code == 201
+    access_request_id = response.json()
+
+    response = await client.get(
+        f"/access-requests/{access_request_id}", headers=auth_headers_doe
+    )
+    assert response.status_code == 200
+    assert response.json()["note_to_dac"] is None
+
+
+async def test_create_access_request_with_invalid_form(
+    rest: RestFixture, auth_headers_doe: dict[str, str]
+):
+    """Test that an access request with an invalid form is rejected."""
+    form = form_with(FULL_FORM, "data_handling", security_confirmed=False)
+    response = await rest.rest_client.post(
+        "/access-requests",
+        json={**CREATION_DATA, "form": form},
+        headers=auth_headers_doe,
+    )
+    assert response.status_code == 422
+    assert "data_handling.security_confirmed must be true" in str(
+        response.json()["detail"]
+    )
+
+    response = await rest.rest_client.get("/access-requests", headers=auth_headers_doe)
+    assert response.status_code == 200
+    assert response.json() == []
 
 
 async def test_create_access_request_with_invalid_dataset_id(
@@ -508,7 +583,7 @@ async def test_patch_access_request_status(
 
     payload = recorded_event.payload
     norm_payload(payload)
-    for key in ["user_id", "dataset_id", "request_text", "access_ends"]:
+    for key in ["user_id", "dataset_id", "note_to_dac", "access_ends"]:
         assert payload[key] == CREATION_DATA[key]
 
     assert payload["status"] == "allowed"

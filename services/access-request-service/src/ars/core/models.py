@@ -29,14 +29,16 @@ from pydantic import (
     model_validator,
 )
 
+from ars.core.form import MAX_NOTE_LENGTH, form_errors, normalize_form
 from ars.core.phone import validate_phone_number
-from ghga_event_schemas.pydantic_ import AccessRequestStatus
+from ghga_event_schemas.pydantic_ import AccessRequestForm, AccessRequestStatus
 from ghga_service_commons.utils.accessions import DatasetAccession
 from ghga_service_commons.utils.utc_dates import UTCDatetime
 
 __all__ = [
     "AccessRequest",
     "AccessRequestCreationData",
+    "AccessRequestData",
     "AccessRequestPatchData",
     "AccessRequestStatus",
     "Dataset",
@@ -67,8 +69,8 @@ class Dataset(BaseDto):
     )
 
 
-class AccessRequestCreationData(BaseDto):
-    """All data necessary to create an access request."""
+class AccessRequestData(BaseDto):
+    """The data of an access request that the requester provides."""
 
     user_id: UUID4 = Field(
         default=..., description="ID of the user who requests access"
@@ -84,8 +86,9 @@ class AccessRequestCreationData(BaseDto):
     email: EmailStr = Field(
         default=..., description="Contact e-mail address of the requester"
     )
-    request_text: str = Field(
-        default=..., description="Text note submitted with the request"
+    note_to_dac: str | None = Field(
+        default=None,
+        description="Note from the requester to the Data Access Committee",
     )
     access_starts: UTCDatetime = Field(
         default=..., description="Requested start date of access"
@@ -93,9 +96,40 @@ class AccessRequestCreationData(BaseDto):
     access_ends: UTCDatetime = Field(
         default=..., description="Requested end date of access"
     )
+    form: AccessRequestForm | None = Field(
+        default=None,
+        description="The answers to the access request form,"
+        " absent for requests made before the form existed",
+    )
 
 
-class AccessRequest(AccessRequestCreationData):
+class AccessRequestCreationData(AccessRequestData):
+    """All data necessary to create an access request.
+
+    The rules checked here apply to new requests only, not to stored ones.
+    """
+
+    note_to_dac: str | None = Field(
+        default=None,
+        max_length=MAX_NOTE_LENGTH,
+        description="Note from the requester to the Data Access Committee",
+    )
+
+    @field_validator("form")
+    @classmethod
+    def form_is_complete(
+        cls, form: AccessRequestForm | None
+    ) -> AccessRequestForm | None:
+        """Validate the answers in the form and drop those that do not apply."""
+        if form is None:
+            return None
+        form = normalize_form(form)
+        if errors := form_errors(form):
+            raise ValueError("The form is invalid: " + "; ".join(errors))
+        return form
+
+
+class AccessRequest(AccessRequestData):
     """All data that describes an access request."""
 
     id: UUID4 = Field(default_factory=uuid4, description="ID of the access request")
