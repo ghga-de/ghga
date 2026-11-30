@@ -181,6 +181,27 @@ class InterrogationHandlerPort(ABC):
         """
 
     @abstractmethod
+    async def release_file(
+        self, *, storage_alias: str, file_id: UUID4, claimant_id: UUID4
+    ) -> None:
+        """Take a file back from the caller, so it can be claimed again after a backoff.
+
+        The backoff is `claim_backoff_base_seconds` after the first claim, doubles with
+        each further claim, and stops at `claim_backoff_cap_seconds`. `leased_by` and
+        `claimed_at` are cleared, so a late renewal can't turn the backoff back into a
+        lease.
+
+        A release from a caller that no longer holds the lease is a no-op. It logs
+        a warning unless the file was already released, most often by a retry of the
+        same release.
+
+        Raises:
+        - FileNotFoundError if the file doesn't exist or belongs to another storage
+          alias.
+        - FileUpdateError if other writes keep changing the file first.
+        """
+
+    @abstractmethod
     async def delete_file(self, *, file_id: UUID4) -> None:
         """Delete a file and its interrogation report (if any) from the database.
 
