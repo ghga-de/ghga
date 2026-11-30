@@ -195,7 +195,7 @@ describe('AccessRequestManagerFilter', () => {
     );
     await fixture.whenStable();
 
-    expect(lastFilter()).toMatchObject({ requestText: 'cancer' });
+    expect(lastFilter()).toMatchObject({ noteToDac: 'cancer' });
   });
 
   it('should set the filter after typing creation dates', async () => {

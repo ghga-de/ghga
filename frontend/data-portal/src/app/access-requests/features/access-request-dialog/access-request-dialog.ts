@@ -5,7 +5,14 @@
  */
 
 import { Component, computed, inject, input, signal } from '@angular/core';
-import { email, form, FormField, required, validate } from '@angular/forms/signals';
+import {
+  email,
+  form,
+  FormField,
+  maxLength,
+  required,
+  validate,
+} from '@angular/forms/signals';
 import { MatButtonModule } from '@angular/material/button';
 import {
   MatDatepickerInputEvent,
@@ -24,6 +31,9 @@ import {
   DATE_INPUT_FORMAT_HINT,
   localDateToContractIsoUtc,
 } from '@app/shared/utils/date-formats';
+
+// the most the access request service accepts as note to the DAC
+const MAX_DESCRIPTION_LENGTH = 1000;
 
 /**
  * This component contains a form for all the data needed for an access request.
@@ -61,6 +71,7 @@ export class AccessRequestDialog {
   protected maxUntilDate = signal(new Date());
   protected requestForm = form(this.model, (p) => {
     required(p.description);
+    maxLength(p.description, MAX_DESCRIPTION_LENGTH);
     required(p.email);
     email(p.email);
     validate(p.fromDate, ({ value }) => {
@@ -86,9 +97,10 @@ export class AccessRequestDialog {
   });
   protected descriptionError = computed(() => {
     const f = this.requestForm.description();
-    return f.touched() && f.invalid()
-      ? 'Please provide a reason for this request.'
-      : '';
+    if (!f.touched() || !f.invalid()) return '';
+    return f.errors().find((e) => e.kind === 'maxLength')
+      ? `Please use at most ${MAX_DESCRIPTION_LENGTH} characters.`
+      : 'Please provide a reason for this request.';
   });
   protected emailError = computed(() => {
     const f = this.requestForm.email();
