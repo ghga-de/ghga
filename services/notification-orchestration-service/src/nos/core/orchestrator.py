@@ -148,7 +148,7 @@ class Orchestrator(OrchestratorPort):
                 dataset_title=access_request.dataset_title,
                 dac_alias=access_request.dac_alias,
                 dac_email=access_request.dac_email,
-                request_text=access_request.request_text,
+                request_text=access_request.note_to_dac or "",
                 request_url=request_url,
             ),
         )

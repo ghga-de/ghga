@@ -153,8 +153,9 @@ async def test_create_access_request(
 
     payload = recorded_event.payload
     norm_payload(payload)
-    for key in ["user_id", "dataset_id", "request_text", "access_ends"]:
+    for key in ["user_id", "dataset_id", "access_ends"]:
         assert payload[key] == CREATION_DATA[key]
+    assert payload["note_to_dac"] == CREATION_DATA["request_text"]
 
     assert payload["status"] == "pending"
     assert payload["dataset_title"] == DATASET_TITLE
@@ -508,8 +509,9 @@ async def test_patch_access_request_status(
 
     payload = recorded_event.payload
     norm_payload(payload)
-    for key in ["user_id", "dataset_id", "request_text", "access_ends"]:
+    for key in ["user_id", "dataset_id", "access_ends"]:
         assert payload[key] == CREATION_DATA[key]
+    assert payload["note_to_dac"] == CREATION_DATA["request_text"]
 
     assert payload["status"] == "allowed"
     assert payload["dataset_title"] == DATASET_TITLE

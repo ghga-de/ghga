@@ -19,11 +19,12 @@ Please note, these pydantic-based schemas are the source of truth for all other
 schema representations such as json-schema.
 """
 
+from datetime import date
 from enum import StrEnum
 from typing import Any, Literal
 from uuid import uuid4
 
-from pydantic import UUID4, BaseModel, ConfigDict, EmailStr, Field
+from pydantic import UUID4, AliasChoices, BaseModel, ConfigDict, EmailStr, Field
 
 from ghga_service_commons.utils.utc_dates import UTCDatetime
 
@@ -411,6 +412,179 @@ class AccessRequestStatus(StrEnum):
     PENDING = "pending"
 
 
+class ResearchPurpose(StrEnum):
+    """The primary purpose of the research, as a Data Use Ontology (DUO) code."""
+
+    DS = "DS"
+    HMB = "HMB"
+    POA = "POA"
+    MDS = "MDS"
+    OTHER = "OTHER"
+
+
+class EthicsStatus(StrEnum):
+    """The status of the ethics approval for a research project."""
+
+    APPROVED = "approved"
+    APPLIED = "applied"
+    NOT_REQUIRED = "not_required"
+
+
+class DataLocation(StrEnum):
+    """Where the requested data will be stored and analysed."""
+
+    HPC = "hpc"
+    WORKSTATION = "workstation"
+    CLOUD = "cloud"
+    OTHER = "other"
+
+
+class ContactPerson(BaseModel):
+    """A person named as a contact in an access request form."""
+
+    name: str = Field(..., description="Full name of the person")
+    email: EmailStr = Field(..., description="E-mail address of the person")
+
+
+class ItSecurityContact(BaseModel):
+    """The IT security contact, which can be a team without a personal name."""
+
+    name: str | None = Field(
+        default=None, description="Name of the person or team, if given"
+    )
+    email: EmailStr = Field(..., description="E-mail address of the person or team")
+
+
+class Institution(BaseModel):
+    """The institution of the requester."""
+
+    name: str = Field(..., description="Name of the institution")
+    ror_id: str | None = Field(
+        default=None,
+        description="ROR ID of the institution, if it was picked from the ROR registry",
+        examples=["https://ror.org/04cdgtt98"],
+    )
+
+
+class AccessRequestRequester(BaseModel):
+    """The requester and their institution, as given in the access request form."""
+
+    institution: Institution = Field(..., description="Institution of the requester")
+    department: str | None = Field(
+        default=None, description="Department or group within the institution"
+    )
+    street: str = Field(..., description="Street address of the institution")
+    postcode: str = Field(..., description="Postcode of the institution")
+    city: str = Field(..., description="City of the institution")
+    country: str = Field(
+        ...,
+        description="Country of the institution as ISO 3166-1 alpha-2 code",
+        examples=["DE", "ES", "GB"],
+    )
+    is_responsible: bool = Field(
+        ...,
+        description="Whether the requester is the responsible investigator",
+    )
+    responsible_investigator: ContactPerson | None = Field(
+        default=None,
+        description="The responsible investigator, if not the requester",
+    )
+    orcid: str | None = Field(
+        default=None,
+        description="ORCID iD of the requester",
+        examples=["0000-0002-1825-0097"],
+    )
+
+
+class AccessRequestProject(BaseModel):
+    """The research project, as described in the access request form."""
+
+    title: str = Field(..., description="Title of the project")
+    aims: str = Field(..., description="Aims of the project")
+    cohort: str = Field(..., description="Description of the cohort to be studied")
+    analysis: str = Field(..., description="The planned analysis of the data")
+    keywords: list[str] = Field(
+        default_factory=list, description="Keywords describing the project"
+    )
+    lay_summary: str = Field(..., description="Summary of the project for laypersons")
+    publication_consent: bool = Field(
+        ...,
+        description="Whether the requester consents to publishing the lay summary",
+    )
+    purpose: ResearchPurpose = Field(
+        ..., description="Primary purpose of the research as a DUO code"
+    )
+    disease: str | None = Field(
+        default=None,
+        description="The disease studied, if the purpose is disease-specific",
+    )
+    commercial: bool = Field(..., description="Whether the research is commercial")
+
+
+class AccessRequestEthics(BaseModel):
+    """The ethics approval, as given in the access request form."""
+
+    status: EthicsStatus = Field(..., description="Status of the ethics approval")
+    committee: str | None = Field(
+        default=None, description="The ethics committee that approved the project"
+    )
+    approval_date: date | None = Field(
+        default=None, description="Date of the ethics approval"
+    )
+    reference: str | None = Field(
+        default=None, description="Reference number of the ethics approval"
+    )
+    reason: str | None = Field(
+        default=None, description="Why no ethics approval is required"
+    )
+
+
+class AccessRequestDataHandling(BaseModel):
+    """How the data will be handled, as given in the access request form."""
+
+    location: DataLocation = Field(
+        ..., description="Where the data will be stored and analysed"
+    )
+    cloud_provider: str | None = Field(
+        default=None, description="The cloud provider, if the data goes to a cloud"
+    )
+    cloud_region: str | None = Field(
+        default=None, description="The cloud region, if the data goes to a cloud"
+    )
+    environment: str = Field(
+        ..., description="Description of the computing environment"
+    )
+    security_confirmed: bool = Field(
+        ...,
+        description="Whether the requester confirmed the required security measures",
+    )
+    protection_concept: bool = Field(
+        ..., description="Whether a data protection concept exists"
+    )
+    dpo: ContactPerson = Field(..., description="The data protection officer")
+    it_security: ItSecurityContact = Field(
+        ..., description="The IT security officer or team"
+    )
+
+
+class AccessRequestForm(BaseModel):
+    """The answers to the extended access request form.
+
+    The rules between fields, such as a disease being required for a disease-specific
+    purpose, are enforced by the service accepting the form, not by this schema.
+    """
+
+    version: int = Field(default=1, description="Version of the form")
+    requester: AccessRequestRequester = Field(
+        ..., description="The requester and their institution"
+    )
+    project: AccessRequestProject = Field(..., description="The research project")
+    ethics: AccessRequestEthics = Field(..., description="The ethics approval")
+    data_handling: AccessRequestDataHandling = Field(
+        ..., description="How the data will be handled"
+    )
+
+
 class AccessRequestDetails(UserID):
     """Event used to convey the details an access request."""
 
@@ -429,8 +603,20 @@ class AccessRequestDetails(UserID):
         default=...,
         description="The status of the access request",
     )
-    request_text: str = Field(
-        default=..., description="Text note submitted with the request"
+    # Events published before the rename carry the note as "request_text"
+    note_to_dac: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("note_to_dac", "request_text"),
+        description="Note from the requester to the Data Access Committee",
+    )
+    iva_id: UUID4 | None = Field(
+        default=None,
+        description="ID of the IVA selected for the request, if one was selected",
+    )
+    form: AccessRequestForm | None = Field(
+        default=None,
+        description="The answers to the extended access request form,"
+        " absent for requests made before the form existed",
     )
     dac_alias: str = Field(
         ...,
