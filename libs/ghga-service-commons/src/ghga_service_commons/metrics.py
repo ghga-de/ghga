@@ -84,10 +84,11 @@ async def refresh_gauge(  # noqa: PLR0913
     after entry and then every `interval` seconds, and the callback only reports the
     last value that task read. Until the first call returns, the gauge reports nothing.
 
-    `read` returns an iterable of `GaugeReading`s, one per series: a single reading
-    without attributes for a plain value, or one per set of attributes to split the
-    gauge into series. A series that is missing from the latest call is no longer
-    reported: it goes absent rather than to 0. To keep a series visible, return an
+    `read` returns the gauge's current values as `GaugeReading`s. For a single value,
+    it returns one reading without attributes. To report several values side by
+    side, e.g. one per topic, it returns one reading for each, with the attributes
+    that tell them apart. A value that is missing from the latest call is no longer
+    reported: it goes absent rather than to 0. To keep it visible, return an
     explicit 0 for it.
 
     A call that fails or takes longer than `timeout` seconds is logged as a warning
@@ -103,7 +104,7 @@ async def refresh_gauge(  # noqa: PLR0913
     Args:
         name: The metric name, e.g. `dlqs.dead_letters`.
         description: What the gauge measures.
-        read: Returns an iterable of `GaugeReading`s, one per series.
+        read: Returns the current values as `GaugeReading`s.
         unit: The unit of the value, following the UCUM codes OpenTelemetry uses.
         interval: Seconds between the end of one call to `read` and the next.
         timeout: Seconds after which a call to `read` is abandoned.

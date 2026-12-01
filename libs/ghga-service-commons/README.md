@@ -59,9 +59,9 @@ async with refresh_gauge(
     await run_server(app=app, config=config)
 ```
 
-`read` returns an iterable of `GaugeReading`s, one per series, such as a list with a single reading without attributes for a plain number.
-A series missing from the latest read is no longer reported, so it goes absent rather than to 0.
-To keep a series visible, return an explicit 0 for it.
+`read` returns the gauge's current values as `GaugeReading`s: one reading without attributes for a single value, or one per topic as above, with the attributes that tell them apart.
+A value missing from the latest read is no longer reported, so it goes absent rather than to 0.
+To keep it visible, return an explicit 0 for it.
 
 The values only leave the process once a `MeterProvider` is set, e.g. by hexkit's `configure_opentelemetry` with `enable_otel_metrics`.
 
