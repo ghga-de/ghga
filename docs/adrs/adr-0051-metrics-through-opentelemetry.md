@@ -41,8 +41,35 @@ Every process gets its own `service.instance.id`, which Prometheus sees as the `
 The common chart adds `k8s.pod.name` to the resource.
 
 Counters and histograms are recorded inline where things happen.
-A value read from an async source, such as a database, is reported through `refresh_gauge` from ghga-service-commons: a task on the event loop awaits the read every interval and caches the value with its read time, and an observable gauge's callback, which runs on the exporter thread, only reports that cached value.
-The gauge reports nothing before the first read and once the value is older than three intervals, so the series goes absent instead of going stale.
+A value read from an async source, such as a database, is reported through `refresh_gauge` from ghga-service-commons: a task on the event loop awaits the read every interval and caches the result with its read time, and an observable gauge's callback, which runs on the exporter thread, only reports that cached result.
+A read returns either one number or one value per set of attributes, such as one per topic, and each set becomes its own series.
+The gauge reports nothing before the first read and once the result is older than three intervals, so the series goes absent instead of going stale.
+
+```mermaid
+sequenceDiagram
+    participant DB as database
+    box Event loop thread
+        participant R as refresh()
+    end
+    participant C as cache (latest)
+    box Exporter thread
+        participant O as observe()
+        participant M as metric reader
+    end
+    participant X as OTel collector
+
+    loop every 30 s
+        R->>DB: await read
+        DB-->>R: 5
+        R->>C: latest = 5
+    end
+    loop every 60 s
+        M->>O: collect
+        O->>C: read latest
+        O-->>M: Observation(5)
+        M->>X: OTLP push
+    end
+```
 
 HTTP requests are recorded by contrib's `FastAPIInstrumentor`, which hexkit runs like the other instrumentors.
 FastAPI 0.162 brings its own telemetry, on by default, and steps back only when contrib's middleware is in the app.
@@ -56,6 +83,7 @@ Otherwise FastAPI's telemetry records that app under other metric names and igno
 - Turning metrics on also exports what the instrumented libraries record, such as FastAPI's and httpx's HTTP metrics.
 - A gauge lags its source by up to one interval, 30 seconds by default, and each replica runs the read.
 - A gauge name can be used once per meter and process, since OpenTelemetry cannot remove a gauge; `refresh_gauge` raises on a second one.
+- A series that a read no longer returns goes absent rather than to 0, e.g. a topic whose last dead letter is gone; a read that should show 0 returns it explicitly.
 - HTTP metrics keep contrib's older names, such as `http.server.duration`, unless a deployment sets `OTEL_SEMCONV_STABILITY_OPT_IN=http`.
 - A service whose app misses the instrumentor still exports HTTP metrics, under FastAPI's names and with the health probes, so the mistake shows on dashboards rather than as an error; a test that checks the app's class catches it.
 - The endpoint approach of #220 is not taken up again.
