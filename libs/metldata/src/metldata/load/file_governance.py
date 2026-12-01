@@ -105,7 +105,7 @@ def resolve_governance_records(
         for file_accession, governance in governance_by_file_accession.items():
             # The submit path keeps file accessions unique. The guards below catch a
             # repeated accession anyway, because storing one of its governances
-            # would serve the file under another dataset's access policy.
+            # would show the file under another dataset's policy, with no error.
             # An accession repeated in two datasets of one study:
             if len(governance) != 1:
                 raise ArtifactResourcesInvalid(

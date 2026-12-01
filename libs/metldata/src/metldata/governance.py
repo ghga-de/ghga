@@ -465,8 +465,9 @@ def resolve_file_governance(
       second uses one built from the prior submissions, with
       `follow_reuse_chain=True`, and returns the governance that applied before.
       The caller compares the two results by content and reports the data access
-      committees found only in the first. A single call over all submissions would
-      merge both into one list that cannot be split again.
+      committees found only in the first, because those would gain authority over
+      the file. A single call over all submissions would merge both into one list
+      that cannot be split again.
 
     Returns an empty list if no file matches. Raises a GovernanceResolutionError if
     a reference is dangling.
