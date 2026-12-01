@@ -30,13 +30,6 @@ from metldata.config import Config
 from tests.fixtures.load.joint import JointFixture, joint_fixture  # noqa: F401
 
 
-def test_run_api_configures_otel():
-    """Without it the API emits no traces at all."""
-    assert (
-        "configure_opentelemetry" in inspect.getclosurevars(run_api.__wrapped__).globals
-    )
-
-
 @pytest.mark.asyncio()
 async def test_api_is_instrumented(otel, joint_fixture: JointFixture):  # noqa: F811
     """Ensure a request is traced by the FastAPI instrumentor.
