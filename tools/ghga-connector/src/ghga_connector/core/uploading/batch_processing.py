@@ -274,13 +274,16 @@ class BatchPassResult:
         rejected: The files that were rejected because they are already Crypt4GH
             encrypted. Unlike `failed`, these must not be retried, since the file
             content will not change between passes.
-        halted: True if retrying cannot help: the user stopped the batch, the box
-            holds the most open uploads it accepts, or it had no room for a file.
-            When set, the caller should not retry.
+        refused: The files the upload box had no room for. Unlike `failed`, these
+            are not retried, since a retry would not make room.
+        halted: True if retrying cannot help: the user stopped the batch, or the box
+            holds the most open uploads it accepts. When set, the caller should not
+            retry.
     """
 
     failed: list[FileInfoForUpload] = field(default_factory=list)
     rejected: list[FileInfoForUpload] = field(default_factory=list)
+    refused: list[FileInfoForUpload] = field(default_factory=list)
     halted: bool = False
 
 
@@ -290,7 +293,7 @@ class _Outcome(enum.Enum):
     UPLOADED = enum.auto()
     FAILED = enum.auto()
     REJECTED = enum.auto()
-    # The box has no room for the file: smaller ones may still fit, but no retry runs
+    # The box has no room for the file: smaller ones may still fit, but not it
     BOX_FULL = enum.auto()
     # The box holds the most open uploads it accepts: try again once one ends
     AT_UPLOAD_LIMIT = enum.auto()
@@ -454,9 +457,8 @@ async def upload_files_from_list(  # noqa: PLR0913
 
     If the user cancels the upload, e.g. via CTRL+C, every file in flight is deleted
     and the upload process halted. If the upload box has no room for a file, that
-    file fails and the smaller ones behind it still go up, but the pass reports a
-    halt, since a retry would not make room. A file that fails otherwise is deleted,
-    and the other files go on.
+    file is refused and the smaller ones behind it still go up. A file that fails
+    otherwise is deleted, and the other files go on.
 
     If ``shorten`` is set, long aliases are middle-elided in user-facing messages.
     ``free_box_advice`` ends the message that stops the pass when other open uploads
@@ -469,8 +471,8 @@ async def upload_files_from_list(  # noqa: PLR0913
     upload starts. Files that are already encrypted are rejected and reported via the
     result's ``rejected`` list; they are never retried.
 
-    Returns a ``BatchPassResult`` describing which files failed, in input order, and
-    whether the pass was halted before all files were attempted.
+    Returns a ``BatchPassResult`` describing which files failed or were refused, in
+    input order, and whether the pass was halted before all files were attempted.
     """
     with BatchUploadProgress() as progress:
         batch_pass = _BatchPass(
@@ -626,22 +628,19 @@ class _BatchPass:
         )
 
     def result(self) -> BatchPassResult:
-        """Return the failed and rejected files in input order, and whether a retry
-        cannot help. A file that never started counts as failed.
+        """Return the failed, rejected and refused files in input order, and whether
+        a retry cannot help. A file that never started counts as failed.
         """
-        failed: list[FileInfoForUpload] = []
-        rejected: list[FileInfoForUpload] = []
+        result = BatchPassResult(halted=self._stopped)
         for index, file_info in enumerate(self._file_info_list):
             outcome = self._outcomes.get(index)
             if outcome is _Outcome.REJECTED:
-                rejected.append(file_info)
+                result.rejected.append(file_info)
+            elif outcome is _Outcome.BOX_FULL:
+                result.refused.append(file_info)
             elif outcome is not _Outcome.UPLOADED:
-                failed.append(file_info)
-        # A retry would not make room for a file the box had no room for
-        box_full = _Outcome.BOX_FULL in self._outcomes.values()
-        return BatchPassResult(
-            failed=failed, rejected=rejected, halted=self._stopped or box_full
-        )
+                result.failed.append(file_info)
+        return result
 
 
 async def _already_uploaded_aliases(upload_client: UploadClient) -> set[str]:
@@ -698,18 +697,19 @@ def _report_dry_run(pending: list[FileInfoForUpload], *, shorten: bool) -> None:
         )
 
 
-def _report_batch_outcome(
+def _report_batch_outcome(  # noqa: PLR0913
     *,
     pending: list[FileInfoForUpload],
     rejected: list[FileInfoForUpload],
+    refused: list[FileInfoForUpload],
     halted: bool,
     max_retries: int,
     shorten: bool,
 ) -> None:
     """Print the final summary of a batch upload run.
 
-    Success is only reported when nothing is left pending and no file was rejected
-    for being already Crypt4GH encrypted.
+    Success is only reported when nothing is left pending, no file was rejected for
+    being already Crypt4GH encrypted and the box had room for every file.
     """
     if rejected:
         rejected_aliases = _summarize_aliases(
@@ -720,8 +720,17 @@ def _report_batch_outcome(
             + f" encrypted: {rejected_aliases}"
         )
 
+    if refused:
+        refused_aliases = _summarize_aliases(
+            [_display_name(fi.alias, shorten=shorten) for fi in refused]
+        )
+        CLIMessageDisplay.failure(
+            f"{len(refused)} file(s) were not uploaded because the upload box has no"
+            + f" room for them: {refused_aliases}"
+        )
+
     if not pending:
-        if not rejected:
+        if not rejected and not refused:
             CLIMessageDisplay.success(
                 "Batch upload complete. All files uploaded successfully."
             )
@@ -802,6 +811,7 @@ async def run_batch_upload(  # noqa: PLR0913
     attempt = 0
     halted = False
     rejected: list[FileInfoForUpload] = []
+    refused: list[FileInfoForUpload] = []
     while True:
         result = await upload_files_from_list(
             upload_client=upload_client,
@@ -814,11 +824,13 @@ async def run_batch_upload(  # noqa: PLR0913
         )
         pending = result.failed
         rejected.extend(result.rejected)
+        refused.extend(result.refused)
 
         if not pending:
             break
 
-        # A halted pass (box full or user abort) is not retried.
+        # A halted pass (user abort, or a box full of other open uploads) is not
+        #  retried.
         # Note: If `halted=True`, the cause is already logged via CLIMessageDisplay
         if result.halted or attempt >= max_retries:
             halted = result.halted
@@ -837,6 +849,7 @@ async def run_batch_upload(  # noqa: PLR0913
     _report_batch_outcome(
         pending=pending,
         rejected=rejected,
+        refused=refused,
         halted=halted,
         max_retries=max_retries,
         shorten=shorten,

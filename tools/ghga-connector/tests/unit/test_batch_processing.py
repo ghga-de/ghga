@@ -445,9 +445,9 @@ async def test_upload_files_from_list_reports_failures():
         assert [fi.alias for fi in result.failed] == ["bad"]
 
 
-async def test_upload_files_from_list_reports_a_halt_on_box_full():
-    """Test that a file the box has no room for fails alone, and that the pass reports
-    a halt, so no retry runs for it.
+async def test_upload_files_from_list_refuses_a_file_the_box_has_no_room_for():
+    """Test that a file the box has no room for is refused alone, without halting the
+    pass, and is not listed among the failed files a retry would take up.
     """
     with NamedTemporaryFile() as f1, NamedTemporaryFile() as f2:
         file_infos = [
@@ -483,8 +483,9 @@ async def test_upload_files_from_list_reports_a_halt_on_box_full():
                 max_concurrent_uploads=1,
             )
 
-        assert result.halted
-        assert [fi.alias for fi in result.failed] == ["first"]
+        assert not result.halted
+        assert result.failed == []
+        assert [fi.alias for fi in result.refused] == ["first"]
         second_uploader.upload_file.assert_awaited_once()
 
 
@@ -1012,7 +1013,9 @@ async def test_run_batch_upload_stops_after_max_retries():
 
 
 async def test_run_batch_upload_does_not_retry_when_halted():
-    """A halted pass (e.g. box full) is not retried even if retries remain."""
+    """A halted pass (e.g. stopped by the user) is not retried even if retries
+    remain.
+    """
     with NamedTemporaryFile() as f:
         failing = make_file_info_for_upload(path=Path(f.name), alias="halt-me")
         upload_client = _make_upload_client([])
@@ -1048,7 +1051,8 @@ class RecordingUploadClient:
     """An upload client that records which parts are in flight, per file and overall.
 
     Each part upload takes `part_seconds`. A file whose alias is in `failing` fails on
-    its first part, and one in `box_full` is refused on create as too large for the box.
+    its first part, one in `failing_once` fails on its first part only the first time,
+    and one in `box_full` is refused on create as too large for the box.
     A create takes `create_seconds`, also when refused; an accepted upload is opened
     first, as UCS answers after it has created the upload. An overwrite
     replaces the alias's upload in `others_open`, which UCS allows at its limit. A
@@ -1060,6 +1064,7 @@ class RecordingUploadClient:
         *,
         part_seconds: float = 0.02,
         failing: tuple[str, ...] = (),
+        failing_once: tuple[str, ...] = (),
         box_full: tuple[str, ...] = (),
         open_limit: int | None = None,
         others_open: tuple[str, ...] = (),
@@ -1071,6 +1076,8 @@ class RecordingUploadClient:
         self._create_seconds = create_seconds
         self._delete_seconds = delete_seconds
         self._failing = failing
+        # Files whose first part upload fails once
+        self._failing_once = set(failing_once)
         self._box_full = box_full
         # UCS's limit of open uploads per box, which also counts other uploads
         self._open_limit = open_limit
@@ -1145,6 +1152,9 @@ class RecordingUploadClient:
         alias = self.aliases[file_id]
         if alias in self._failing:
             raise RuntimeError(f"S3 refused a part of {alias}")
+        if alias in self._failing_once:
+            self._failing_once.discard(alias)
+            raise RuntimeError(f"S3 refused a part of {alias} once")
         self.in_flight[alias] = self.in_flight.get(alias, 0) + 1
         self.max_per_file = max(self.max_per_file, self.in_flight[alias])
         self.max_total = max(self.max_total, sum(self.in_flight.values()))
@@ -1397,8 +1407,8 @@ async def test_ignored_sigint_stays_ignored(tmp_path: Path):
 
 
 async def test_full_box_lets_smaller_files_upload(tmp_path: Path):
-    """A file the box has no room for fails alone: the files in flight finish, the
-    smaller ones behind it still go up, and the pass reports a halt.
+    """A file the box has no room for is refused alone: the files in flight finish
+    and the smaller ones behind it still go up.
     """
     file_infos = make_files_in_flight(
         tmp_path, {"first": 4, "second": 3, "refused": 2, "never": 1}
@@ -1407,11 +1417,47 @@ async def test_full_box_lets_smaller_files_upload(tmp_path: Path):
 
     result = await upload_in_flight(client, file_infos, parts=4, files=2)
 
-    assert result.halted
+    assert not result.halted
     assert sorted(client.completed) == ["first", "never", "second"]
     assert client.created == ["first", "second", "never"]
-    assert [fi.alias for fi in result.failed] == ["refused"]
+    assert result.failed == []
+    assert [fi.alias for fi in result.refused] == ["refused"]
     assert client.deleted == []
+
+
+async def test_run_batch_upload_retries_all_but_refused_files(tmp_path: Path):
+    """A file the box has no room for is not retried, but the other failed files
+    are, and the summary names the refused file instead of reporting success.
+    """
+    file_infos = make_files_in_flight(tmp_path, {"huge": 4, "flaky": 2, "small": 1})
+    client = RecordingUploadClient(box_full=("huge",), failing_once=("flaky",))
+
+    with (
+        patch(
+            "ghga_connector.core.uploading.batch_processing.Crypt4GHEncryptor",
+            side_effect=fake_encryptor,
+        ),
+        patch.object(batch_processing, "BATCH_RETRY_BACKOFF_SEC", 0),
+        patch(
+            "ghga_connector.core.uploading.batch_processing.CLIMessageDisplay"
+        ) as display,
+    ):
+        await run_batch_upload(
+            upload_client=client,  # type: ignore[arg-type]
+            file_info_list=file_infos,
+            my_private_key=SecretBytes(b"\x00" * 32),
+            max_concurrent_uploads=4,
+            max_concurrent_files=2,
+            max_retries=3,
+        )
+
+    assert sorted(client.completed) == ["flaky", "small"]
+    assert client.created.count("flaky") == 2
+    assert "huge" not in client.created
+    failures = [str(call.args[0]) for call in display.failure.call_args_list]
+    assert any("no room for them: huge" in message for message in failures)
+    successes = [str(call.args[0]) for call in display.success.call_args_list]
+    assert not any("Batch upload complete" in message for message in successes)
 
 
 async def test_box_with_one_free_upload_slot_ends_the_batch(tmp_path: Path):
