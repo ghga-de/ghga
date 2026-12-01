@@ -30,7 +30,7 @@ import { ConfigService } from '@app/shared/services/config';
 import { ConfirmationService } from '@app/shared/services/confirmation';
 import { Notifier } from '@app/shared/services/notification';
 import { toMarkup } from '@app/shared/utils/html';
-import { screen } from '@testing-library/angular';
+import { screen, within } from '@testing-library/angular';
 import userEvent from '@testing-library/user-event';
 import { of, throwError } from 'rxjs';
 
@@ -132,6 +132,33 @@ describe('AccessRequestManagerDetail', () => {
   it('should load the LD ID and show it in a code', () => {
     const code = screen.getByText('ls-id-of-joe​@ls-aai.dev', { selector: 'code' });
     expect(code).toBeVisible();
+  });
+
+  it('should show the answers to the form', () => {
+    const card = screen
+      .getByRole('heading', { name: 'Form Answers' })
+      .closest('mat-card') as HTMLElement;
+    const sections = within(card)
+      .getAllByRole('heading', { level: 3 })
+      .map((heading) => heading.textContent?.trim());
+    expect(sections).toEqual([
+      'You',
+      'Project',
+      'Ethics',
+      'Data handling and data protection',
+    ]);
+    expect(
+      within(card).getByRole('link', {
+        name: 'German Cancer Research Center (new tab)',
+      }),
+    ).toHaveAttribute('href', 'https://ror.org/04cdgtt98');
+    expect(within(card).getByText('Germany')).toBeVisible();
+    expect(within(card).getByText('2026-03-15')).toBeVisible();
+    expect(
+      within(card).getByRole('link', { name: 'dpo@uni-example.de' }),
+    ).toHaveAttribute('href', 'mailto:dpo@uni-example.de');
+    // the note to the DAC is shown as the request details
+    expect(within(card).queryByText('Additional information')).toBeNull();
   });
 
   it('should show the request details in a paragraph', () => {
@@ -441,5 +468,18 @@ describe('AccessRequestManagerDetail access period warning', () => {
     await fixture.whenStable();
 
     expect(reload).toHaveBeenCalledWith(accessRequests[4].id);
+  });
+});
+
+describe('AccessRequestManagerDetail without form answers', () => {
+  afterEach(() => {
+    httpMock.verify();
+  });
+
+  it('should show no form answers for a request made before the form', async () => {
+    await render({ form: null });
+
+    expect(screen.queryByRole('heading', { name: 'Form Answers' })).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Request & Dataset' })).toBeVisible();
   });
 });
