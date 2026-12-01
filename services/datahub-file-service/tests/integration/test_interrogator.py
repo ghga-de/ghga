@@ -16,19 +16,25 @@
 """Integration tests for the Interrogator class"""
 
 import asyncio
+from collections.abc import Generator
+from contextlib import contextmanager
 from typing import cast
 from unittest.mock import AsyncMock, patch
 from uuid import UUID, uuid4
 
+import httpx2
 import pytest
-from pydantic import SecretBytes
+from pydantic import UUID4, SecretBytes
 
+from dhfs.adapters.outbound.http import ConnectionFailedError
 from dhfs.adapters.outbound.s3 import S3Client
 from dhfs.core.interrogator import Interrogator
 from dhfs.core.models import FileUpload
+from dhfs.ports.outbound.central import CentralClientPort
 from dhfs.ports.outbound.interrogator import InterrogatorPort
 from dhfs.ports.outbound.s3 import S3ClientPort
 from ghga_service_commons.http.mock_api import fail_to_connect, respond
+from tests.fixtures.central_api import CentralApiMock
 from tests.fixtures.joint import JointFixture
 from tests.fixtures.utils import (
     EncryptedObject,
@@ -38,6 +44,9 @@ from tests.fixtures.utils import (
 
 PART_SIZE = 6 * (1024**2)  # 6291456 bytes
 INBOX = "inbox1"
+RENEWAL_INTERVAL = 0.05  # seconds, in place of the 4 minutes DHFS waits
+REFUSAL_REASON = "The caller no longer holds the lease."
+TEST_TIMEOUT_SECONDS = 30  # fails a test fast where a broken renewal would hang it
 
 
 pytestmark = pytest.mark.asyncio
@@ -881,3 +890,201 @@ async def test_uncategorized_error_is_retried_not_reported(
     s3_client: S3Client = interrogator._s3_client  # type: ignore
     interrogation_files = await s3_client.list_files_in_interrogation_bucket()
     assert len(interrogation_files) == 1
+
+
+@pytest.fixture
+def short_renewal_interval(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Renew the lease every RENEWAL_INTERVAL seconds instead of every 4 minutes."""
+    monkeypatch.setattr(
+        "dhfs.core.interrogator.LEASE_RENEWAL_INTERVAL_SECONDS", RENEWAL_INTERVAL
+    )
+
+
+def _central_api_calls(central_api: CentralApiMock) -> list[str]:
+    """The last path segment of each Central API call so far, in order."""
+    return [request.url.path.rsplit("/", 1)[-1] for request in central_api.requests]
+
+
+@contextmanager
+def _recording_aborts(interrogator: Interrogator) -> Generator[list[str]]:
+    """Record the object ID of every multipart upload the interrogator aborts."""
+    aborted: list[str] = []
+    original_abort = interrogator._s3_client.abort_upload
+
+    async def recording_abort(*, upload_id: str, object_id: str) -> None:
+        aborted.append(object_id)
+        await original_abort(upload_id=upload_id, object_id=object_id)
+
+    with patch.object(interrogator._s3_client, "abort_upload", recording_abort):
+        yield aborted
+
+
+async def _download_forever(ctx) -> bytes:
+    """Stand in for `_download_part` with a download that never finishes."""
+    await asyncio.Event().wait()
+    raise AssertionError("unreachable")
+
+
+async def test_lease_is_renewed_until_the_report(
+    joint_fixture: JointFixture, short_renewal_interval: None
+):
+    """The lease is renewed while the file is in work, and renewing stops before
+    the report, which a later renewal would contradict.
+    """
+    await _stage_files(joint_fixture, count=1)
+    interrogator = cast(Interrogator, joint_fixture.interrogator)
+    central_api = joint_fixture.central_api
+
+    # Renewals are counted, and the second one lets the downloads go ahead
+    renewal_count = 0
+    renewed_twice = asyncio.Event()
+
+    def count_renewal(_: httpx2.Request) -> httpx2.Response:
+        nonlocal renewal_count
+        renewal_count += 1
+        if renewal_count == 2:
+            renewed_twice.set()
+        return httpx2.Response(204)
+
+    central_api.on_renew_lease = count_renewal
+    original_download = interrogator._download_part
+
+    async def download_after_two_renewals(ctx):
+        await renewed_twice.wait()
+        return await original_download(ctx)
+
+    # The report waits a few intervals, during which a live renewal task would renew
+    renewals_at_report: list[int] = []
+    original_report = interrogator.report_success
+
+    async def report_after_a_pause(**kwargs):
+        renewals_at_report.append(renewal_count)
+        await asyncio.sleep(3 * RENEWAL_INTERVAL)
+        return await original_report(**kwargs)
+
+    with (
+        patch.object(interrogator, "_download_part", download_after_two_renewals),
+        patch.object(interrogator, "report_success", report_after_a_pause),
+    ):
+        async with asyncio.timeout(TEST_TIMEOUT_SECONDS):
+            assert await interrogator.interrogate_new_files()
+
+    # The file was renewed while in work, and not once the report began
+    [renewals_before_report] = renewals_at_report
+    assert renewals_before_report >= 2
+    assert renewal_count == renewals_before_report
+    assert _central_api_calls(central_api) == [
+        "claim",
+        *["renew"] * renewal_count,
+        "interrogation-reports",
+    ]
+    assert central_api.submitted_reports[0]["passed"] is True
+
+
+async def test_refused_renewal_stops_the_interrogation(
+    joint_fixture: JointFixture, short_renewal_interval: None, caplog
+):
+    """A 409 on renewal cancels the work on the file, which aborts the multipart
+    upload, and the file is then handled like an inconclusive one.
+    """
+    [file_upload] = await _stage_files(joint_fixture, count=1)
+    interrogator = cast(Interrogator, joint_fixture.interrogator)
+
+    # FIS refuses the first renewal
+    joint_fixture.central_api.on_renew_lease = respond(
+        409, json={"detail": REFUSAL_REASON}
+    )
+
+    # The download never finishes, so only the refusal can end the work
+    with (
+        _recording_aborts(interrogator) as aborted,
+        patch.object(interrogator, "_download_part", _download_forever),
+        caplog.at_level("WARNING"),
+    ):
+        async with asyncio.timeout(TEST_TIMEOUT_SECONDS):
+            assert await interrogator.interrogate_new_files()
+
+    # The upload was aborted, no report was sent, and the reason was logged
+    assert len(aborted) == 1
+    assert not joint_fixture.central_api.submitted_reports
+    assert f"File {file_upload.id}: Unable to conclusively process file" in caplog.text
+    assert REFUSAL_REASON in caplog.text
+
+
+@pytest.mark.parametrize(
+    "renewal_error",
+    [
+        ConnectionFailedError(url="central/renew", reason="unreachable"),
+        CentralClientPort.CentralAPIError(url="central/renew", status_code=500),
+        CentralClientPort.CentralAPIError(url="central/renew", status_code=404),
+    ],
+    ids=["unreachable", "server_error", "not_found"],
+)
+async def test_failed_renewal_keeps_the_interrogation_running(
+    joint_fixture: JointFixture,
+    short_renewal_interval: None,
+    renewal_error: Exception,
+    caplog,
+):
+    """A renewal that fails for any reason but a refusal is only logged, because
+    the lease outlasts several failed renewals, and the file is still reported.
+    """
+    [file_upload] = await _stage_files(joint_fixture, count=1)
+    interrogator = cast(Interrogator, joint_fixture.interrogator)
+
+    # Every renewal fails, and the second failure lets the downloads go ahead
+    renewal_attempts = 0
+    tried_twice = asyncio.Event()
+
+    async def failing_renewal(*, file_id: UUID4) -> None:
+        nonlocal renewal_attempts
+        renewal_attempts += 1
+        if renewal_attempts == 2:
+            tried_twice.set()
+        raise renewal_error
+
+    original_download = interrogator._download_part
+
+    async def download_after_two_attempts(ctx):
+        await tried_twice.wait()
+        return await original_download(ctx)
+
+    with (
+        patch.object(interrogator._central_client, "renew_lease", failing_renewal),
+        patch.object(interrogator, "_download_part", download_after_two_attempts),
+        caplog.at_level("WARNING"),
+    ):
+        async with asyncio.timeout(TEST_TIMEOUT_SECONDS):
+            assert await interrogator.interrogate_new_files()
+
+    # Both failures were logged, and the file was still reported as a success
+    assert caplog.text.count(f"File {file_upload.id}: Unable to renew the lease") >= 2
+    assert str(renewal_error) in caplog.text
+    [report] = joint_fixture.central_api.submitted_reports
+    assert report["passed"] is True
+
+
+async def test_outdated_dhfs_stops_on_renewal(
+    joint_fixture: JointFixture, short_renewal_interval: None
+):
+    """A 426 on renewal stops DHFS, as it does on a claim or a report, and the
+    multipart upload is aborted on the way out.
+    """
+    await _stage_files(joint_fixture, count=1)
+    interrogator = cast(Interrogator, joint_fixture.interrogator)
+
+    # FIS rejects this version of DHFS on the first renewal
+    joint_fixture.central_api.on_renew_lease = respond(426)
+
+    # The download never finishes, so only the rejection can end the work
+    with (
+        _recording_aborts(interrogator) as aborted,
+        patch.object(interrogator, "_download_part", _download_forever),
+    ):
+        async with asyncio.timeout(TEST_TIMEOUT_SECONDS):
+            with pytest.raises(InterrogatorPort.CriticalError):
+                await interrogator.interrogate_new_files()
+
+    # The upload was aborted, and no report was sent
+    assert len(aborted) == 1
+    assert not joint_fixture.central_api.submitted_reports

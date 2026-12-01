@@ -93,17 +93,18 @@ class InterrogatorPort(ABC):
 
     @abstractmethod
     async def interrogate_file(self, file_upload: FileUpload) -> bool:
-        """Inspect and re-encrypt a newly uploaded file.
+        """Inspect and re-encrypt a newly uploaded file, renewing its lease meanwhile.
 
         Returns whether the Central API accepted the success report.
 
         Raises:
         - FileEnvelopeDecryptionError if the Crypt4GH envelope cannot be decrypted.
         - DecryptionError if a file part cannot be decrypted.
-        - ReencryptionError if re-encryption fails.
         - ChecksumMismatchError if checksums don't match expected values.
-        - CantCompleteError if an error prevents interrogation from completing.
-        - InterrogationError for other errors that signal interrogation failure.
+        - InconclusiveError if the Central API refuses to renew the lease, or if an
+            error prevents interrogation from completing.
+        - CriticalError if DHFS should stop, e.g. because the Central API rejects
+            this version of DHFS.
         """
         ...
 

@@ -21,9 +21,9 @@ import functools
 import io
 import logging
 import os
-from collections.abc import Callable, Generator
+from collections.abc import AsyncGenerator, Callable, Generator
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass
 from math import ceil
 from typing import Any, cast
@@ -39,6 +39,7 @@ from dhfs.adapters.outbound.http import ConnectionFailedError
 from dhfs.config import Config
 from dhfs.constants import (
     ENCRYPTION_SECRET_LENGTH,
+    LEASE_RENEWAL_INTERVAL_SECONDS,
     NONCE_LENGTH,
     SEGMENT_OVERHEAD,
     TAG_LENGTH,
@@ -87,6 +88,16 @@ class _PartContext:
             "file_part_number": self.part_no,
             "content_range": f"{self.part_range.start}-{self.part_range.stop}",
         }
+
+
+@dataclass(frozen=True)
+class _ReencryptedFile:
+    """What the success report needs from a finished re-encryption."""
+
+    object_id: UUID4
+    secret: SecretBytes
+    checksums: Checksums
+    timings: PartTimings
 
 
 def _flatten_exception_group(error: BaseException) -> list[BaseException]:
@@ -676,7 +687,7 @@ class Interrogator(InterrogatorPort):
         )
 
     async def interrogate_file(self, file_upload: FileUpload) -> bool:
-        """Inspect and re-encrypt a newly uploaded file.
+        """Inspect and re-encrypt a newly uploaded file, renewing its lease meanwhile.
 
         Returns whether the Central API accepted the success report.
 
@@ -684,8 +695,91 @@ class Interrogator(InterrogatorPort):
         - FileEnvelopeDecryptionError if the Crypt4GH envelope cannot be decrypted.
         - DecryptionError if a file part cannot be decrypted.
         - ChecksumMismatchError if checksums don't match expected values.
-        - CantCompleteError if an error prevents interrogation from completing.
-        - UploadCompletionError if there's an error while trying to conclude the upload.
+        - InconclusiveError if the Central API refuses to renew the lease, or if an
+            error prevents interrogation from completing.
+        - CriticalError if DHFS should stop, e.g. because the Central API rejects
+            this version of DHFS.
+        """
+        async with self._renewing_lease(file_id=file_upload.id):
+            reencrypted_file = await self._reencrypt_file(file_upload=file_upload)
+
+        # Issue report to Central API containing new encryption secret and checksums
+        log.debug(
+            "File %s: S3 ETag check passed - submitting success report.",
+            file_upload.id,
+        )
+        return await self.report_success(
+            file_id=file_upload.id,
+            bucket_id=self._interrogation_bucket_id,
+            object_id=reencrypted_file.object_id,
+            secret=reencrypted_file.secret,
+            encrypted_parts_md5=reencrypted_file.checksums.encrypted_md5,
+            encrypted_parts_sha256=reencrypted_file.checksums.encrypted_sha256,
+            encrypted_size=file_upload.encrypted_size - file_upload.offset,
+            wall_time_seconds=reencrypted_file.timings.wall_time_seconds,
+            stage_seconds=reencrypted_file.timings.stage_seconds,
+        )
+
+    @asynccontextmanager
+    async def _renewing_lease(self, *, file_id: UUID4) -> AsyncGenerator[None]:
+        """Renew the lease on the file in the background while the block runs.
+
+        A refused renewal cancels the block, triggers cleanup, and then surfaces
+        the error for the refused renewal.
+
+        Raises:
+        - InconclusiveError if the Central API refuses to renew the lease.
+        - CriticalError if the Central API rejects this version of DHFS.
+        """
+        with _collapsing_error_groups():
+            async with asyncio.TaskGroup() as task_group:
+                renewal = task_group.create_task(
+                    self._renew_lease_periodically(file_id=file_id)
+                )
+                try:
+                    yield
+                finally:
+                    renewal.cancel()
+
+    async def _renew_lease_periodically(self, *, file_id: UUID4) -> None:
+        """Renew the lease on the file every `LEASE_RENEWAL_INTERVAL_SECONDS`, until
+        cancelled.
+
+        Raises:
+        - InconclusiveError if the Central API refuses to renew the lease.
+        - CriticalError if the Central API rejects this version of DHFS.
+        """
+        while True:
+            await asyncio.sleep(LEASE_RENEWAL_INTERVAL_SECONDS)
+            try:
+                await self._central_client.renew_lease(file_id=file_id)
+            except CentralClientPort.RenewalRefusedError as err:
+                # Another instance may hold the file now, so the work has to stop
+                raise self.InconclusiveError(err) from err
+            except CentralClientPort.UpgradeRequiredError as err:
+                raise self.CriticalError(err) from err
+            except Exception as err:
+                # The lease outlasts several failed renewals, so the work goes on
+                log.warning(
+                    "File %s: Unable to renew the lease - will try again in %i"
+                    + " seconds. Reason: %s",
+                    file_id,
+                    LEASE_RENEWAL_INTERVAL_SECONDS,
+                    err,
+                )
+
+    async def _reencrypt_file(self, *, file_upload: FileUpload) -> _ReencryptedFile:
+        """Re-encrypt a newly uploaded file into the interrogation bucket.
+
+        Returns the basic information required for the successful InterrogationReport,
+        including the encryption secret, object ID, timings, and checksums.
+
+        Raises:
+        - FileEnvelopeDecryptionError if the Crypt4GH envelope cannot be decrypted.
+        - DecryptionError if a file part cannot be decrypted.
+        - ChecksumMismatchError if checksums don't match expected values.
+        - InconclusiveError if an error prevents interrogation from completing.
+        - CriticalError if an S3 error should stop DHFS.
         """
         # Extract the file encryption secret and content offset
         log.debug(
@@ -824,21 +918,11 @@ class Interrogator(InterrogatorPort):
                 + " DHFS try to process the file again. Nothing else needs to be done."
             )
 
-        # Issue report to Central API containing new encryption secret and checksums
-        log.debug(
-            "File %s: S3 ETag check passed - submitting success report.",
-            file_upload.id,
-        )
-        return await self.report_success(
-            file_id=file_upload.id,
-            bucket_id=self._interrogation_bucket_id,
+        return _ReencryptedFile(
             object_id=UUID(new_object_id),
             secret=new_secret,
-            encrypted_parts_md5=checksums.encrypted_md5,
-            encrypted_parts_sha256=checksums.encrypted_sha256,
-            encrypted_size=file_upload.encrypted_size - file_upload.offset,
-            wall_time_seconds=timings.wall_time_seconds,
-            stage_seconds=timings.stage_seconds,
+            checksums=checksums,
+            timings=timings,
         )
 
     async def _clean_up_upload(self, *, upload_id: str, object_id: str, file_id: UUID4):
