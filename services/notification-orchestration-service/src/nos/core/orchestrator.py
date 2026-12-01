@@ -174,7 +174,7 @@ class Orchestrator(OrchestratorPort):
             )
             if form_answers
             else notifications.ACCESS_REQUEST_CREATED_TO_DS.formatted(
-                **ds_kwargs, request_text=access_request.note_to_dac or ""
+                **ds_kwargs, request_text=access_request.request_text
             )
         )
 

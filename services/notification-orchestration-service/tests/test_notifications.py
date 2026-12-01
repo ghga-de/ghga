@@ -72,9 +72,6 @@ Specific aims:
 Find rare variants.
 Compare them with controls.
 
-Data and cohort:
-Whole genomes of 300 patients.
-
 Analysis plan and use of results:
 Variant calling and burden tests.
 
@@ -185,10 +182,10 @@ def test_form_answers_full():
     assert text == FULL_FORM_ANSWERS
 
 
-@pytest.mark.parametrize("note", [None, " \n"], ids=["no-note", "blank-note"])
-def test_form_answers_minimal(note: str | None):
+@pytest.mark.parametrize("note", ["", " \n"], ids=["no-note", "blank-note"])
+def test_form_answers_minimal(note: str):
     """Test that optional answers that were not given are left out."""
-    access_request = make_request_with_form(MINIMAL_FORM, note_to_dac=note)
+    access_request = make_request_with_form(MINIMAL_FORM, request_text=note)
     text = form_answers(
         access_request=access_request,
         form=MINIMAL_FORM,
@@ -230,7 +227,8 @@ def test_form_answers_minimal(note: str | None):
 def test_form_answers_ethics_not_required():
     """Test that the reason is listed when no ethics approval is required."""
     ethics = AccessRequestEthics(
-        status=EthicsStatus.NOT_REQUIRED, reason="The data is fully anonymised."
+        status=EthicsStatus.NOT_REQUIRED,
+        reason_not_required="The data is fully anonymised.",
     )
     form = MINIMAL_FORM.model_copy(update={"ethics": ethics})
     text = form_answers(
