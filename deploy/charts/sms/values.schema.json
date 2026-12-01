@@ -897,7 +897,7 @@
       "additionalProperties": true,
       "properties": {
         "host": {
-          "default": "127.0.0.1",
+          "default": "0.0.0.0",
           "description": "IP of the host.",
           "title": "Host",
           "type": [
@@ -919,7 +919,9 @@
           ]
         },
         "db_permissions": {
-          "default": [],
+          "default": [
+            "*.*:*"
+          ],
           "description": "List of permissions that can be granted on a collection. Use `*` to signify 'all'. The format is `<db_name>.<collection_name>:<permissions>`, e.g. `db1.collection1.crud`. The permissions are `r` for read and `w` for write. `*` can be used to mean both read and write (or `rw`). Deletion is a write operation. If db_permissions are not set, no operations are allowed on any database or collection.",
           "examples": [
             "db1.coll1:r",
@@ -941,7 +943,7 @@
           ]
         },
         "allow_empty_prefix": {
-          "default": false,
+          "default": true,
           "description": "Only set to True for local testing. If False, `db_prefix` cannot be empty. This is to prevent accidental deletion of others' data in shared environments, i.e. staging.",
           "examples": [
             true,
@@ -962,7 +964,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": ""
         },
         "token_hashes": {
           "description": "List of token hashes corresponding to the tokens that can be used to authenticate calls to this service. Hashes are made with SHA-256.",
@@ -976,10 +979,11 @@
           "type": [
             "array",
             "null"
-          ]
+          ],
+          "default": []
         },
         "log_level": {
-          "default": "INFO",
+          "default": "DEBUG",
           "description": "The minimum log level to capture.",
           "enum": [
             "CRITICAL",
@@ -1003,7 +1007,8 @@
           "type": [
             "object",
             "null"
-          ]
+          ],
+          "default": {}
         },
         "vault_url": {
           "description": "URL for the Vault",
@@ -1014,7 +1019,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "http://vault:8200"
         },
         "vault_path": {
           "description": "Path without leading or trailing slashes where secrets should be stored in the vault.",
@@ -1022,7 +1028,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": ""
         },
         "service_name": {
           "default": "sms",

@@ -786,10 +786,11 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "http://download-controller/download"
         },
         "host": {
-          "default": "127.0.0.1",
+          "default": "0.0.0.0",
           "description": "IP of the host.",
           "title": "Host",
           "type": [
@@ -803,7 +804,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "http://upload-controller/upload"
         },
         "wps_api_url": {
           "description": "URL to the root of the WPS API.",
@@ -811,7 +813,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "http://work-package/"
         },
         "enable_opentelemetry": {
           "default": false,

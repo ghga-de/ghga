@@ -1087,7 +1087,7 @@
           ]
         },
         "host": {
-          "default": "127.0.0.1",
+          "default": "0.0.0.0",
           "description": "IP of the host.",
           "title": "Host",
           "type": [
@@ -1105,7 +1105,7 @@
           ]
         },
         "kafka_enable_dlq": {
-          "default": false,
+          "default": true,
           "description": "A flag to toggle the dead letter queue. If set to False, the service will crash upon exhausting retries instead of publishing events to the DLQ. If set to True, the service will publish events to the DLQ topic after exhausting all retries",
           "examples": [
             true,
@@ -1118,7 +1118,7 @@
           ]
         },
         "kafka_max_retries": {
-          "default": 0,
+          "default": 3,
           "description": "The maximum number of times to immediately retry consuming an event upon failure. Works independently of the dead letter queue.",
           "examples": [
             0,
@@ -1135,7 +1135,7 @@
           ]
         },
         "kafka_retry_backoff": {
-          "default": 0,
+          "default": 2,
           "description": "The number of seconds to wait before retrying a failed event. The backoff time is doubled for each retry attempt.",
           "examples": [
             0,
@@ -1160,7 +1160,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "authDbVersions"
         },
         "migration_wait_sec": {
           "description": "The number of seconds to wait before checking the DB version again",
@@ -1173,7 +1174,8 @@
           "type": [
             "integer",
             "null"
-          ]
+          ],
+          "default": 10
         },
         "migration_max_wait_sec": {
           "anyOf": [
@@ -1184,7 +1186,7 @@
               "type": "null"
             }
           ],
-          "default": null,
+          "default": 600,
           "description": "The maximum number of seconds to wait for migrations to complete before raising an error.",
           "examples": [
             null,

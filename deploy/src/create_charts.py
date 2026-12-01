@@ -337,9 +337,15 @@ def chart_values_schema(
     if config_fields:
         config_schema = schema.get("properties", {}).get("config")
         if config_schema is not None:
-            nullable_fields = {
-                key: _allow_null(prop) for key, prop in config_fields.items()
-            }
+            # the chart's own value is what a deployment gets, so it wins over the
+            # service's Config default; a null chart value leaves the Config default
+            chart_config = values.get("config") or {}
+            nullable_fields = {}
+            for key, prop in config_fields.items():
+                prop = dict(_allow_null(prop))
+                if chart_config.get(key) is not None:
+                    prop["default"] = chart_config[key]
+                nullable_fields[key] = prop
             properties = {**config_schema.get("properties", {}), **nullable_fields}
             for field, real_source in CONFIG_FIELDS_OVERRIDDEN_BY.items():
                 prop = properties.get(field)

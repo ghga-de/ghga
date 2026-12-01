@@ -18,16 +18,16 @@ for the full set of configurable values.
 
 | Name | Description | Value |
 |------|-------------|-------|
-| `config.artifact_infos` | Information for artifacts to be queryable via the Artifacts REST API. | `null` |
+| `config.artifact_infos` | Information for artifacts to be queryable via the Artifacts REST API. | `[]` |
 | `config.mongo_dsn` | MongoDB connection string. Might include credentials. For more information see: https://naiveskill.com/mongodb-connection-string/ | `null` |
-| `config.host` | IP of the host. | `"127.0.0.1"` |
+| `config.host` | IP of the host. | `"0.0.0.0"` |
 | `config.loader_token_hashes` | Hashes of tokens used to authenticate for loading artifact. | `null` |
-| `config.primary_artifact_name` | Name of the artifact from which the information for outgoing change events is derived. | `null` |
-| `config.primary_dataset_name` | Name of the resource class corresponding to the embedded_dataset slot. | `null` |
-| `config.service_instance_id` | A string that uniquely identifies this instance across all instances of this service. A globally unique Kafka client ID will be created by concatenating the service_name and the service_instance_id. | `null` |
+| `config.primary_artifact_name` | Name of the artifact from which the information for outgoing change events is derived. | `"embedded_public"` |
+| `config.primary_dataset_name` | Name of the resource class corresponding to the embedded_dataset slot. | `"EmbeddedDataset"` |
+| `config.service_instance_id` | A string that uniquely identifies this instance across all instances of this service. A globally unique Kafka client ID will be created by concatenating the service_name and the service_instance_id. | `"rest.1"` |
 | `config.enable_opentelemetry` | If set to true, this will run necessary setup code.If set to false, no setup code is run, which leaves tracing disabled. | `false` |
-| `config.kafka_compression_type` | The compression type used for messages. Valid values are: None, gzip, snappy, lz4, and zstd. If None, no compression is applied. This setting is only relevant for the producer and has no effect on the consumer. If set to a value, the producer will compress messages before sending them to the Kafka broker. If unsure, zstd provides a good balance between speed and compression ratio. | `null` |
-| `config.publishable_artifacts` | List of artifacts to be published in their entirety when loaded into the Loader API. | `null` |
+| `config.kafka_compression_type` | The compression type used for messages. Valid values are: None, gzip, snappy, lz4, and zstd. If None, no compression is applied. This setting is only relevant for the producer and has no effect on the consumer. If set to a value, the producer will compress messages before sending them to the Kafka broker. If unsure, zstd provides a good balance between speed and compression ratio. | `"zstd"` |
+| `config.publishable_artifacts` | List of artifacts to be published in their entirety when loaded into the Loader API. | `["added_accessions"]` |
 | `config.otel_trace_sampling_rate` | Determines which proportion of spans should be sampled. A value of 1.0 means all and is equivalent to the previous behaviour. Setting this to 0 will result in no spans being sampled, but this does not automatically set `enable_opentelemetry` to False. | `1.0` |
 | `config.enable_otel_metrics` | Also export metrics via OTLP. Requires `enable_opentelemetry` and a collector with a metrics pipeline. | `false` |
 | `config.log_level` | The minimum log level to capture. | `"INFO"` |

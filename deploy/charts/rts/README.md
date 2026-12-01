@@ -18,15 +18,15 @@ for the full set of configurable values.
 
 | Name | Description | Value |
 |------|-------------|-------|
-| `config.host` | IP of the host. | `"127.0.0.1"` |
-| `config.service_instance_id` | A string that uniquely identifies this instance across all instances of this service. This is included in log messages. | `null` |
+| `config.host` | IP of the host. | `"0.0.0.0"` |
+| `config.service_instance_id` | A string that uniquely identifies this instance across all instances of this service. This is included in log messages. | `"rts_1"` |
 | `config.service_name` | Short name of this service. NOTE: this chart's configmap.tpl always overwrites config.service_name with the value computed from `serviceName` - a value set directly under config.service_name is silently discarded. Set `serviceName` instead. | `"rts"` |
-| `config.kafka_enable_dlq` | A flag to toggle the dead letter queue. If set to False, the service will crash upon exhausting retries instead of publishing events to the DLQ. If set to True, the service will publish events to the DLQ topic after exhausting all retries | `false` |
+| `config.kafka_enable_dlq` | A flag to toggle the dead letter queue. If set to False, the service will crash upon exhausting retries instead of publishing events to the DLQ. If set to True, the service will publish events to the DLQ topic after exhausting all retries | `true` |
 | `config.mongo_dsn` | MongoDB connection string. Might include credentials. For more information see: https://naiveskill.com/mongodb-connection-string/ | `null` |
-| `config.db_version_collection` | The name of the collection containing DB version information for this service | `null` |
-| `config.migration_wait_sec` | The number of seconds to wait before checking the DB version again | `null` |
-| `config.migration_max_wait_sec` | The maximum number of seconds to wait for migrations to complete before raising an error. | `null` |
-| `config.sheet_names` | Mapping of worksheet names to display names in the workbook. | `null` |
+| `config.db_version_collection` | The name of the collection containing DB version information for this service | `"rtsDbVersions"` |
+| `config.migration_wait_sec` | The number of seconds to wait before checking the DB version again | `10` |
+| `config.migration_max_wait_sec` | The maximum number of seconds to wait for migrations to complete before raising an error. | `600` |
+| `config.sheet_names` | Mapping of worksheet names to display names in the workbook. | `{"analyses": "Analysis", "analysis_methods": "AnalysisMethod", "analysis_method_supporting_files": "AnalysisMethodSupportingFile", "studies": "Study", "individuals": "Individual", "individual_supporting_files": "IndividualSupportingFile", "samples": "Sample", "experiment_methods": "ExperimentMethod", "experiment_method_supporting_files": "ExperimentMethodSupportingFile", "experiments": "Experiment", "research_data_files": "ResearchDataFile", "process_data_files": "ProcessDataFile", "datasets": "Dataset", "data_access_policies": "DataAccessPolicy", "data_access_committees": "DataAccessCommittee", "publications": "Publication"}` |
 | `config.artifact_topic` | Name of the event topic containing artifact events | `null` |
 | `config.db_name` | Name of the database located on the MongoDB server. NOTE: this chart's configmap.tpl always overwrites config.db_name with the value computed from `mongodb.dbName` - a value set directly under config.db_name is silently discarded. Set `mongodb.dbName` instead. | `null` |
 | `config.mongo_timeout` | Timeout in seconds for API calls to MongoDB. The timeout applies to all steps needed to complete the operation, including server selection, connection checkout, serialization, and server-side execution. When the timeout expires, PyMongo raises a timeout exception. If set to None, the operation will not time out (default MongoDB behavior). | `null` |

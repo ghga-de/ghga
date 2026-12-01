@@ -18,14 +18,14 @@ for the full set of configurable values.
 
 | Name | Description | Value |
 |------|-------------|-------|
-| `config.host` | IP of the host. | `"127.0.0.1"` |
+| `config.host` | IP of the host. | `"0.0.0.0"` |
 | `config.mongo_dsn` | MongoDB connection string. Might include credentials. For more information see: https://naiveskill.com/mongodb-connection-string/ | `null` |
-| `config.service_instance_id` | A string that uniquely identifies this instance across all instances of this service. A globally unique Kafka client ID will be created by concatenating the service_name and the service_instance_id. | `null` |
-| `config.token_hashes` | List of token hashes corresponding to the tokens that can be used to authenticate calls to this service. | `null` |
+| `config.service_instance_id` | A string that uniquely identifies this instance across all instances of this service. A globally unique Kafka client ID will be created by concatenating the service_name and the service_instance_id. | `"rest.1"` |
+| `config.token_hashes` | List of token hashes corresponding to the tokens that can be used to authenticate calls to this service. | `[]` |
 | `config.enable_opentelemetry` | If set to true, this will run necessary setup code.If set to false, no setup code is run, which leaves tracing disabled. | `false` |
-| `config.db_version_collection` | The name of the collection containing DB version information for this service | `null` |
-| `config.migration_wait_sec` | The number of seconds to wait before checking the DB version again | `null` |
-| `config.migration_max_wait_sec` | The maximum number of seconds to wait for migrations to complete before raising an error. | `null` |
+| `config.db_version_collection` | The name of the collection containing DB version information for this service | `"pcsDbVersions"` |
+| `config.migration_wait_sec` | The number of seconds to wait before checking the DB version again | `10` |
+| `config.migration_max_wait_sec` | The maximum number of seconds to wait for migrations to complete before raising an error. | `600` |
 | `config.otel_trace_sampling_rate` | Determines which proportion of spans should be sampled. A value of 1.0 means all and is equivalent to the previous behaviour. Setting this to 0 will result in no spans being sampled, but this does not automatically set `enable_opentelemetry` to False. | `1.0` |
 | `config.enable_otel_metrics` | Also export metrics via OTLP. Requires `enable_opentelemetry` and a collector with a metrics pipeline. | `false` |
 | `config.file_deletion_request_topic` | The name of the topic to receive events informing about files to delete. | `null` |

@@ -18,16 +18,16 @@ for the full set of configurable values.
 
 | Name | Description | Value |
 |------|-------------|-------|
-| `config.host` | IP of the host. | `"127.0.0.1"` |
+| `config.host` | IP of the host. | `"0.0.0.0"` |
 | `config.mongo_dsn` | MongoDB connection string. Might include credentials. For more information see: https://naiveskill.com/mongodb-connection-string/ | `null` |
-| `config.db_permissions` | List of permissions that can be granted on a collection. Use `*` to signify 'all'. The format is `<db_name>.<collection_name>:<permissions>`, e.g. `db1.collection1.crud`. The permissions are `r` for read and `w` for write. `*` can be used to mean both read and write (or `rw`). Deletion is a write operation. If db_permissions are not set, no operations are allowed on any database or collection. | `[]` |
-| `config.allow_empty_prefix` | Only set to True for local testing. If False, `db_prefix` cannot be empty. This is to prevent accidental deletion of others' data in shared environments, i.e. staging. | `false` |
-| `config.db_prefix` | Prefix to add to all database names used in the SMS. | `null` |
-| `config.token_hashes` | List of token hashes corresponding to the tokens that can be used to authenticate calls to this service. Hashes are made with SHA-256. | `null` |
-| `config.log_level` | The minimum log level to capture. | `"INFO"` |
-| `config.object_storages` |  | `null` |
-| `config.vault_url` | URL for the Vault | `null` |
-| `config.vault_path` | Path without leading or trailing slashes where secrets should be stored in the vault. | `null` |
+| `config.db_permissions` | List of permissions that can be granted on a collection. Use `*` to signify 'all'. The format is `<db_name>.<collection_name>:<permissions>`, e.g. `db1.collection1.crud`. The permissions are `r` for read and `w` for write. `*` can be used to mean both read and write (or `rw`). Deletion is a write operation. If db_permissions are not set, no operations are allowed on any database or collection. | `["*.*:*"]` |
+| `config.allow_empty_prefix` | Only set to True for local testing. If False, `db_prefix` cannot be empty. This is to prevent accidental deletion of others' data in shared environments, i.e. staging. | `true` |
+| `config.db_prefix` | Prefix to add to all database names used in the SMS. | `""` |
+| `config.token_hashes` | List of token hashes corresponding to the tokens that can be used to authenticate calls to this service. Hashes are made with SHA-256. | `[]` |
+| `config.log_level` | The minimum log level to capture. | `"DEBUG"` |
+| `config.object_storages` |  | `{}` |
+| `config.vault_url` | URL for the Vault | `"http://vault:8200"` |
+| `config.vault_path` | Path without leading or trailing slashes where secrets should be stored in the vault. | `""` |
 | `config.service_name` | Short name of this service. NOTE: this chart's configmap.tpl always overwrites config.service_name with the value computed from `serviceName` - a value set directly under config.service_name is silently discarded. Set `serviceName` instead. | `"sms"` |
 | `config.service_instance_id` | A string that uniquely identifies this instance across all instances of this service. This is included in log messages. | `null` |
 | `config.kafka_servers` | A list of connection strings to connect to Kafka bootstrap servers. | `null` |

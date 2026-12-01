@@ -1043,7 +1043,7 @@
       "additionalProperties": true,
       "properties": {
         "host": {
-          "default": "127.0.0.1",
+          "default": "0.0.0.0",
           "description": "IP of the host.",
           "title": "Host",
           "type": [
@@ -1065,7 +1065,7 @@
           ]
         },
         "kafka_enable_dlq": {
-          "default": false,
+          "default": true,
           "description": "A flag to toggle the dead letter queue. If set to False, the service will crash upon exhausting retries instead of publishing events to the DLQ. If set to True, the service will publish events to the DLQ topic after exhausting all retries",
           "examples": [
             true,

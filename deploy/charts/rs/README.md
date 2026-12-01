@@ -18,19 +18,19 @@ for the full set of configurable values.
 
 | Name | Description | Value |
 |------|-------------|-------|
-| `config.host` | IP of the host. | `"127.0.0.1"` |
+| `config.host` | IP of the host. | `"0.0.0.0"` |
 | `config.mongo_dsn` | MongoDB connection string. Might include credentials. For more information see: https://naiveskill.com/mongodb-connection-string/ | `null` |
-| `config.kafka_enable_dlq` | A flag to toggle the dead letter queue. If set to False, the service will crash upon exhausting retries instead of publishing events to the DLQ. If set to True, the service will publish events to the DLQ topic after exhausting all retries | `false` |
+| `config.kafka_enable_dlq` | A flag to toggle the dead letter queue. If set to False, the service will crash upon exhausting retries instead of publishing events to the DLQ. If set to True, the service will publish events to the DLQ topic after exhausting all retries | `true` |
 | `config.enable_opentelemetry` | If set to true, this will run necessary setup code.If set to false, no setup code is run, which leaves tracing disabled. | `false` |
-| `config.service_instance_id` | A string that uniquely identifies this instance across all instances of this service. This is included in log messages. | `null` |
+| `config.service_instance_id` | A string that uniquely identifies this instance across all instances of this service. This is included in log messages. | `"rs_1"` |
 | `config.service_name` | Short name of this service. NOTE: this chart's configmap.tpl always overwrites config.service_name with the value computed from `serviceName` - a value set directly under config.service_name is silently discarded. Set `serviceName` instead. | `"rs"` |
-| `config.access_url` | URL pointing to the internal access API. | `null` |
-| `config.ucs_url` | URL pointing to the API of the service that owns FileUploadBoxes (currently the UCS). | `null` |
-| `config.auth_key` | The GHGA internal public key for validating the token signature. | `null` |
-| `config.work_order_signing_key` | The private key for signing work order tokens and other JWTs | `null` |
-| `config.db_version_collection` | The name of the collection containing DB version information for this service | `null` |
-| `config.migration_wait_sec` | The number of seconds to wait before checking the DB version again | `null` |
-| `config.migration_max_wait_sec` | The maximum number of seconds to wait for migrations to complete before raising an error. | `null` |
+| `config.access_url` | URL pointing to the internal access API. | `"http://claims-repository:8080"` |
+| `config.ucs_url` | URL pointing to the API of the service that owns FileUploadBoxes (currently the UCS). | `"http://upload-controller:8080"` |
+| `config.auth_key` | The GHGA internal public key for validating the token signature. | `"{}"` |
+| `config.work_order_signing_key` | The private key for signing work order tokens and other JWTs | `"{}"` |
+| `config.db_version_collection` | The name of the collection containing DB version information for this service | `"rsDbVersions"` |
+| `config.migration_wait_sec` | The number of seconds to wait before checking the DB version again | `5` |
+| `config.migration_max_wait_sec` | The maximum number of seconds to wait for migrations to complete before raising an error. | `600` |
 | `config.httpx_standard_timeout_sec` | The timeout duration, in seconds, to use for most HTTP calls. | `60.0` |
 | `config.httpx_long_timeout_sec` | The timeout duration, in seconds, to use for HTTP calls which have the potential to be especially long-running. | `600.0` |
 | `config.upload_box_priority_topic` | Name of the event topic containing upload box priority events | `null` |

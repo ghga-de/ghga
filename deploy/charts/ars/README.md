@@ -18,14 +18,14 @@ for the full set of configurable values.
 
 | Name | Description | Value |
 |------|-------------|-------|
-| `config.auth_key` | The GHGA internal public key for validating the token signature. | `null` |
+| `config.auth_key` | The GHGA internal public key for validating the token signature. | `"{}"` |
 | `config.mongo_dsn` | MongoDB connection string. Might include credentials. For more information see: https://naiveskill.com/mongodb-connection-string/ | `null` |
-| `config.download_access_url` | URL pointing to the internal download access API. | `null` |
-| `config.host` | IP of the host. | `"127.0.0.1"` |
-| `config.kafka_enable_dlq` | A flag to toggle the dead letter queue. If set to False, the service will crash upon exhausting retries instead of publishing events to the DLQ. If set to True, the service will publish events to the DLQ topic after exhausting all retries | `false` |
-| `config.db_version_collection` | The name of the collection containing DB version information for this service | `null` |
-| `config.migration_wait_sec` | The number of seconds to wait before checking the DB version again | `null` |
-| `config.migration_max_wait_sec` | The maximum number of seconds to wait for migrations to complete before raising an error. | `null` |
+| `config.download_access_url` | URL pointing to the internal download access API. | `"http://claims-repository:8080/download-access"` |
+| `config.host` | IP of the host. | `"0.0.0.0"` |
+| `config.kafka_enable_dlq` | A flag to toggle the dead letter queue. If set to False, the service will crash upon exhausting retries instead of publishing events to the DLQ. If set to True, the service will publish events to the DLQ topic after exhausting all retries | `true` |
+| `config.db_version_collection` | The name of the collection containing DB version information for this service | `"arsDbVersions"` |
+| `config.migration_wait_sec` | The number of seconds to wait before checking the DB version again | `10` |
+| `config.migration_max_wait_sec` | The maximum number of seconds to wait for migrations to complete before raising an error. | `600` |
 | `config.access_upfront_max_days` | The maximum lead time in days to request access grants | `180` |
 | `config.access_grant_min_days` | The minimum number of days that the access will be granted | `7` |
 | `config.access_grant_max_days` | The maximum number of days that the access can be granted | `730` |

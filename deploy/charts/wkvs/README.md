@@ -18,10 +18,10 @@ for the full set of configurable values.
 
 | Name | Description | Value |
 |------|-------------|-------|
-| `config.dcs_api_url` | URL to the root of the DRS-compatible DCS API. | `null` |
-| `config.host` | IP of the host. | `"127.0.0.1"` |
-| `config.ucs_api_url` | URL to the root of the upload controller API. | `null` |
-| `config.wps_api_url` | URL to the root of the WPS API. | `null` |
+| `config.dcs_api_url` | URL to the root of the DRS-compatible DCS API. | `"http://download-controller/download"` |
+| `config.host` | IP of the host. | `"0.0.0.0"` |
+| `config.ucs_api_url` | URL to the root of the upload controller API. | `"http://upload-controller/upload"` |
+| `config.wps_api_url` | URL to the root of the WPS API. | `"http://work-package/"` |
 | `config.enable_opentelemetry` | If set to true, this will run necessary setup code.If set to false, no setup code is run, which leaves tracing disabled. | `false` |
 | `config.otel_trace_sampling_rate` | Determines which proportion of spans should be sampled. A value of 1.0 means all and is equivalent to the previous behaviour. Setting this to 0 will result in no spans being sampled, but this does not automatically set `enable_opentelemetry` to False. | `1.0` |
 | `config.enable_otel_metrics` | Also export metrics via OTLP. Requires `enable_opentelemetry` and a collector with a metrics pipeline. | `false` |

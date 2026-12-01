@@ -783,7 +783,7 @@
       "additionalProperties": true,
       "properties": {
         "client_reraise_from_retry_error": {
-          "default": true,
+          "default": false,
           "description": "Specifies if the exception wrapped in the final RetryError is reraised or the RetryError is returned as is.",
           "title": "Client Reraise From Retry Error",
           "type": [

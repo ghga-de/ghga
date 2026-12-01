@@ -832,7 +832,7 @@
       "additionalProperties": true,
       "properties": {
         "host": {
-          "default": "127.0.0.1",
+          "default": "0.0.0.0",
           "description": "IP of the host.",
           "title": "Host",
           "type": [
@@ -862,7 +862,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "rest.1"
         },
         "token_hashes": {
           "description": "List of token hashes corresponding to the tokens that can be used to authenticate calls to this service.",
@@ -873,7 +874,8 @@
           "type": [
             "array",
             "null"
-          ]
+          ],
+          "default": []
         },
         "enable_opentelemetry": {
           "default": false,
@@ -893,7 +895,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "pcsDbVersions"
         },
         "migration_wait_sec": {
           "description": "The number of seconds to wait before checking the DB version again",
@@ -906,7 +909,8 @@
           "type": [
             "integer",
             "null"
-          ]
+          ],
+          "default": 10
         },
         "migration_max_wait_sec": {
           "anyOf": [
@@ -917,7 +921,7 @@
               "type": "null"
             }
           ],
-          "default": null,
+          "default": 600,
           "description": "The maximum number of seconds to wait for migrations to complete before raising an error.",
           "examples": [
             null,

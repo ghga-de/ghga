@@ -19,17 +19,17 @@ for the full set of configurable values.
 | Name | Description | Value |
 |------|-------------|-------|
 | `config.mongo_dsn` | MongoDB connection string. Might include credentials. For more information see: https://naiveskill.com/mongodb-connection-string/ | `null` |
-| `config.from_address` | The sender's address. | `null` |
-| `config.html_email_template` | The HTML template to use for email notifications | `null` |
+| `config.from_address` | The sender's address. | `"test@test.com"` |
+| `config.html_email_template` | The HTML template to use for email notifications | `"<!DOCTYPE html> <html> <head></head> <body style=\"color: #00393f;padding:12px;\"> <h2>Dear $recipient_name,</h2> <p>$plaintext_body</p> <p>Warm regards,</p> <h3>The GHGA Team</h3> </body> </html>"` |
 | `config.smtp_auth` |  | `null` |
-| `config.plaintext_email_template` | The plaintext template to use for email notifications | `null` |
-| `config.smtp_host` | The mail server host to connect to | `null` |
-| `config.smtp_port` | The port for the mail server connection | `null` |
-| `config.use_starttls` | Boolean flag indicating the use of STARTTLS | `true` |
-| `config.kafka_enable_dlq` | A flag to toggle the dead letter queue. If set to False, the service will crash upon exhausting retries instead of publishing events to the DLQ. If set to True, the service will publish events to the DLQ topic after exhausting all retries | `false` |
-| `config.db_version_collection` | The name of the collection containing DB version information for this service | `null` |
-| `config.migration_wait_sec` | The number of seconds to wait before checking the DB version again | `null` |
-| `config.migration_max_wait_sec` | The maximum number of seconds to wait for migrations to complete before raising an error. | `null` |
+| `config.plaintext_email_template` | The plaintext template to use for email notifications | `"Dear $recipient_name,\n\n$plaintext_body\n\nWarm regards,\nThe GHGA Team\n"` |
+| `config.smtp_host` | The mail server host to connect to | `"127.0.0.1"` |
+| `config.smtp_port` | The port for the mail server connection | `587` |
+| `config.use_starttls` | Boolean flag indicating the use of STARTTLS | `false` |
+| `config.kafka_enable_dlq` | A flag to toggle the dead letter queue. If set to False, the service will crash upon exhausting retries instead of publishing events to the DLQ. If set to True, the service will publish events to the DLQ topic after exhausting all retries | `true` |
+| `config.db_version_collection` | The name of the collection containing DB version information for this service | `"nsDbVersions"` |
+| `config.migration_wait_sec` | The number of seconds to wait before checking the DB version again | `10` |
+| `config.migration_max_wait_sec` | The maximum number of seconds to wait for migrations to complete before raising an error. | `600` |
 | `config.db_name` | Name of the database located on the MongoDB server. NOTE: this chart's configmap.tpl always overwrites config.db_name with the value computed from `mongodb.dbName` - a value set directly under config.db_name is silently discarded. Set `mongodb.dbName` instead. | `null` |
 | `config.mongo_timeout` | Timeout in seconds for API calls to MongoDB. The timeout applies to all steps needed to complete the operation, including server selection, connection checkout, serialization, and server-side execution. When the timeout expires, PyMongo raises a timeout exception. If set to None, the operation will not time out (default MongoDB behavior). | `null` |
 | `config.log_level` | The minimum log level to capture. | `"INFO"` |

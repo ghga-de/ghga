@@ -19,9 +19,9 @@ for the full set of configurable values.
 | Name | Description | Value |
 |------|-------------|-------|
 | `config.mongo_dsn` | MongoDB connection string. Might include credentials. For more information see: https://naiveskill.com/mongodb-connection-string/ | `null` |
-| `config.host` | IP of the host. | `"127.0.0.1"` |
-| `config.searchable_classes` | A collection of searchable_classes with facetable and selected fields | `null` |
-| `config.kafka_enable_dlq` | A flag to toggle the dead letter queue. If set to False, the service will crash upon exhausting retries instead of publishing events to the DLQ. If set to True, the service will publish events to the DLQ topic after exhausting all retries | `false` |
+| `config.host` | IP of the host. | `"0.0.0.0"` |
+| `config.searchable_classes` | A collection of searchable_classes with facetable and selected fields | `{"EmbeddedDataset": {"description": "Dataset grouping files under controlled access.", "facetable_fields": [{"key": "alias", "name": "Dataset alias"}, {"key": "title", "name": "Dataset title"}], "selected_fields": [{"key": "ega_accession", "name": "EGA accession"}, {"key": "title", "name": "Dataset title"}]}}` |
+| `config.kafka_enable_dlq` | A flag to toggle the dead letter queue. If set to False, the service will crash upon exhausting retries instead of publishing events to the DLQ. If set to True, the service will publish events to the DLQ topic after exhausting all retries | `true` |
 | `config.log_level` | The minimum log level to capture. | `"INFO"` |
 | `config.service_name` | NOTE: this chart's configmap.tpl always overwrites config.service_name with the value computed from `serviceName` - a value set directly under config.service_name is silently discarded. Set `serviceName` instead. | `"mass"` |
 | `config.service_instance_id` | A string that uniquely identifies this instance across all instances of this service. A globally unique Kafka client ID will be created by concatenating the service_name and the service_instance_id. | `null` |

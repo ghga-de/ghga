@@ -1100,7 +1100,7 @@
       "additionalProperties": true,
       "properties": {
         "host": {
-          "default": "127.0.0.1",
+          "default": "0.0.0.0",
           "description": "IP of the host.",
           "title": "Host",
           "type": [
@@ -1122,7 +1122,7 @@
           ]
         },
         "kafka_enable_dlq": {
-          "default": false,
+          "default": true,
           "description": "A flag to toggle the dead letter queue. If set to False, the service will crash upon exhausting retries instead of publishing events to the DLQ. If set to True, the service will publish events to the DLQ topic after exhausting all retries",
           "examples": [
             true,
@@ -1152,7 +1152,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "rs_1"
         },
         "service_name": {
           "default": "rs",
@@ -1175,7 +1176,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "http://claims-repository:8080"
         },
         "ucs_url": {
           "description": "URL pointing to the API of the service that owns FileUploadBoxes (currently the UCS).",
@@ -1189,7 +1191,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "http://upload-controller:8080"
         },
         "auth_key": {
           "description": "The GHGA internal public key for validating the token signature.",
@@ -1200,7 +1203,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "{}"
         },
         "work_order_signing_key": {
           "description": "The private key for signing work order tokens and other JWTs",
@@ -1213,7 +1217,8 @@
             "string",
             "null"
           ],
-          "writeOnly": true
+          "writeOnly": true,
+          "default": "{}"
         },
         "db_version_collection": {
           "description": "The name of the collection containing DB version information for this service",
@@ -1224,7 +1229,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "rsDbVersions"
         },
         "migration_wait_sec": {
           "description": "The number of seconds to wait before checking the DB version again",
@@ -1237,7 +1243,8 @@
           "type": [
             "integer",
             "null"
-          ]
+          ],
+          "default": 5
         },
         "migration_max_wait_sec": {
           "anyOf": [
@@ -1248,7 +1255,7 @@
               "type": "null"
             }
           ],
-          "default": null,
+          "default": 600,
           "description": "The maximum number of seconds to wait for migrations to complete before raising an error.",
           "examples": [
             null,

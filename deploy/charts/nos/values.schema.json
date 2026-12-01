@@ -1044,7 +1044,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "helpdesk@ghga.de"
         },
         "helpdesk_email": {
           "description": "The email address of the GHGA Helpdesk.",
@@ -1052,10 +1053,11 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "helpdesk@ghga.de"
         },
         "kafka_enable_dlq": {
-          "default": false,
+          "default": true,
           "description": "A flag to toggle the dead letter queue. If set to False, the service will crash upon exhausting retries instead of publishing events to the DLQ. If set to True, the service will publish events to the DLQ topic after exhausting all retries",
           "examples": [
             true,
@@ -1076,7 +1078,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "nosDbVersions"
         },
         "migration_wait_sec": {
           "description": "The number of seconds to wait before checking the DB version again",
@@ -1089,7 +1092,8 @@
           "type": [
             "integer",
             "null"
-          ]
+          ],
+          "default": 10
         },
         "migration_max_wait_sec": {
           "anyOf": [
@@ -1100,7 +1104,7 @@
               "type": "null"
             }
           ],
-          "default": null,
+          "default": 600,
           "description": "The maximum number of seconds to wait for migrations to complete before raising an error.",
           "examples": [
             null,

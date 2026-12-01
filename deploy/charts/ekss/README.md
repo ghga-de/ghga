@@ -18,10 +18,10 @@ for the full set of configurable values.
 
 | Name | Description | Value |
 |------|-------------|-------|
-| `config.host` | IP of the host. | `"127.0.0.1"` |
-| `config.server_private_key_path` | Path to the Crypt4GH private key file | `null` |
-| `config.vault_url` | URL of the vault instance to connect to | `null` |
-| `config.vault_path` | Path without leading or trailing slashes where secrets should be stored in the vault. | `null` |
+| `config.host` | IP of the host. | `"0.0.0.0"` |
+| `config.server_private_key_path` | Path to the Crypt4GH private key file | `"<Please fill>"` |
+| `config.vault_url` | URL of the vault instance to connect to | `"http://vault:8200"` |
+| `config.vault_path` | Path without leading or trailing slashes where secrets should be stored in the vault. | `"ekss"` |
 | `config.enable_opentelemetry` | If set to true, this will run necessary setup code.If set to false, no setup code is run, which leaves tracing disabled. | `false` |
 | `config.otel_trace_sampling_rate` | Determines which proportion of spans should be sampled. A value of 1.0 means all and is equivalent to the previous behaviour. Setting this to 0 will result in no spans being sampled, but this does not automatically set `enable_opentelemetry` to False. | `1.0` |
 | `config.enable_otel_metrics` | Also export metrics via OTLP. Requires `enable_opentelemetry` and a collector with a metrics pipeline. | `false` |

@@ -871,7 +871,8 @@
           "type": [
             "array",
             "null"
-          ]
+          ],
+          "default": []
         },
         "mongo_dsn": {
           "description": "MongoDB connection string. Might include credentials. For more information see: https://naiveskill.com/mongodb-connection-string/",
@@ -887,7 +888,7 @@
           ]
         },
         "host": {
-          "default": "127.0.0.1",
+          "default": "0.0.0.0",
           "description": "IP of the host.",
           "title": "Host",
           "type": [
@@ -904,7 +905,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "dlqs_1"
         },
         "service_name": {
           "default": "dlqs",
@@ -946,7 +948,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "dlqsDbVersions"
         },
         "migration_wait_sec": {
           "description": "The number of seconds to wait before checking the DB version again",
@@ -959,7 +962,8 @@
           "type": [
             "integer",
             "null"
-          ]
+          ],
+          "default": 10
         },
         "migration_max_wait_sec": {
           "anyOf": [
@@ -970,7 +974,7 @@
               "type": "null"
             }
           ],
-          "default": null,
+          "default": 600,
           "description": "The maximum number of seconds to wait for migrations to complete before raising an error.",
           "examples": [
             null,

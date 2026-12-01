@@ -781,7 +781,7 @@
       "additionalProperties": true,
       "properties": {
         "host": {
-          "default": "127.0.0.1",
+          "default": "0.0.0.0",
           "description": "IP of the host.",
           "title": "Host",
           "type": [
@@ -799,7 +799,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "<Please fill>"
         },
         "vault_url": {
           "description": "URL of the vault instance to connect to",
@@ -810,7 +811,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "http://vault:8200"
         },
         "vault_path": {
           "description": "Path without leading or trailing slashes where secrets should be stored in the vault.",
@@ -818,7 +820,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "ekss"
         },
         "enable_opentelemetry": {
           "default": false,

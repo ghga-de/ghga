@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 import create_charts
 from create_charts import (
     MONO_IMAGE,
+    chart_values_schema,
     compose_member_values,
     derived_values,
     image_name,
@@ -116,3 +117,19 @@ def test_require_digests_fails_on_a_missing_one(tmp_path, monkeypatch):
     """A member whose image was not built stops the run instead of getting a tag."""
     with pytest.raises(SystemExit, match="no digest for data-portal"):
         _dev_run(tmp_path, monkeypatch, {MONO_IMAGE: "sha256:mono"})
+
+
+def test_config_default_prefers_the_chart_value():
+    """A chart value overrides the Config default; a null one keeps it."""
+    values = {"config": {"wait_sec": 10, "max_wait_sec": None, "name": None}}
+    config_fields = {
+        "wait_sec": {"type": "integer"},
+        "max_wait_sec": {"type": "integer", "default": 60},
+        "name": {"type": "string"},
+    }
+
+    config = chart_values_schema(values, {}, config_fields)["properties"]["config"]
+    defaults = {key: prop.get("default") for key, prop in config["properties"].items()}
+
+    assert defaults == {"wait_sec": 10, "max_wait_sec": 60, "name": None}
+    assert "default" not in config_fields["wait_sec"]  # input left untouched
