@@ -139,8 +139,8 @@ class S3Client(S3ClientPort):
     ) -> str:
         """Get a pre-signed URL to upload a specific part of a multipart upload.
 
-        S3 is not asked whether the multipart upload still exists, which saves one call
-        per part. A part for an upload that S3 no longer has is rejected by S3 itself.
+        Checking if an upload exists is skipped here.
+        A part for an upload that S3 no longer has is rejected by S3 itself.
 
         Raises:
             `UnknownStorageAliasError` if the storage alias is not known.
@@ -366,10 +366,8 @@ class S3Client(S3ClientPort):
         object_id: str,
         s3_upload_id: str,
         file_id: UUID4 | None = None,
-    ) -> bool:
+    ) -> None:
         """Abort an in-progress multipart upload. Tolerates a missing upload.
-
-        Returns False if S3 had no such upload, True if it was aborted.
 
         Raises:
             `UnknownStorageAliasError` if the storage alias is not known.
@@ -409,7 +407,6 @@ class S3Client(S3ClientPort):
                     "No multipart upload found with the ID %s. Presumed already aborted.",
                     s3_upload_id,
                 )
-                return False
             except object_storage.MultiPartUploadAbortError as err:
                 error = self.S3UploadAbortError(
                     s3_upload_id=s3_upload_id,
@@ -429,7 +426,6 @@ class S3Client(S3ClientPort):
                     },
                 )
                 raise error from err
-        return True
 
     async def list_all_multipart_uploads(self, *, storage_alias: str) -> dict[str, str]:
         """Returns all active multipart uploads for the bucket associated with the alias.

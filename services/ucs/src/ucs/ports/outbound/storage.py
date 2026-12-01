@@ -186,10 +186,8 @@ class S3ClientPort(ABC):
         object_id: str,
         s3_upload_id: str,
         file_id: UUID4 | None = None,
-    ) -> bool:
+    ) -> None:
         """Abort an in-progress multipart upload. Tolerates a missing upload.
-
-        Returns False if S3 had no such upload, True if it was aborted.
 
         Raises:
             `UnknownStorageAliasError` if the storage alias is not known.

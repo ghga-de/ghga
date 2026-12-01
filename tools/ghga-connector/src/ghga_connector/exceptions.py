@@ -486,8 +486,8 @@ class S3StorageError(RuntimeError):
 
 
 class S3UploadMissingError(RuntimeError):
-    """Raised when S3 has no record of the multipart upload that the Upload API's
-    database expects, as S3 itself or the Upload API reports.
+    """Raised when the Upload API indicates that the S3 instance does not have record
+    of a multipart upload with the ID that is stored in the Upload API's database.
     """
 
     def __init__(self):

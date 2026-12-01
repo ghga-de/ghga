@@ -16,7 +16,6 @@
 """Integration tests for the UploadController"""
 
 import hashlib
-import logging
 from contextlib import asynccontextmanager, nullcontext
 from datetime import timedelta
 from tempfile import NamedTemporaryFile
@@ -440,12 +439,9 @@ async def test_s3_upload_complete_fails(joint_fixture: JointFixture):
     assert file_uploads[0]["state"] in ["inbox", "archived"]
 
 
-async def test_part_for_aborted_s3_upload_fails_at_s3(
-    joint_fixture: JointFixture, caplog
-):
+async def test_part_for_aborted_s3_upload_fails_at_s3(joint_fixture: JointFixture):
     """With part URLs issued unchecked, a URL for an S3 upload that no longer exists
-    is still issued and S3 rejects the part. Deleting the FileUpload then logs the
-    missing upload as a warning.
+    is still issued and S3 rejects the part.
     """
     controller = joint_fixture.upload_controller
     async with set_correlation_id(uuid4()):
@@ -473,15 +469,6 @@ async def test_part_for_aborted_s3_upload_fails_at_s3(
     response = await upload_to_s3(url, CONTENT)
     assert response.status_code == 404
     assert "<Code>NoSuchUpload</Code>" in response.text
-
-    caplog.clear()
-    with caplog.at_level(logging.WARNING, logger="ucs.core.controller"):
-        async with set_correlation_id(uuid4()):
-            await controller.remove_file_upload(
-                box_id=box_id, file_id=file_id, require_unlocked=True
-            )
-    [warning] = [r for r in caplog.records if r.levelno == logging.WARNING]
-    assert upload["s3_upload_id"] in warning.getMessage()
 
 
 async def test_orphaned_s3_upload_in_file_create(joint_fixture: JointFixture, caplog):

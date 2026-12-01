@@ -269,7 +269,7 @@ async def test_abort_multipart_upload(s3_client: S3ClientPort):
     )
     file_upload = file_upload.model_copy(update={"s3_upload_id": upload_id})
 
-    assert await s3_client.abort_multipart_upload(
+    await s3_client.abort_multipart_upload(
         storage_alias=file_upload.storage_alias,
         object_id=str(file_upload.object_id),
         s3_upload_id=file_upload.s3_upload_id,
@@ -281,11 +281,9 @@ async def test_abort_multipart_upload(s3_client: S3ClientPort):
 
 
 async def test_abort_multipart_upload_already_gone(s3_client: S3ClientPort):
-    """Aborting a non-existent upload (already aborted or never started) succeeds
-    silently and reports that S3 had no such upload.
-    """
+    """Aborting a non-existent upload (already aborted or never started) succeeds silently."""
     file_upload = make_file_upload(s3_upload_id="not-real")
-    assert not await s3_client.abort_multipart_upload(
+    await s3_client.abort_multipart_upload(
         storage_alias=file_upload.storage_alias,
         object_id=str(file_upload.object_id),
         s3_upload_id=file_upload.s3_upload_id,

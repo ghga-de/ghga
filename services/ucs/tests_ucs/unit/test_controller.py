@@ -1410,47 +1410,6 @@ async def test_get_part_upload_url_refuses_upload_not_in_progress(
         await controller.get_part_upload_url(file_id=file_id, part_no=1)
 
 
-@pytest.mark.parametrize("s3_has_upload", [True, False])
-async def test_remove_file_upload_warns_when_s3_upload_is_gone(
-    rig: JointRig, caplog: pytest.LogCaptureFixture, s3_has_upload: bool
-):
-    """Test that deleting a FileUpload still in the 'init' state logs a warning if S3
-    no longer has its multipart upload, and logs none if it does.
-    """
-    controller = rig.controller
-    box_id = await rig.create_default_box()
-    file_id, _ = await controller.initiate_file_upload(
-        box_id=box_id,
-        alias="test_file",
-        decrypted_size=DECRYPTED_SIZE,
-        encrypted_size=ENCRYPTED_SIZE,
-        part_size=PART_SIZE,
-    )
-    s3_upload_id = rig.file_upload_dao.latest.s3_upload_id
-    if not s3_has_upload:
-        storage = rig.object_storages.for_alias("test")[1]
-
-        async def no_upload(*args, **kwargs):
-            raise ObjectStorageProtocol.MultiPartUploadNotFoundError("", "", "")
-
-        storage.abort_multipart_upload = no_upload
-
-    caplog.clear()
-    with caplog.at_level(logging.WARNING, logger="ucs.core.controller"):
-        await controller.remove_file_upload(
-            box_id=box_id, file_id=file_id, require_unlocked=True
-        )
-
-    warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
-    if s3_has_upload:
-        assert not warnings
-    else:
-        [warning] = warnings
-        assert s3_upload_id in warning.getMessage()
-        assert str(file_id) in warning.getMessage()
-    assert rig.file_upload_dao.latest.state == "cancelled"
-
-
 async def test_get_file_ids_for_non_existent_box(rig: JointRig):
     """Test get_file_ids_for_box with a non-existent box ID."""
     with pytest.raises(UploadControllerPort.BoxNotFoundError):

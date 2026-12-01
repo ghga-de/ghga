@@ -301,11 +301,10 @@ class UploadController(UploadControllerPort):
         except S3ClientPort.S3OperationError as err:
             raise self.S3OperationError(details=str(err)) from err
 
-    async def _remove_incomplete_file_upload(self, *, file_upload: FileUpload) -> bool:
+    async def _remove_incomplete_file_upload(self, *, file_upload: FileUpload) -> None:
         """Abort an incomplete S3 multipart upload.
 
         Does not delete any data from the DB and does not update box stats.
-        Returns False if S3 had no such upload, True if it was aborted.
 
         Raises:
         - `UnknownStorageAliasError` if the storage alias is not known.
@@ -314,7 +313,7 @@ class UploadController(UploadControllerPort):
         - `S3OperationError` if S3 returns any other unexpected error.
         """
         try:
-            return await self._s3_client.abort_multipart_upload(
+            await self._s3_client.abort_multipart_upload(
                 storage_alias=file_upload.storage_alias,
                 object_id=str(file_upload.object_id),
                 s3_upload_id=file_upload.s3_upload_id,
@@ -529,8 +528,7 @@ class UploadController(UploadControllerPort):
         Raises:
         - `FileUploadNotFound` if the FileUpload is not found.
         - `UnknownStorageAliasError` if the storage alias is not known.
-        - `UploadSessionNotFoundError` if the FileUpload is no longer in the 'init'
-          state, so its multipart upload is gone.
+        - `UploadSessionNotFoundError` if the upload session can't be found.
         """
         try:
             file_upload = await self._file_upload_dao.get_by_id(file_id)
@@ -542,7 +540,7 @@ class UploadController(UploadControllerPort):
             )
             raise error from err
 
-        # S3 is not asked whether the multipart upload exists, so the state must tell
+        # S3 is not asked whether the multipart upload exists, reject outright for incompatible states
         if file_upload.state != "init":
             session_error = self.UploadSessionNotFoundError(
                 bucket_id=file_upload.bucket_id, s3_upload_id=file_upload.s3_upload_id
@@ -916,23 +914,7 @@ class UploadController(UploadControllerPort):
             await self._remove_completed_file_upload(file_upload=file_upload)
         # Abort the upload if it still hasn't completed
         elif file_upload.state == "init":
-            aborted = await self._remove_incomplete_file_upload(file_upload=file_upload)
-            if not aborted:
-                # The DB expects this S3 multipart upload to exist. Part URLs are
-                #  issued without asking S3, so this is where its loss shows.
-                log.warning(
-                    "S3 multipart upload %s for file ID %s could not be found, but"
-                    " the FileUpload is still in the 'init' state.",
-                    file_upload.s3_upload_id,
-                    file_id,
-                    extra={
-                        "s3_upload_id": file_upload.s3_upload_id,
-                        "file_id": file_id,
-                        "bucket_id": file_upload.bucket_id,
-                        "storage_alias": file_upload.storage_alias,
-                        "state": file_upload.state,
-                    },
-                )
+            await self._remove_incomplete_file_upload(file_upload=file_upload)
 
         # Update the file_upload to 'cancelled'
         file_upload.state = "cancelled"
