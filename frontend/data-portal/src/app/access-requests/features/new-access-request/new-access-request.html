@@ -364,16 +364,6 @@
             <mat-hint align="end">{{ m.aims.length }} / {{ maxLengths.aims }}</mat-hint>
           </mat-form-field>
           <mat-form-field class="w-full">
-            <mat-label>Data and cohort</mat-label>
-            <textarea matInput rows="4" [formField]="requestForm.cohort"></textarea>
-            @if (e.cohort) {
-              <mat-error>{{ e.cohort }}</mat-error>
-            }
-            <mat-hint align="end"
-              >{{ m.cohort.length }} / {{ maxLengths.cohort }}</mat-hint
-            >
-          </mat-form-field>
-          <mat-form-field class="w-full">
             <mat-label>Analysis plan and use of results</mat-label>
             <textarea matInput rows="5" [formField]="requestForm.analysis"></textarea>
             @if (e.analysis) {

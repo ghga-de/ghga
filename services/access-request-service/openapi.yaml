@@ -266,13 +266,13 @@ components:
           format: uuid4
           title: Iva Id
           type: string
-        note_to_dac:
-          anyOf:
-          - maxLength: 1000
-            type: string
-          - type: 'null'
-          description: Note from the requester to the Data Access Committee
-          title: Note To Dac
+        request_text:
+          default: ''
+          description: Note from the requester to the Data Access Committee, empty
+            if the requester left none
+          maxLength: 1000
+          title: Request Text
+          type: string
         user_id:
           description: ID of the user who requests access
           format: uuid4

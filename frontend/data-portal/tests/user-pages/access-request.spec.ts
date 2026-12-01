@@ -45,7 +45,6 @@ test('requests access to a dataset with the form', async ({ loggedInPage: page }
     ['Postcode', '69120'],
     ['Project title', 'Germline variants'],
     ['Specific aims', 'Find germline variants.'],
-    ['Data and cohort', 'Whole genomes.'],
     ['Analysis plan and use of results', 'Association tests.'],
     ['Lay summary', 'We look for inherited differences.'],
     ['Location and specification of the environment', 'Our HPC cluster.'],

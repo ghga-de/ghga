@@ -148,7 +148,7 @@ export interface AccessRequestRequester {
   postcode: string;
   city: string;
   country: string;
-  is_responsible: boolean;
+  is_responsible_investigator: boolean;
   responsible_investigator: ContactPerson | null;
   orcid: string | null;
 }
@@ -156,7 +156,6 @@ export interface AccessRequestRequester {
 export interface AccessRequestProject {
   title: string;
   aims: string;
-  cohort: string;
   analysis: string;
   keywords: string[];
   lay_summary: string;
@@ -171,7 +170,7 @@ export interface AccessRequestEthics {
   committee: string | null;
   approval_date: string | null;
   reference: string | null;
-  reason: string | null;
+  reason_not_required: string | null;
 }
 
 export interface AccessRequestDataHandling {
@@ -180,7 +179,7 @@ export interface AccessRequestDataHandling {
   cloud_region: string | null;
   environment: string;
   security_confirmed: boolean;
-  protection_concept: boolean;
+  has_data_protection_concept: boolean;
   dpo: ContactPerson;
   it_security: { name: string | null; email: string };
 }
@@ -204,7 +203,7 @@ export interface AccessRequestCreationData {
   iva_id: string;
   dataset_id: string;
   email: string;
-  note_to_dac: string | null;
+  request_text: string;
   access_starts: string;
   access_ends: string;
   form: AccessRequestForm;

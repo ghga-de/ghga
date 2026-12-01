@@ -88,7 +88,6 @@ export const MAX_LENGTHS = {
   riName: MAX_LINE,
   title: MAX_LINE,
   aims: 1000,
-  cohort: 1000,
   analysis: 1500,
   keywords: 200,
   laySummary: 1000,
@@ -126,7 +125,6 @@ interface RequestModel {
   orcid: string;
   title: string;
   aims: string;
-  cohort: string;
   analysis: string;
   keywords: string;
   laySummary: string;
@@ -172,7 +170,6 @@ const FIELD_LABELS: Record<FieldName, string> = {
   orcid: 'ORCID',
   title: 'Project title',
   aims: 'Specific aims',
-  cohort: 'Data and cohort',
   analysis: 'Analysis plan and use of results',
   keywords: 'Keywords',
   laySummary: 'Lay summary',
@@ -391,7 +388,6 @@ export class NewAccessRequest implements OnInit, HasPendingEdits {
     orcid: '',
     title: '',
     aims: '',
-    cohort: '',
     analysis: '',
     keywords: '',
     laySummary: '',
@@ -481,7 +477,6 @@ export class NewAccessRequest implements OnInit, HasPendingEdits {
 
     validate(p.title, text(MAX_LENGTHS.title));
     validate(p.aims, text(MAX_LENGTHS.aims));
-    validate(p.cohort, text(MAX_LENGTHS.cohort));
     validate(p.analysis, text(MAX_LENGTHS.analysis));
     validate(p.keywords, ({ value }) => {
       if (splitKeywords(value()).length > MAX_KEYWORDS) {
@@ -821,7 +816,7 @@ export class NewAccessRequest implements OnInit, HasPendingEdits {
         postcode: m.postcode.trim(),
         city: m.city.trim(),
         country: m.country,
-        is_responsible: responsible,
+        is_responsible_investigator: responsible,
         responsible_investigator: responsible
           ? null
           : { name: m.riName.trim(), email: m.riEmail.trim() },
@@ -830,7 +825,6 @@ export class NewAccessRequest implements OnInit, HasPendingEdits {
       project: {
         title: m.title.trim(),
         aims: m.aims.trim(),
-        cohort: m.cohort.trim(),
         analysis: m.analysis.trim(),
         keywords: splitKeywords(m.keywords),
         lay_summary: m.laySummary.trim(),
@@ -845,7 +839,7 @@ export class NewAccessRequest implements OnInit, HasPendingEdits {
         approval_date:
           approved && m.ethicsDate ? localDateToContractIsoUtc(m.ethicsDate) : null,
         reference: approved ? m.ethicsReference.trim() : null,
-        reason:
+        reason_not_required:
           m.ethicsStatus === EthicsStatus.not_required ? m.ethicsReason.trim() : null,
       },
       data_handling: {
@@ -854,7 +848,7 @@ export class NewAccessRequest implements OnInit, HasPendingEdits {
         cloud_region: cloud ? m.cloudRegion.trim() : null,
         environment: m.environment.trim(),
         security_confirmed: m.securityConfirmed,
-        protection_concept: m.protectionConcept === 'yes',
+        has_data_protection_concept: m.protectionConcept === 'yes',
         dpo: { name: m.dpoName.trim(), email: m.dpoEmail.trim() },
         it_security: { name: optional(m.itName), email: m.itEmail.trim() },
       },
@@ -864,7 +858,7 @@ export class NewAccessRequest implements OnInit, HasPendingEdits {
       iva_id: m.ivaId,
       dataset_id: this.id(),
       email: m.email.trim(),
-      note_to_dac: optional(m.noteToDac),
+      request_text: m.noteToDac.trim(),
       access_starts: localDateToContractIsoUtc(m.accessStarts!),
       access_ends: localDateToContractIsoUtc(m.accessEnds!, true),
       form: accessForm,

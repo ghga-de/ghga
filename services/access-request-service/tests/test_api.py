@@ -354,7 +354,7 @@ async def test_create_access_request_without_note(
     """Test that the note to the DAC can be left out."""
     client = rest.rest_client
     data = dict(CREATION_DATA)
-    del data["note_to_dac"]
+    del data["request_text"]
     response = await client.post(
         "/access-requests", json=data, headers=auth_headers_doe
     )

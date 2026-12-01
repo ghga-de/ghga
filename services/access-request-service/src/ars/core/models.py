@@ -123,8 +123,8 @@ class AccessRequestCreationData(AccessRequestData):
     form: AccessRequestForm = Field(
         default=..., description="The answers to the access request form"
     )
-    note_to_dac: str | None = Field(
-        default=None,
+    request_text: str = Field(
+        default="",
         max_length=MAX_NOTE_LENGTH,
         description="Note from the requester to the Data Access Committee,"
         " empty if the requester left none",

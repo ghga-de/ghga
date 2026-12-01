@@ -816,7 +816,7 @@ export const accessRequestForm: AccessRequestForm = {
     postcode: '69120',
     city: 'Heidelberg',
     country: 'DE',
-    is_responsible: false,
+    is_responsible_investigator: false,
     responsible_investigator: {
       name: 'Prof. Dr. Erika Example',
       email: 'erika.example@uni-example.de',
@@ -826,7 +826,6 @@ export const accessRequestForm: AccessRequestForm = {
   project: {
     title: 'Germline variants and response to chemotherapy',
     aims: 'Find germline variants associated with complete response.',
-    cohort: 'Whole genomes of the patients in the dataset.',
     analysis: 'Association tests, with the results published.',
     keywords: ['germline variants', 'chemotherapy'],
     lay_summary:
@@ -841,7 +840,7 @@ export const accessRequestForm: AccessRequestForm = {
     committee: 'Ethics Committee of the Medical Faculty Heidelberg',
     approval_date: '2026-03-14T23:00:00.000Z',
     reference: 'S-123/2026',
-    reason: null,
+    reason_not_required: null,
   },
   data_handling: {
     location: DataLocation.cloud,
@@ -849,7 +848,7 @@ export const accessRequestForm: AccessRequestForm = {
     cloud_region: 'Heidelberg',
     environment: 'Encrypted virtual machine with 64 cores and 512 GB RAM.',
     security_confirmed: true,
-    protection_concept: true,
+    has_data_protection_concept: true,
     dpo: { name: 'Dr. Data Protector', email: 'dpo@uni-example.de' },
     it_security: { name: 'IT Security Team', email: 'it@uni-example.de' },
   },

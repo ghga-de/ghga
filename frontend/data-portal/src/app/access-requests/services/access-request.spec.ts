@@ -144,7 +144,7 @@ describe('AccessRequestService', () => {
         iva_id: 'iva-1',
         dataset_id: 'DS-1',
         email: 'doe@home.org',
-        note_to_dac: null,
+        request_text: '',
         access_starts: '2026-01-01T00:00:00.000Z',
         access_ends: '2026-12-31T22:59:59.999Z',
         form: accessRequestForm,
