@@ -1079,6 +1079,32 @@
             "null"
           ]
         },
+        "kafka_compression_type": {
+          "anyOf": [
+            {
+              "enum": [
+                "gzip",
+                "snappy",
+                "lz4",
+                "zstd"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The compression type used for messages. Valid values are: None, gzip, snappy, lz4, and zstd. If None, no compression is applied. This setting is only relevant for the producer and has no effect on the consumer. If set to a value, the producer will compress messages before sending them to the Kafka broker. If unsure, zstd provides a good balance between speed and compression ratio.",
+          "examples": [
+            null,
+            "gzip",
+            "snappy",
+            "lz4",
+            "zstd"
+          ],
+          "title": "Kafka Compression Type"
+        },
         "publishable_artifacts": {
           "description": "List of artifacts to be published in their entirety when loaded into the Loader API.",
           "examples": [
@@ -1271,32 +1297,6 @@
             "integer",
             "null"
           ]
-        },
-        "kafka_compression_type": {
-          "anyOf": [
-            {
-              "enum": [
-                "gzip",
-                "snappy",
-                "lz4",
-                "zstd"
-              ],
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "The compression type used for messages. Valid values are: None, gzip, snappy, lz4, and zstd. If None, no compression is applied. This setting is only relevant for the producer and has no effect on the consumer. If set to a value, the producer will compress messages before sending them to the Kafka broker. If unsure, zstd provides a good balance between speed and compression ratio.",
-          "examples": [
-            null,
-            "gzip",
-            "snappy",
-            "lz4",
-            "zstd"
-          ],
-          "title": "Kafka Compression Type"
         },
         "kafka_max_retries": {
           "default": 0,
