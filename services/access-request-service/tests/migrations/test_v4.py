@@ -23,7 +23,11 @@ from uuid import UUID, uuid4
 import pytest
 
 from ars.migrations import MIGRATION_MAP
-from hexkit.providers.mongodb.migrations import MigrationConfig, MigrationManager
+from hexkit.providers.mongodb.migrations import (
+    MigrationConfig,
+    MigrationManager,
+    MigrationStepError,
+)
 from hexkit.providers.mongodb.testutils import MongoDbFixture
 
 pytestmark = pytest.mark.asyncio()
@@ -94,7 +98,12 @@ async def test_v4_migration(mongodb: MongoDbFixture):
             "deleted": True,
         },
     }
-    collection.insert_many(deepcopy([*requests, deleted_request]))
+    # A request already in the new shape, as a database without a version record has
+    already_migrated = make_request("")
+    del already_migrated["request_text"]
+    already_migrated["note_to_dac"] = "Access pls"
+    already_migrated["form"] = {"version": 1}
+    collection.insert_many(deepcopy([*requests, deleted_request, already_migrated]))
 
     expected_migrated = []
     for request in requests:
@@ -102,7 +111,7 @@ async def test_v4_migration(mongodb: MongoDbFixture):
         migrated["note_to_dac"] = migrated.pop("request_text")
         migrated["form"] = None
         expected_migrated.append(migrated)
-    expected_migrated.append(deleted_request)
+    expected_migrated.extend([deleted_request, already_migrated])
 
     await run_db_migrations(config=migration_config, target_version=4)
 
@@ -126,5 +135,37 @@ async def test_v4_migration(mongodb: MongoDbFixture):
     await run_db_migrations(config=migration_config, target_version=3)
 
     reverted_requests = sorted(collection.find({}).to_list(), key=sort_key)
-    expected_reverted = [*requests, deleted_request, reverted_new_request]
+    reverted_already_migrated = deepcopy(already_migrated)
+    reverted_already_migrated["request_text"] = reverted_already_migrated.pop(
+        "note_to_dac"
+    )
+    del reverted_already_migrated["form"]
+    expected_reverted = [
+        *requests,
+        deleted_request,
+        reverted_already_migrated,
+        reverted_new_request,
+    ]
     assert reverted_requests == sorted(expected_reverted, key=sort_key)
+
+
+async def test_v4_migration_rejects_unknown_shape(mongodb: MongoDbFixture):
+    """Test that V4 stops at a request with both the old and the new note field."""
+    migration_config = MigrationConfig(
+        mongo_dsn=mongodb.config.mongo_dsn,
+        db_name=mongodb.config.db_name,
+        db_version_collection="arsDbVersions",
+        migration_max_wait_sec=15,
+        migration_wait_sec=1,
+    )
+    collection = mongodb.client[mongodb.config.db_name]["accessRequests"]
+    collection.delete_many({})
+    await run_db_migrations(config=migration_config, target_version=3)
+    request = make_request("Access pls")
+    request["note_to_dac"] = "Access pls"
+    collection.insert_one(deepcopy(request))
+
+    with pytest.raises(MigrationStepError):
+        await run_db_migrations(config=migration_config, target_version=4)
+
+    assert collection.find().to_list() == [request]
