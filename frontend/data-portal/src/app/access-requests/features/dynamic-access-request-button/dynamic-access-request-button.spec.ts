@@ -8,9 +8,8 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 
 import { signal } from '@angular/core';
 import { MatDialog } from '@angular/material/dialog';
-import { ActivatedRoute } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { fakeActivatedRoute } from '@app/../mocks/route';
-import { AccessRequestDialog } from '@app/access-requests/features/access-request-dialog/access-request-dialog';
 import { AccessGrant } from '@app/access-requests/models/access-requests';
 import { AccessRequestService } from '@app/access-requests/services/access-request';
 import { MockAccessRequestService } from '@app/access-requests/services/access-request.mock-service';
@@ -18,7 +17,6 @@ import { AuthService } from '@app/auth/services/auth';
 import { IvaService } from '@app/ivas/services/iva';
 import { DownloadWorkPackageDialog } from '@app/work-packages/features/download-work-package-dialog/download-work-package-dialog';
 import { screen } from '@testing-library/angular';
-import { of } from 'rxjs';
 import { DynamicAccessRequestButton } from './dynamic-access-request-button';
 
 const DATASET_ID = 'GHGAD12345678901234';
@@ -103,15 +101,18 @@ describe('DynamicAccessRequestButton', () => {
       expect(screen.getByRole('button', { name: /request access/i })).toBeVisible();
     });
 
-    it('should open the access request dialog when clicked', () => {
-      const openSpy = vitest.spyOn(dialog, 'open').mockReturnValue({
-        afterClosed: () => of(null),
-        close: vitest.fn(),
-      } as never);
+    it('should go to the access request form when clicked', () => {
+      const navigateSpy = vitest
+        .spyOn(TestBed.inject(Router), 'navigate')
+        .mockResolvedValue(true);
 
       screen.getByRole('button', { name: /request access/i }).click();
 
-      expect(openSpy).toHaveBeenCalledWith(AccessRequestDialog, expect.any(Object));
+      expect(navigateSpy).toHaveBeenCalledWith([
+        '/dataset',
+        DATASET_ID,
+        'request-access',
+      ]);
     });
   });
 
