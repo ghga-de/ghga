@@ -23,7 +23,7 @@ from hexkit.log import configure_logging
 from hexkit.opentelemetry import configure_opentelemetry
 from hexkit.providers.mongodb.migrations import MigrationManager
 
-DB_VERSION = 4
+DB_VERSION = 3
 
 
 async def run_rest_app():

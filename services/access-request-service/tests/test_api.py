@@ -55,7 +55,7 @@ CREATION_DATA = {
     "dataset_id": "DS001",
     "iva_id": SOME_IVA_ID,
     "email": "me@john-doe.name",
-    "note_to_dac": "Can I access some dataset?",
+    "request_text": "Can I access some dataset?",
     "access_starts": isoformat(DATE_NOW),
     "access_ends": isoformat(DATE_NOW + ONE_YEAR),
 }
@@ -155,7 +155,7 @@ async def test_create_access_request(
 
     payload = recorded_event.payload
     norm_payload(payload)
-    for key in ["user_id", "dataset_id", "note_to_dac", "access_ends"]:
+    for key in ["user_id", "dataset_id", "request_text", "access_ends"]:
         assert payload[key] == CREATION_DATA[key]
 
     assert payload["status"] == "pending"
@@ -331,7 +331,7 @@ async def test_create_access_request_without_note(
     """Test that the note to the DAC can be left out."""
     client = rest.rest_client
     data = {**CREATION_DATA, "form": FULL_FORM}
-    del data["note_to_dac"]
+    del data["request_text"]
     response = await client.post(
         "/access-requests", json=data, headers=auth_headers_doe
     )
@@ -342,7 +342,7 @@ async def test_create_access_request_without_note(
         f"/access-requests/{access_request_id}", headers=auth_headers_doe
     )
     assert response.status_code == 200
-    assert response.json()["note_to_dac"] is None
+    assert response.json()["request_text"] == ""
 
 
 async def test_create_access_request_with_invalid_form(
@@ -583,7 +583,7 @@ async def test_patch_access_request_status(
 
     payload = recorded_event.payload
     norm_payload(payload)
-    for key in ["user_id", "dataset_id", "note_to_dac", "access_ends"]:
+    for key in ["user_id", "dataset_id", "request_text", "access_ends"]:
         assert payload[key] == CREATION_DATA[key]
 
     assert payload["status"] == "allowed"

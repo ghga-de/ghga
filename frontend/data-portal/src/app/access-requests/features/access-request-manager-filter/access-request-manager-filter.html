@@ -171,13 +171,13 @@
             <div class="flex items-baseline gap-2">
               <mat-form-field class="grow">
                 <mat-label>Request details</mat-label>
-                <input matInput type="text" [formField]="filterForm.noteToDac" />
+                <input matInput type="text" [formField]="filterForm.requestText" />
               </mat-form-field>
               <button
                 mat-icon-button
                 aria-label="Remove filter for the request details"
-                [class.invisible]="!filterForm.noteToDac().value()"
-                (click)="filterForm.noteToDac().value.set('')"
+                [class.invisible]="!filterForm.requestText().value()"
+                (click)="filterForm.requestText().value.set('')"
                 data-umami-event="Access Request Filters Request Text Clear Clicked"
               >
                 <mat-icon fontIcon="cancel"></mat-icon>

@@ -41,7 +41,7 @@ def _access_request_to_event(access_request: models.AccessRequest) -> JsonObject
         dataset_description=access_request.dataset_description,
         contact_email=access_request.email,
         status=access_request.status,
-        note_to_dac=access_request.note_to_dac,
+        request_text=access_request.request_text,
         iva_id=access_request.iva_id,
         form=access_request.form,
         dac_alias=access_request.dac_alias,

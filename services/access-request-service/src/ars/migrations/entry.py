@@ -15,7 +15,7 @@
 
 """The migration map: the definition that migrates the database to each version."""
 
-from ars.migrations.definitions import V2Migration, V3Migration, V4Migration
+from ars.migrations.definitions import V2Migration, V3Migration
 from hexkit.providers.mongodb.migrations import MigrationMap
 
-MIGRATION_MAP: MigrationMap = {2: V2Migration, 3: V3Migration, 4: V4Migration}
+MIGRATION_MAP: MigrationMap = {2: V2Migration, 3: V3Migration}

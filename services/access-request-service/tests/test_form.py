@@ -71,11 +71,11 @@ def test_valid_creation_data(form: dict[str, Any] | None):
     assert creation_errors(form=form) is None
 
 
-def test_note_to_dac_is_optional_and_limited():
-    """The note to the DAC may be left out but must not be too long."""
-    assert creation_errors(note_to_dac=None) is None
-    assert creation_errors(note_to_dac="x" * 1000) is None
-    error = creation_errors(note_to_dac="x" * 1001)
+def test_request_text_is_optional_and_limited():
+    """The note to the DAC may be empty but must not be too long."""
+    assert creation_errors(request_text="") is None
+    assert creation_errors(request_text="x" * 1000) is None
+    error = creation_errors(request_text="x" * 1001)
     assert error and "at most 1000 characters" in error
 
 

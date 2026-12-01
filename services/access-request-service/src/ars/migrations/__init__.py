@@ -15,7 +15,7 @@
 
 """DB Migration logic"""
 
-from .definitions import V2Migration, V3Migration, V4Migration
+from .definitions import V2Migration, V3Migration
 from .entry import MIGRATION_MAP
 
-__all__ = ["MIGRATION_MAP", "V2Migration", "V3Migration", "V4Migration"]
+__all__ = ["MIGRATION_MAP", "V2Migration", "V3Migration"]

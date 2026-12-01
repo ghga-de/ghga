@@ -122,7 +122,7 @@ def request_access_for_dataset(full_name: str, alias: str, fixtures: JointFixtur
         "iva_id": iva["id"],
         "dataset_id": dataset_id,
         "email": session.email,
-        "note_to_dac": "Can I access the test dataset?",
+        "request_text": "Can I access the test dataset?",
         "access_starts": date_now.isoformat(),
         "access_ends": (date_now + timedelta(days=365)).isoformat(),
         "form": ACCESS_REQUEST_FORM,

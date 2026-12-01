@@ -804,7 +804,7 @@ export const accessRequests = [
     dac_email: 'info@dac.com',
     full_user_name: 'Dr. John Doe',
     email: 'doe@home.org',
-    note_to_dac:
+    request_text:
       'This is a test request for dataset GHGAD12345678901234. Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat. Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur. Excepteur sint occaecat cupidatat non proident, sunt in culpa qui officia deserunt mollit anim id est laborum.',
     access_starts: access_starts,
     access_ends: access_ends,
@@ -825,7 +825,7 @@ export const accessRequests = [
     dataset_title: 'Test dataset for details',
     full_user_name: 'Dr. John Doe',
     email: 'j.jdoe@home.org',
-    note_to_dac: 'This is a test request for dataset GHGAD12345678901235.',
+    request_text: 'This is a test request for dataset GHGAD12345678901235.',
     access_starts: access_starts,
     access_ends: access_ends,
     request_created: '2023-05-11T12:04:02.000Z',
@@ -846,7 +846,7 @@ export const accessRequests = [
     dataset_title: 'Test dataset for details',
     full_user_name: 'Dr. John Doe',
     email: 'j.jdoe@home.org',
-    note_to_dac:
+    request_text:
       'This is a test request for dataset GHGAD12345678901235. It is expired.',
     access_starts: dateOneYearAgo,
     access_ends: dateYesterday,
@@ -869,7 +869,7 @@ export const accessRequests = [
       'Test dataset for details and this is also testing whether more than two lines of text actually appear correctly on the expansion panel headers or not at least at a resolution of one thousand nine hundred and twenty pixels wide especially since this can cause issues with the layout of the expansion panels',
     full_user_name: 'Dr. John Doe',
     email: 'doe@home.org',
-    note_to_dac: 'This is a test request for dataset GHGAD12345678901236.',
+    request_text: 'This is a test request for dataset GHGAD12345678901236.',
     access_starts: access_starts,
     access_ends: access_ends,
     request_created: '2023-05-18T12:04:03.000Z',
@@ -889,7 +889,7 @@ export const accessRequests = [
     dataset_title: 'Test dataset for details',
     full_user_name: 'Dr. John Doe',
     email: 'doe@home.org',
-    note_to_dac: 'This is a test request for dataset GHGAD12345678901236.',
+    request_text: 'This is a test request for dataset GHGAD12345678901236.',
     access_starts: access_starts,
     access_ends: access_ends,
     request_created: '2023-05-18T12:04:03.000Z',
@@ -910,7 +910,7 @@ export const accessRequests = [
     dataset_title: 'Test dataset for details',
     full_user_name: 'Dr. Joan Mar',
     email: 'mar@home.org',
-    note_to_dac: 'This is a test request for dataset GHGAD12345678901234.',
+    request_text: 'This is a test request for dataset GHGAD12345678901234.',
     access_starts: access_starts,
     access_ends: access_ends,
     request_created: '2025-05-18T12:04:03.000Z',
@@ -930,7 +930,7 @@ export const accessRequests = [
     dataset_title: 'Test dataset 4 for download',
     full_user_name: 'Dr. John Doe',
     email: 'doe@home.org',
-    note_to_dac:
+    request_text:
       'This is a test request for dataset GHGAD12345678901237. Its access grant has expired.',
     access_starts: monthsFromNow(-18),
     access_ends: monthsFromNow(-6),
@@ -952,7 +952,7 @@ export const accessRequests = [
     dataset_title: 'Test dataset 1 for download',
     full_user_name: 'Prof. Jane Doe',
     email: 'roe@home.org',
-    note_to_dac:
+    request_text:
       'This is a test request for dataset GHGAD12345678901234. Its access grant has not started yet.',
     access_starts: monthsFromNow(1),
     access_ends: monthsFromNow(13),

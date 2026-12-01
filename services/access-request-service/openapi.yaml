@@ -162,12 +162,6 @@ components:
           description: ID of the IVA to be used for this request, but this can also
             be specified later
           title: Iva Id
-        note_to_dac:
-          anyOf:
-          - type: string
-          - type: 'null'
-          description: Note from the requester to the Data Access Committee
-          title: Note To Dac
         note_to_requester:
           anyOf:
           - type: string
@@ -178,6 +172,12 @@ components:
           description: Creation date of the access request
           format: date-time
           title: Request Created
+          type: string
+        request_text:
+          default: ''
+          description: Note from the requester to the Data Access Committee, empty
+            if the requester left none
+          title: Request Text
           type: string
         status:
           $ref: '#/components/schemas/AccessRequestStatus'
@@ -255,13 +255,13 @@ components:
           description: ID of the IVA to be used for this request, but this can also
             be specified later
           title: Iva Id
-        note_to_dac:
-          anyOf:
-          - maxLength: 1000
-            type: string
-          - type: 'null'
-          description: Note from the requester to the Data Access Committee
-          title: Note To Dac
+        request_text:
+          default: ''
+          description: Note from the requester to the Data Access Committee, empty
+            if the requester left none
+          maxLength: 1000
+          title: Request Text
+          type: string
         user_id:
           description: ID of the user who requests access
           format: uuid4
@@ -297,16 +297,16 @@ components:
           description: Description of the computing environment
           title: Environment
           type: string
+        has_data_protection_concept:
+          description: Whether a data protection concept exists
+          title: Has Data Protection Concept
+          type: boolean
         it_security:
           $ref: '#/components/schemas/ItSecurityContact'
           description: The IT security officer or team
         location:
           $ref: '#/components/schemas/DataLocation'
           description: Where the data will be stored and analysed
-        protection_concept:
-          description: Whether a data protection concept exists
-          title: Protection Concept
-          type: boolean
         security_confirmed:
           description: Whether the requester confirmed the required security measures
           title: Security Confirmed
@@ -315,7 +315,7 @@ components:
       - location
       - environment
       - security_confirmed
-      - protection_concept
+      - has_data_protection_concept
       - dpo
       - it_security
       title: AccessRequestDataHandling
@@ -339,12 +339,12 @@ components:
           - type: 'null'
           description: The ethics committee that approved the project
           title: Committee
-        reason:
+        reason_not_required:
           anyOf:
           - type: string
           - type: 'null'
           description: Why no ethics approval is required
-          title: Reason
+          title: Reason Not Required
         reference:
           anyOf:
           - type: string
@@ -522,9 +522,9 @@ components:
         institution:
           $ref: '#/components/schemas/Institution'
           description: Institution of the requester
-        is_responsible:
+        is_responsible_investigator:
           description: Whether the requester is the responsible investigator
-          title: Is Responsible
+          title: Is Responsible Investigator
           type: boolean
         orcid:
           anyOf:
@@ -553,7 +553,7 @@ components:
       - postcode
       - city
       - country
-      - is_responsible
+      - is_responsible_investigator
       title: AccessRequestRequester
       type: object
     AccessRequestStatus:
