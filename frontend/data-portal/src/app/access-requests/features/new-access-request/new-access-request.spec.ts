@@ -8,6 +8,8 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { signal } from '@angular/core';
 import { provideNativeDateAdapter } from '@angular/material/core';
 import { provideRouter, Router } from '@angular/router';
+import { accessRequestForm, accessRequests } from '@app/../mocks/data';
+import { AccessRequest } from '@app/access-requests/models/access-requests';
 import { AccessRequestService } from '@app/access-requests/services/access-request';
 import { AuthService } from '@app/auth/services/auth';
 import { Iva, IvaState, IvaType } from '@app/ivas/models/iva';
@@ -65,7 +67,23 @@ const ivaService = {
   loadUserIvas: vitest.fn(),
   userIvas: { value: ivas, isLoading: () => false, error: () => undefined },
 };
-const accessRequestService = { performAccessRequest: vitest.fn() };
+const userRequests = signal<AccessRequest[]>([]);
+const accessRequestService = {
+  performAccessRequest: vitest.fn(),
+  userAccessRequests: {
+    value: userRequests,
+    isLoading: () => false,
+    error: () => undefined,
+  },
+};
+
+/** An earlier request of the user, with answers to the form */
+const EARLIER_REQUEST = {
+  ...accessRequests[3],
+  dataset_id: 'GHGAD12345678901235',
+  request_created: '2026-03-12T10:00:00Z',
+  form: accessRequestForm,
+} as AccessRequest;
 const datasetLoading = signal(false);
 const metadataService = {
   loadDatasetDetails: vitest.fn(),
@@ -194,6 +212,7 @@ describe('NewAccessRequest', () => {
 
   beforeEach(() => {
     ivas.set([PHONE_IVA]);
+    userRequests.set([]);
     accessRequestService.performAccessRequest.mockReset();
     accessRequestService.performAccessRequest.mockReturnValue(of(undefined));
     notifier.showSuccess.mockReset();
@@ -349,8 +368,11 @@ describe('NewAccessRequest', () => {
     await fill('Responsible investigator: name', 'Prof. Dr. Erika Example');
     await fill('Responsible investigator: email', 'erika@uni-example.de');
     await fill('ORCID (optional)', 'https://orcid.org/0000-0002-1825-0097');
+    const orcidField = screen
+      .getByRole('textbox', { name: 'ORCID (optional)' })
+      .closest('mat-form-field') as HTMLElement;
     expect(
-      screen.getByRole('link', { name: 'Open the record (new tab)' }),
+      within(orcidField).getByRole('link', { name: 'Open the record (new tab)' }),
     ).toHaveAttribute('href', 'https://orcid.org/0000-0002-1825-0097');
     await fill('Keywords (optional)', 'germline, chemotherapy, ');
     await choose('Primary purpose', 'Research on a specific disease');
@@ -512,5 +534,121 @@ describe('NewAccessRequest', () => {
     await user.click(screen.getByRole('button', { name: '1 year' }));
     expect(screen.queryByText(/Access can last at most/)).toBeNull();
     expect(screen.getByText(/Access for about 12 months\./)).toBeVisible();
+  });
+
+  it('explains a field in a popover', async () => {
+    await setup();
+    const button = screen.getByRole('button', {
+      name: 'About this field: Street and number',
+    });
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+
+    await user.click(button);
+    expect(button).toHaveAttribute('aria-expanded', 'true');
+    expect(
+      await screen.findByText(/official address, not your home address/),
+    ).toBeVisible();
+    expect(
+      screen.getByRole('textbox', { name: 'Street and number' }),
+    ).not.toHaveFocus();
+
+    await user.keyboard('{Escape}');
+    await waitFor(() =>
+      expect(
+        screen.queryByText(/official address, not your home address/),
+      ).not.toBeInTheDocument(),
+    );
+    expect(button).toHaveFocus();
+  });
+
+  it('gives the longest access in the help of the end date', async () => {
+    await setup();
+    await user.click(
+      screen.getByRole('button', { name: /About this field: Project end/ }),
+    );
+    expect(await screen.findByText(/can last at most 2 years/)).toBeVisible();
+  });
+
+  it('shows examples of the free text answers', async () => {
+    await setup();
+    expect(screen.getAllByText('See an example')).toHaveLength(3);
+    expect(screen.getByText(/Build and validate a polygenic score/)).not.toBeVisible();
+    await user.click(screen.getAllByText('See an example')[0]);
+    expect(screen.getByText(/Build and validate a polygenic score/)).toBeVisible();
+  });
+
+  it('offers no answers to copy without an earlier request with a form', async () => {
+    userRequests.set([{ ...EARLIER_REQUEST, form: null }]);
+    await setup();
+    expect(screen.queryByRole('region', { name: /earlier request/ })).toBeNull();
+  });
+
+  it('copies the answers of the newest earlier request except the project', async () => {
+    const older = {
+      ...EARLIER_REQUEST,
+      id: 'older',
+      dataset_id: 'GHGAD12345678901236',
+      request_created: '2025-01-01T10:00:00Z',
+    };
+    userRequests.set([older, EARLIER_REQUEST]);
+    await setup();
+    const banner = screen.getByRole('region', { name: 'Reuse an earlier request' });
+    expect(banner).toHaveTextContent(
+      'You asked for GHGAD12345678901235 on 12 March 2026.',
+    );
+
+    await user.click(within(banner).getByRole('button', { name: 'Copy answers' }));
+    expect(banner).toHaveTextContent('Copied from your request of 12 March 2026.');
+    const street = screen.getByRole('textbox', { name: 'Street and number' });
+    expect(street).toHaveValue('Im Neuenheimer Feld 280');
+    expect(street.closest('mat-form-field')).toHaveClass('copied');
+    expect(screen.getByRole('combobox', { name: 'Institution' })).toHaveValue(
+      'German Cancer Research Center',
+    );
+    expect(
+      screen.getByRole('textbox', { name: 'Responsible investigator: name' }),
+    ).toHaveValue('Prof. Dr. Erika Example');
+    expect(screen.getByRole('textbox', { name: 'Cloud provider' })).toHaveValue(
+      'de.NBI Cloud',
+    );
+    expect(screen.getByRole('textbox', { name: 'Project title' })).toHaveValue('');
+    expect(
+      screen.getByRole('checkbox', { name: /stays encrypted at rest/ }),
+    ).not.toBeChecked();
+
+    await user.clear(street);
+    await user.type(street, 'Berliner Straße 41');
+    expect(street.closest('mat-form-field')).not.toHaveClass('copied');
+    expect(
+      screen.getByRole('textbox', { name: 'Postcode' }).closest('mat-form-field'),
+    ).toHaveClass('copied');
+  });
+
+  it('sends the copied answers with the new ones', async () => {
+    userRequests.set([EARLIER_REQUEST]);
+    await setup();
+    await user.click(screen.getByRole('button', { name: 'Copy answers' }));
+    await fill('Project title', 'Germline variants');
+    await fill('Specific aims', 'Find germline variants.');
+    await fill('Analysis plan and use of results', 'Association tests.');
+    await fill('Lay summary', 'We look for inherited differences.');
+    await choose('Primary purpose', 'Health, medical or biomedical research');
+    await check(/for-profit/, 'No');
+    await choose('Ethics approval for this project', 'Applied for');
+    await user.click(screen.getByRole('checkbox', { name: /stays encrypted at rest/ }));
+    await user.click(screen.getByRole('button', { name: 'Send request' }));
+
+    expect(accessRequestService.performAccessRequest).toHaveBeenCalledTimes(1);
+    const form = accessRequestService.performAccessRequest.mock.calls[0][0].form;
+    expect(form.requester).toEqual(accessRequestForm.requester);
+    expect(form.data_handling).toEqual(accessRequestForm.data_handling);
+  });
+
+  it('starts empty if the user declines to copy the answers', async () => {
+    userRequests.set([EARLIER_REQUEST]);
+    await setup();
+    await user.click(screen.getByRole('button', { name: 'Start empty' }));
+    expect(screen.queryByRole('region', { name: /earlier request/ })).toBeNull();
+    expect(screen.getByRole('textbox', { name: 'Street and number' })).toHaveValue('');
   });
 });
