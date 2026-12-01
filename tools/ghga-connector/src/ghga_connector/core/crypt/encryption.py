@@ -16,12 +16,13 @@
 """Functionality to encrypt files in chunks with Crypt4GH before upload."""
 
 import base64
+import contextlib
 import math
 import os
 import queue
 from collections.abc import Generator
 from io import BufferedReader
-from typing import Any
+from typing import Any, cast
 
 import crypt4gh.header
 import crypt4gh.lib
@@ -68,6 +69,7 @@ class Crypt4GHEncryptor:
         my_private_key: SecretBytes,
         file_size: int,
         storage_alias: str,
+        part_buffers: queue.SimpleQueue[bytearray] | None = None,
     ):
         self._part_size = part_size
         self._my_private_key = my_private_key
@@ -81,11 +83,13 @@ class Crypt4GHEncryptor:
             file_size + num_segments * SEGMENT_OVERHEAD + ENVELOPE_SIZE
         )
 
-        # Full-size part buffers given back after their upload, for the next parts.
-        # Filled on the event loop and emptied  on the encryption worker, hence the thread-safe queue.
-        self._reusable_buffers: queue.SimpleQueue[bytearray] = queue.SimpleQueue()
-        self._full_parts = self.expected_ciphertext_size // part_size
-        self._full_parts_started = 0
+        # Spare part buffers, given back after their upload, for the next parts. The
+        #  files of a batch share them, so a buffer is either in flight or spare, and
+        #  their number stays within the parts in flight. Filled on the event loop and
+        #  emptied on the encryption workers, hence the thread-safe queue.
+        self._part_buffers: queue.SimpleQueue[bytearray] = (
+            queue.SimpleQueue() if part_buffers is None else part_buffers
+        )
 
         # Decode the Data Hub public key
         self._data_hub_public_key = base64.b64decode(
@@ -111,13 +115,10 @@ class Crypt4GHEncryptor:
         """Hand back a part's buffer for a later part to reuse.
 
         Call this only once the part's upload and hashes are done, because a later
-        part overwrites the buffer.
+        part overwrites the buffer. A last part shorter than the part size is not kept.
         """
-        wanted = (
-            self._full_parts - self._full_parts_started - self._reusable_buffers.qsize()
-        )
-        if len(part) == self._part_size and wanted > 0:
-            self._reusable_buffers.put(part)
+        if len(part) == self._part_size:
+            self._part_buffers.put(part)
 
     def _new_part(self) -> bytearray:
         """Return the buffer for the next part, sized to what is left of the file.
@@ -125,21 +126,36 @@ class Crypt4GHEncryptor:
         The last part gets its exact size, so no buffer is ever trimmed in place,
         which a reused one with a view still open on it would not allow. A reused
         buffer is overwritten in full before it is yielded.
+
+        A full-size buffer is allocated only once no spare one is left, and a spare
+        one of another file's part size is dropped. The last part drops a spare one
+        for its own. So the buffers never outnumber the parts in flight.
         """
         left = self.expected_ciphertext_size - self._ciphertext_size
         if 0 < left < self._part_size:
+            with contextlib.suppress(queue.Empty):
+                self._part_buffers.get_nowait()
             return bytearray(left)
-        self._full_parts_started += 1
-        try:
-            return self._reusable_buffers.get_nowait()
-        except queue.Empty:
-            return bytearray(self._part_size)
+        while True:
+            try:
+                buffer = self._part_buffers.get_nowait()
+            except queue.Empty:
+                return bytearray(self._part_size)
+            if len(buffer) == self._part_size:
+                return buffer
 
-    def _finish_part(self, part: bytearray) -> bytearray:
-        """Count a finished part toward the ciphertext size, and return it.
+    def _finish_part(self, view: memoryview, size: int) -> bytearray:
+        """Release the view on a finished part, and return the part cut to `size`,
+        counted toward the ciphertext size.
 
-        Its hashes are left to the upload, so that they do not hold up the encryption.
+        The view is the encryptor's only reference to the part, so a part dropped from
+        the spare buffers after it was yielded is freed at once. Its hashes are left
+        to the upload, so that they do not hold up the encryption.
         """
+        part = cast(bytearray, view.obj)
+        view.release()
+        if size < len(part):
+            part = part[:size]
         self._ciphertext_size += len(part)
         return part
 
@@ -155,8 +171,7 @@ class Crypt4GHEncryptor:
         plain = memoryview(bytearray(READ_BUFFER_SIZE))
         scratch = memoryview(bytearray(SEGMENT_SIZE + SEGMENT_OVERHEAD))
 
-        part = self._new_part()
-        view = memoryview(part)
+        view = memoryview(self._new_part())
         envelope = self._create_envelope()
         view[: len(envelope)] = envelope
         pos = len(envelope)
@@ -172,16 +187,14 @@ class Crypt4GHEncryptor:
                 segment = plain[start : min(start + SEGMENT_SIZE, read)]
                 size = len(segment) + SEGMENT_OVERHEAD
                 nonce = nonces[index * NONCE_SIZE : (index + 1) * NONCE_SIZE]
-                if pos == len(part):
+                if pos == len(view):
                     # The next part is only taken once there is something to put in
                     #  it, so a file that ends with a full part takes no buffer more
-                    view.release()
                     part_number += 1
-                    yield part_number, self._finish_part(part)
-                    part = self._new_part()
-                    view = memoryview(part)
+                    yield part_number, self._finish_part(view, pos)
+                    view = memoryview(self._new_part())
                     pos = 0
-                if len(part) - pos >= size:
+                if len(view) - pos >= size:
                     view[pos : pos + NONCE_SIZE] = nonce
                     cipher.encrypt_into(
                         nonce, segment, None, view[pos + NONCE_SIZE : pos + size]
@@ -191,21 +204,18 @@ class Crypt4GHEncryptor:
                     # The segment crosses the end of the part: split it
                     scratch[:NONCE_SIZE] = nonce
                     cipher.encrypt_into(nonce, segment, None, scratch[NONCE_SIZE:size])
-                    head = len(part) - pos
+                    head = len(view) - pos
                     view[pos:] = scratch[:head]
-                    view.release()
                     part_number += 1
-                    yield part_number, self._finish_part(part)
-                    part = self._new_part()
-                    view = memoryview(part)
+                    yield part_number, self._finish_part(view, len(view))
+                    view = memoryview(self._new_part())
                     pos = size - head
                     view[:pos] = scratch[head:size]
 
         # The last part holds what is left. It is full unless the file is shorter than
         #  announced, which the size check below then reports.
-        view.release()
         part_number += 1
-        yield part_number, self._finish_part(part if pos == len(part) else part[:pos])
+        yield part_number, self._finish_part(view, pos)
 
         # Finally, verify the encrypted size and raise an error if it doesn't match.
         if self._ciphertext_size != self.expected_ciphertext_size:

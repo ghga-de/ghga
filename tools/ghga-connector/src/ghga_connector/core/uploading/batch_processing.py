@@ -19,6 +19,7 @@ import asyncio
 import enum
 import logging
 import math
+import queue
 import signal
 from collections.abc import Generator
 from contextlib import contextmanager
@@ -275,9 +276,9 @@ class BatchPassResult:
         rejected: The files that were rejected because they are already Crypt4GH
             encrypted. Unlike `failed`, these must not be retried, since the file
             content will not change between passes.
-        halted: True if the batch was stopped before all files were attempted
-            (e.g. the upload box ran out of space or the user aborted). When set,
-            the caller should not retry, since retrying cannot help.
+        halted: True if retrying cannot help: the user stopped the batch, the box
+            holds the most open uploads it accepts, or it had no room for a file.
+            When set, the caller should not retry.
     """
 
     failed: list[FileInfoForUpload] = field(default_factory=list)
@@ -291,7 +292,7 @@ class _Outcome(enum.Enum):
     UPLOADED = enum.auto()
     FAILED = enum.auto()
     REJECTED = enum.auto()
-    # The box has no room for the file: start no further file
+    # The box has no room for the file: smaller ones may still fit, but no retry runs
     BOX_FULL = enum.auto()
     # The box holds the most open uploads it accepts: try again once one ends
     AT_UPLOAD_LIMIT = enum.auto()
@@ -313,6 +314,11 @@ class _FileUploadContext:
     # UCS checks the box's limits before it records an upload, so creates sent together
     #  all pass: they go one at a time
     create_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    # The spare part buffers of all files, so the buffers stay within the parts in
+    #  flight however many files wait for a part slot
+    part_buffers: queue.SimpleQueue[bytearray] = field(
+        default_factory=queue.SimpleQueue
+    )
 
 
 async def _upload_one_file(  # noqa: PLR0911
@@ -378,12 +384,8 @@ async def _upload_one_file(  # noqa: PLR0911
 
         CLIMessageDisplay.failure(str(err))
 
-        # Stop if the error is because the upload box lacks sufficient space
+        # The box lacks room for this file; smaller files may still fit
         if isinstance(err.__cause__, exceptions.UploadBoxSizeExceededError):
-            CLIMessageDisplay.failure(
-                "Upload process stopped. If applicable, any previously completed"
-                + " file uploads remain uploaded."
-            )
             return _Outcome.BOX_FULL
 
         # For other errors, go to next file because there's nothing else to do here
@@ -398,15 +400,18 @@ async def _upload_one_file(  # noqa: PLR0911
     )
 
     log.info("Encrypting and uploading %s", file_info.alias)
-    encryptor = Crypt4GHEncryptor(
-        part_size=file_info.part_size,  # this will be the adjusted part size
-        my_private_key=context.my_private_key,
-        file_size=file_info.decrypted_size,
-        storage_alias=storage_alias,
-    )
     # Plain text, unlike the progress row, also shows in a log or a pipe
     CLIMessageDisplay.display(f"Uploading file '{display_alias}'...")
     try:
+        # Built inside the try, so its failure, e.g. for a storage alias without a
+        #  key, deletes the upload just created
+        encryptor = Crypt4GHEncryptor(
+            part_size=file_info.part_size,  # this will be the adjusted part size
+            my_private_key=context.my_private_key,
+            file_size=file_info.decrypted_size,
+            storage_alias=storage_alias,
+            part_buffers=context.part_buffers,
+        )
         await uploader.upload_file(encryptor=encryptor)
     except USER_ABORT_EXCEPTIONS:
         # User cancellation is handled here.
@@ -450,9 +455,10 @@ async def upload_files_from_list(  # noqa: PLR0913
     share of them.
 
     If the user cancels the upload, e.g. via CTRL+C, every file in flight is deleted
-    and the upload process halted. If the upload box has no room for a file, no
-    further file starts, the files in flight finish, and the process halts. A file
-    that fails otherwise is deleted, and the other files go on.
+    and the upload process halted. If the upload box has no room for a file, that
+    file fails and the smaller ones behind it still go up, but the pass reports a
+    halt, since a retry would not make room. A file that fails otherwise is deleted,
+    and the other files go on.
 
     If ``shorten`` is set, long aliases are middle-elided in user-facing messages.
     ``free_box_advice`` ends the message that stops the pass when other open uploads
@@ -564,9 +570,8 @@ class _BatchPass:
             self._outcomes[index] = outcome
             async with self._file_ended:
                 self._file_ended.notify()
-            if outcome in (_Outcome.BOX_FULL, _Outcome.ABORTED):
-                self._stopped = True
             if outcome is _Outcome.ABORTED:
+                self._stopped = True
                 # Stop the other files in flight too, as asyncio does on Ctrl+C
                 for worker in self._workers:
                     if worker is not asyncio.current_task():
@@ -619,8 +624,8 @@ class _BatchPass:
         )
 
     def result(self) -> BatchPassResult:
-        """Return the failed and rejected files in input order, and whether the pass
-        stopped early. A file that never started counts as failed.
+        """Return the failed and rejected files in input order, and whether a retry
+        cannot help. A file that never started counts as failed.
         """
         failed: list[FileInfoForUpload] = []
         rejected: list[FileInfoForUpload] = []
@@ -630,7 +635,11 @@ class _BatchPass:
                 rejected.append(file_info)
             elif outcome is not _Outcome.UPLOADED:
                 failed.append(file_info)
-        return BatchPassResult(failed=failed, rejected=rejected, halted=self._stopped)
+        # A retry would not make room for a file the box had no room for
+        box_full = _Outcome.BOX_FULL in self._outcomes.values()
+        return BatchPassResult(
+            failed=failed, rejected=rejected, halted=self._stopped or box_full
+        )
 
 
 async def _already_uploaded_aliases(upload_client: UploadClient) -> set[str]:
@@ -769,6 +778,7 @@ async def run_batch_upload(  # noqa: PLR0913
         already_uploaded = await _already_uploaded_aliases(upload_client)
     except Exception as err:
         CLIMessageDisplay.failure(f"Batch upload failed: {err!s}")
+        return
 
     skipped = [fi.alias for fi in file_info_list if fi.alias in already_uploaded]
     if skipped:

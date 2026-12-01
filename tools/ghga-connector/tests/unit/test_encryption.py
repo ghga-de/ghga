@@ -19,6 +19,7 @@ import base64
 import hashlib
 import io
 import os
+import queue
 from collections import deque
 from pathlib import Path
 
@@ -61,7 +62,10 @@ def patch_ghga_pubkey(monkeypatch):
 
 
 def make_encryptor(
-    private_key, file_size: int, part_size: int | None = None
+    private_key,
+    file_size: int,
+    part_size: int | None = None,
+    part_buffers: queue.SimpleQueue[bytearray] | None = None,
 ) -> Crypt4GHEncryptor:
     """Create a Crypt4GHEncryptor with the given part_size, else with part_size set
     to half the file size, if possible.
@@ -75,6 +79,7 @@ def make_encryptor(
         my_private_key=private_key,
         file_size=file_size,
         storage_alias=TEST_STORAGE_ALIAS1,
+        part_buffers=part_buffers,
     )
 
 
@@ -279,8 +284,7 @@ def test_process_file_reuses_parts_given_back(
     private_key, in_flight: int, part_size: int, file_size: int
 ):
     """Make sure parts given back are reused for the next parts without touching a
-    part still in flight, that the last part comes at its exact size, and that no
-    buffer is kept once the file needs no more.
+    part still in flight, and that the last part comes at its exact size.
 
     A part is read only when it is given back, as the upload does, so a buffer
     reused too early would garble the output.
@@ -312,4 +316,50 @@ def test_process_file_reuses_parts_given_back(
     assert sizes[-1] == total - part_size * (len(sizes) - 1)
     full_parts = [part for part in yielded if len(part) == part_size]
     assert len({id(part) for part in full_parts}) == min(in_flight, len(full_parts))
-    assert encryptor._reusable_buffers.empty()
+
+
+def test_encryptors_share_spare_part_buffers(private_key):
+    """Make sure a file's part takes a buffer that another file gave back when it
+    has the same part size, and that a spare one of another part size is dropped.
+    """
+    part_buffers: queue.SimpleQueue[bytearray] = queue.SimpleQueue()
+    other_size = bytearray(SMALL_PART_SIZE + 7)
+    same_size = bytearray(SMALL_PART_SIZE)
+    for spare in (other_size, same_size):
+        make_encryptor(
+            private_key,
+            file_size=THREE_PARTS_FILE_SIZE,
+            part_size=len(spare),
+            part_buffers=part_buffers,
+        ).give_back(spare)
+    encryptor = make_encryptor(
+        private_key,
+        file_size=THREE_PARTS_FILE_SIZE,
+        part_size=SMALL_PART_SIZE,
+        part_buffers=part_buffers,
+    )
+
+    parts = encryptor.process_file(file=io.BytesIO(os.urandom(THREE_PARTS_FILE_SIZE)))  # type: ignore[arg-type]
+    _, first = next(parts)
+
+    assert first is same_size
+    assert part_buffers.empty()
+
+
+def test_last_part_drops_a_spare_buffer(private_key):
+    """Make sure a last part shorter than the part size drops a spare buffer for its
+    own, so the buffers do not outnumber the parts in flight.
+    """
+    part_buffers: queue.SimpleQueue[bytearray] = queue.SimpleQueue()
+    part_buffers.put(bytearray(SMALL_PART_SIZE))
+    encryptor = make_encryptor(
+        private_key,
+        file_size=SEGMENT_SIZE,
+        part_size=SMALL_PART_SIZE,
+        part_buffers=part_buffers,
+    )
+
+    [(_, part)] = run_process_file(encryptor, os.urandom(SEGMENT_SIZE))
+
+    assert len(part) < SMALL_PART_SIZE
+    assert part_buffers.empty()

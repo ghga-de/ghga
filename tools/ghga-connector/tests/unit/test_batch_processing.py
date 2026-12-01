@@ -16,19 +16,24 @@
 """Unit tests for upload_files_from_list in batch_processing"""
 
 import asyncio
+import base64
 import math
+import os
 import signal
+import weakref
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
+import crypt4gh.keys
 import pytest
 from pydantic import SecretBytes
 
 from ghga_connector import exceptions
 from ghga_connector.constants import BATCH_RETRY_BACKOFF_SEC
 from ghga_connector.core.crypt.checksums import Checksums
+from ghga_connector.core.crypt.encryption import Crypt4GHEncryptor
 from ghga_connector.core.uploading import batch_processing
 from ghga_connector.core.uploading.batch_processing import (
     _MAX_NAME_WIDTH,
@@ -46,6 +51,7 @@ from ghga_connector.core.uploading.structs import (
     UploadedFileInfo,
 )
 from tests.fixtures.utils import (
+    PUBLIC_KEY_FILE,
     TEST_STORAGE_ALIAS1,
     make_file_info_for_upload,
     make_mock_uploader,
@@ -264,11 +270,10 @@ async def test_upload_files_from_list_halts_on_abort_during_upload(
         second_uploader.initiate_file_upload.assert_not_called()
 
 
-async def test_upload_process_stops_on_failure():
+async def test_box_full_for_one_file_lets_the_next_upload():
     """Make sure that when initiate_file_upload() fails because the FileUploadBox lacks
-    sufficient space, the batch stops, delete_file is NOT called (nothing to clean up),
-    remaining files are skipped, and the function returns cleanly
-    (no unhandled exception propagating to the caller).
+    sufficient space for a file, delete_file is NOT called (nothing to clean up), the
+    user is told which file, and the next file still uploads.
     """
     with NamedTemporaryFile() as f1, NamedTemporaryFile() as f2:
         file_infos = [
@@ -297,6 +302,7 @@ async def test_upload_process_stops_on_failure():
                 "ghga_connector.core.uploading.batch_processing.Uploader",
                 side_effect=[failing_uploader, second_uploader],
             ),
+            patch("ghga_connector.core.uploading.batch_processing.Crypt4GHEncryptor"),
             patch(
                 "ghga_connector.core.uploading.batch_processing.CLIMessageDisplay"
             ) as mock_display,
@@ -310,19 +316,14 @@ async def test_upload_process_stops_on_failure():
             )
 
         failing_uploader.delete_file.assert_not_called()
-        # Second file must not be started
-        second_uploader.initiate_file_upload.assert_not_called()
-        second_uploader.upload_file.assert_not_called()
+        second_uploader.upload_file.assert_awaited_once()
 
-        # Verify the user sees the error detail and the stop notification
+        # The user sees the error detail, and no stop notification
         failure_messages = [
             call.args[0] for call in mock_display.failure.call_args_list
         ]
         assert any("file-one" in msg for msg in failure_messages)
-        assert (
-            "Upload process stopped."
-            " If applicable, any previously completed file uploads remain uploaded."
-        ) in failure_messages
+        assert not any("Upload process stopped" in msg for msg in failure_messages)
 
 
 async def test_upload_files_from_list_processes_each_file():
@@ -460,8 +461,10 @@ async def test_upload_files_from_list_reports_failures():
         assert [fi.alias for fi in result.failed] == ["bad"]
 
 
-async def test_upload_files_from_list_halts_on_box_full():
-    """Test that when the box is full, processing stops and reports remaining files as failed."""
+async def test_upload_files_from_list_reports_a_halt_on_box_full():
+    """Test that a file the box has no room for fails alone, and that the pass reports
+    a halt, so no retry runs for it.
+    """
     with NamedTemporaryFile() as f1, NamedTemporaryFile() as f2:
         file_infos = [
             make_file_info_for_upload(path=Path(f1.name), alias="first"),
@@ -497,9 +500,8 @@ async def test_upload_files_from_list_halts_on_box_full():
             )
 
         assert result.halted
-        # Both the file that triggered the error and the un-attempted file are reported.
-        assert [fi.alias for fi in result.failed] == ["first", "second"]
-        second_uploader.initiate_file_upload.assert_not_called()
+        assert [fi.alias for fi in result.failed] == ["first"]
+        second_uploader.upload_file.assert_awaited_once()
 
 
 async def test_upload_files_from_list_shortens_alias_in_messages():
@@ -615,6 +617,34 @@ async def test_run_batch_upload_does_not_skip_cancelled_or_failed():
             )
 
         assert captured == ["cancelled-file", "failed-file"]
+
+
+async def test_run_batch_upload_stops_when_box_listing_fails():
+    """If the box contents can't be listed, the batch reports it and uploads nothing."""
+    with NamedTemporaryFile() as f:
+        file_infos = [make_file_info_for_upload(path=Path(f.name), alias="fresh")]
+        upload_client = AsyncMock()
+        upload_client.get_box_uploads.side_effect = RuntimeError("listing failed")
+
+        fake_batch_cycle = AsyncMock()
+        with (
+            patch(
+                "ghga_connector.core.uploading.batch_processing.upload_files_from_list",
+                fake_batch_cycle,
+            ),
+            patch(
+                "ghga_connector.core.uploading.batch_processing.CLIMessageDisplay"
+            ) as mock_display,
+        ):
+            await run_batch_upload(
+                upload_client=upload_client,
+                file_info_list=file_infos,
+                my_private_key=SecretBytes(b"\x00" * 32),
+                max_concurrent_uploads=1,
+            )
+
+    fake_batch_cycle.assert_not_called()
+    mock_display.failure.assert_called_once_with("Batch upload failed: listing failed")
 
 
 @pytest.mark.parametrize("overwrite", [True, False])
@@ -1249,6 +1279,37 @@ async def test_failed_file_leaves_the_others_running(tmp_path: Path):
     assert sorted(client.completed) == ["one", "three"]
 
 
+async def test_failed_encryptor_setup_deletes_the_upload(tmp_path: Path):
+    """A file whose encryptor cannot be set up, e.g. for a storage alias without a
+    key, fails and its upload is deleted, while the other files go on.
+    """
+    file_infos = make_files_in_flight(tmp_path, {"one": 2, "keyless": 1})
+    keyless_size = file_infos[1].decrypted_size
+    client = RecordingUploadClient()
+
+    def encryptor_without_key(**kwargs) -> MagicMock:
+        if kwargs["file_size"] == keyless_size:
+            raise KeyError("No Crypt4GH public key is configured for HD99.")
+        return fake_encryptor(**kwargs)
+
+    with patch(
+        "ghga_connector.core.uploading.batch_processing.Crypt4GHEncryptor",
+        side_effect=encryptor_without_key,
+    ):
+        result = await upload_files_from_list(
+            upload_client=client,  # type: ignore[arg-type]
+            file_info_list=file_infos,
+            my_private_key=SecretBytes(b"\x00" * 32),
+            max_concurrent_uploads=4,
+            max_concurrent_files=2,
+        )
+
+    assert [fi.alias for fi in result.failed] == ["keyless"]
+    assert not result.halted
+    assert client.deleted == ["keyless"]
+    assert client.completed == ["one"]
+
+
 async def test_abort_deletes_every_file_in_flight(tmp_path: Path):
     """Cancelling the pass, as Ctrl+C does, deletes every file in flight, halts the
     batch and leaves the SIGINT handler as it was.
@@ -1271,9 +1332,9 @@ async def test_abort_deletes_every_file_in_flight(tmp_path: Path):
     assert signal.getsignal(signal.SIGINT) is sigint_handler
 
 
-async def test_full_box_lets_files_in_flight_finish(tmp_path: Path):
-    """A full box starts no further file, lets the files in flight finish, and
-    halts the batch with the rest failed.
+async def test_full_box_lets_smaller_files_upload(tmp_path: Path):
+    """A file the box has no room for fails alone: the files in flight finish, the
+    smaller ones behind it still go up, and the pass reports a halt.
     """
     file_infos = make_files_in_flight(
         tmp_path, {"first": 4, "second": 3, "refused": 2, "never": 1}
@@ -1283,9 +1344,9 @@ async def test_full_box_lets_files_in_flight_finish(tmp_path: Path):
     result = await upload_in_flight(client, file_infos, parts=4, files=2)
 
     assert result.halted
-    assert sorted(client.completed) == ["first", "second"]
-    assert client.created == ["first", "second"]
-    assert [fi.alias for fi in result.failed] == ["refused", "never"]
+    assert sorted(client.completed) == ["first", "never", "second"]
+    assert client.created == ["first", "second", "never"]
+    assert [fi.alias for fi in result.failed] == ["refused"]
     assert client.deleted == []
 
 
@@ -1322,6 +1383,55 @@ async def test_lone_file_gets_every_part_slot(tmp_path: Path):
     await upload_in_flight(client, file_infos, parts=10, files=4)
 
     assert client.max_per_file == 10
+
+
+class WatchedBuffer(bytearray):
+    """A part buffer whose lifetime a test can follow, which a bytearray does not let."""
+
+
+@pytest.mark.parametrize("parts", [1, 2])
+async def test_part_buffers_stay_within_the_budget(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, parts: int
+):
+    """However many files wait for a part slot, the part buffers alive at once do not
+    outnumber the parts in flight.
+    """
+    pubkey = crypt4gh.keys.get_public_key(PUBLIC_KEY_FILE)
+    monkeypatch.setattr(
+        "ghga_connector.core.crypt.encryption.get_crypt4gh_public_key",
+        lambda storage_alias: base64.b64encode(pubkey).decode("utf-8"),
+    )
+    buffers: list[weakref.ref[WatchedBuffer]] = []
+    most_alive = 0
+    new_part = Crypt4GHEncryptor._new_part
+
+    def watched_new_part(self: Crypt4GHEncryptor) -> bytearray:
+        nonlocal most_alive
+        part = new_part(self)
+        if type(part) is bytearray:
+            # A new buffer: swap in an equal one whose lifetime can be followed
+            part = WatchedBuffer(len(part))
+            buffers.append(weakref.ref(part))
+            most_alive = max(most_alive, sum(ref() is not None for ref in buffers))
+        return part
+
+    monkeypatch.setattr(Crypt4GHEncryptor, "_new_part", watched_new_part)
+    file_infos = make_files_in_flight(tmp_path, {f"file-{i}": 3 for i in range(4)})
+    content = os.urandom(file_infos[0].decrypted_size)
+    for file_info in file_infos:
+        file_info.path.write_bytes(content)
+    client = RecordingUploadClient()
+
+    result = await upload_files_from_list(
+        upload_client=client,  # type: ignore[arg-type]
+        file_info_list=file_infos,
+        my_private_key=SecretBytes(os.urandom(32)),
+        max_concurrent_uploads=parts,
+        max_concurrent_files=4,
+    )
+
+    assert result == BatchPassResult()
+    assert most_alive == parts
 
 
 async def test_box_at_its_upload_limit_holds_files_back(tmp_path: Path):
