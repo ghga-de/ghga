@@ -39,7 +39,8 @@ class NotificationInterpolationError(NotificationError):
     """Raised when notification interpolation fails."""
 
     def __init__(self, interp_args: dict) -> None:
-        message = f"Unable to format notification with kwargs {interp_args}"
+        # Only the keys, since the values can hold personal data from the form
+        message = f"Unable to format notification with keys {sorted(interp_args)}"
         super().__init__(message)
 
 
@@ -277,7 +278,7 @@ def form_answers(
                     "Are you legally responsible for this project"
                     " (responsible investigator)?",
                     "Yes"
-                    if requester.is_responsible
+                    if requester.is_responsible_investigator
                     else "No, I work under a responsible investigator",
                 ),
                 (
@@ -296,7 +297,6 @@ def form_answers(
             [
                 ("Project title", project.title),
                 ("Specific aims", _optional_paragraph(project.aims)),
-                ("Data and cohort", _optional_paragraph(project.cohort)),
                 (
                     "Analysis plan and use of results",
                     _optional_paragraph(project.analysis),
@@ -329,7 +329,7 @@ def form_answers(
                     local_day(ethics.approval_date) if ethics.approval_date else None,
                 ),
                 ("Reference number", ethics.reference),
-                ("Why not required?", _optional_paragraph(ethics.reason)),
+                ("Why not required?", _optional_paragraph(ethics.reason_not_required)),
             ],
         ),
         _section(
@@ -352,7 +352,7 @@ def form_answers(
                 (
                     "Is there a data protection concept for this processing"
                     " at your institution?",
-                    yes_no(handling.protection_concept),
+                    yes_no(handling.has_data_protection_concept),
                 ),
                 ("Data protection officer: name", handling.dpo.name),
                 ("Data protection officer: email", handling.dpo.email),
@@ -364,7 +364,7 @@ def form_answers(
         ),
         _section(
             "Additional information",
-            [("Note to the DAC", _optional_paragraph(access_request.note_to_dac))],
+            [("Note to the DAC", _optional_paragraph(access_request.request_text))],
         ),
     ]
     return "\n\n".join(section for section in sections if section)

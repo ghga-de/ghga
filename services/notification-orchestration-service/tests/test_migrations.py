@@ -16,9 +16,7 @@
 """Tests for NOS DB migrations."""
 
 import json
-from copy import deepcopy
 from datetime import datetime
-from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
@@ -27,12 +25,11 @@ from ghga_event_schemas.pydantic_ import AccessRequestDetails, User
 from hexkit.providers.mongodb.migrations import (
     MigrationConfig,
     MigrationManager,
-    MigrationStepError,
 )
 from hexkit.providers.mongodb.testutils import MongoDbFixture
 from nos.migrations import MIGRATION_MAP
 from tests.fixtures.config import get_config
-from tests.fixtures.utils import FULL_FORM, make_access_request
+from tests.fixtures.utils import make_access_request
 
 pytestmark = pytest.mark.asyncio()
 
@@ -139,88 +136,3 @@ async def test_migration_v2(mongodb: MongoDbFixture):
         assert reversed_user["_id"] == str(user.user_id)
         assert reversed_user["name"] == user.name
         assert reversed_user["email"] == user.email
-
-
-async def test_migration_v3(mongodb: MongoDbFixture):
-    """Test the migration to DB version 3 and reversion to DB version 2."""
-    config = get_config(sources=[mongodb.config])
-    # The test user from the conftest is stored as V2 would leave it, not before V2
-    mongodb.empty_collections()
-    await run_db_migrations(config=config, target_version=2)
-    collection = mongodb.client[config.db_name]["accessRequests"]
-
-    def stored(**update: Any) -> dict[str, Any]:
-        """Make an access request document as the DAO stores it today."""
-        access_request = make_access_request(
-            user_id=uuid4(), request_id=uuid4(), contact_email="doe@institute.org"
-        ).model_copy(update=update)
-        document = access_request.model_dump()
-        document["_id"] = document.pop("id")
-        return document
-
-    def stored_at_v2(request_text: str) -> dict[str, Any]:
-        """Make an access request document as NOS stored it before the form existed."""
-        document = stored()
-        for field in ("note_to_dac", "iva_id", "form"):
-            del document[field]
-        document["request_text"] = request_text
-        return document
-
-    def sort_key(doc: dict[str, Any]) -> str:
-        return str(doc["_id"])
-
-    def stored_requests() -> list[dict[str, Any]]:
-        return sorted(collection.find().to_list(), key=sort_key)
-
-    with_text = stored_at_v2("Access pls")
-    # Stored before the event carried a contact email
-    without_contact_email = stored_at_v2("")
-    del without_contact_email["contact_email"]
-    # Already in the new shape, which a database without a version record can hold
-    with_form = stored(note_to_dac=None, iva_id=uuid4(), form=FULL_FORM)
-    collection.insert_many(deepcopy([with_text, without_contact_email, with_form]))
-
-    await run_db_migrations(config=config, target_version=3)
-
-    def migrated(document: dict[str, Any], **added: Any) -> dict[str, Any]:
-        """Give the document that V3 makes of a V2 document."""
-        expected = deepcopy(document)
-        expected["note_to_dac"] = expected.pop("request_text")
-        return expected | {"iva_id": None, "form": None} | added
-
-    expected_migrated = [
-        migrated(with_text),
-        migrated(without_contact_email, contact_email=None),
-        with_form,
-    ]
-    assert stored_requests() == sorted(expected_migrated, key=sort_key)
-
-    await run_db_migrations(config=config, target_version=2)
-
-    reverted_with_form = deepcopy(with_form)
-    for field in ("note_to_dac", "iva_id", "form"):
-        del reverted_with_form[field]
-    expected_reverted = [
-        with_text,
-        without_contact_email | {"contact_email": None},
-        # The request text was required, so a missing note becomes an empty text
-        reverted_with_form | {"request_text": ""},
-    ]
-    assert stored_requests() == sorted(expected_reverted, key=sort_key)
-
-
-async def test_migration_v3_rejects_unknown_shape(mongodb: MongoDbFixture):
-    """Test that V3 stops at a request with both the old and the new note field."""
-    config = get_config(sources=[mongodb.config])
-    mongodb.empty_collections()
-    await run_db_migrations(config=config, target_version=2)
-    collection = mongodb.client[config.db_name]["accessRequests"]
-    document = make_access_request(user_id=uuid4(), request_id=uuid4()).model_dump()
-    document["_id"] = document.pop("id")
-    document["request_text"] = "Access pls"
-    collection.insert_one(deepcopy(document))
-
-    with pytest.raises(MigrationStepError):
-        await run_db_migrations(config=config, target_version=3)
-
-    assert collection.find().to_list() == [document]
