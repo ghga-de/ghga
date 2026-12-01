@@ -149,22 +149,6 @@ async def test_upload_files_from_list_applies_overwrite(overwrite: bool):
         assert overwrite_kwargs == [overwrite, overwrite]
 
 
-@pytest.mark.parametrize("delete_raises", [None, RuntimeError("delete failed")])
-async def test_perform_cleanup_restores_sigint_handler(delete_raises):
-    """perform_cleanup must restore the previous SIGINT handler afterward, both on a
-    successful delete and when delete_file() raises, so Ctrl+C keeps working for the
-    rest of the batch.
-    """
-    sentinel_handler = signal.getsignal(signal.SIGINT)
-    uploader = AsyncMock()
-    if delete_raises is not None:
-        uploader.delete_file.side_effect = delete_raises
-
-    await perform_cleanup(uploader=uploader, alias="some-file")
-
-    assert signal.getsignal(signal.SIGINT) is sentinel_handler
-
-
 async def test_stop_during_a_failing_deletion_leaves_no_loop_error():
     """A stop while the deletion runs lets it finish, and its error leaves nothing
     for asyncio to report as unhandled.
@@ -1330,6 +1314,86 @@ async def test_abort_deletes_every_file_in_flight(tmp_path: Path):
     assert client.completed == []
     assert [fi.alias for fi in result.failed] == [fi.alias for fi in file_infos]
     assert signal.getsignal(signal.SIGINT) is sigint_handler
+
+
+@pytest.fixture()
+def sigint_net():
+    """Catch a SIGINT the pass does not handle, which would otherwise end the test run
+    with KeyboardInterrupt, and record it.
+    """
+    caught: list[int] = []
+    previous = signal.signal(
+        signal.SIGINT, lambda signum, _frame: caught.append(signum)
+    )
+    try:
+        yield caught
+    finally:
+        signal.signal(signal.SIGINT, previous)
+
+
+async def test_ctrl_c_during_a_cleanup_stops_the_pass(tmp_path: Path, sigint_net):
+    """Ctrl+C while a failed file's upload is deleted stops the other files too, and
+    lets that deletion finish.
+    """
+    file_infos = make_files_in_flight(tmp_path, {"healthy": 6, "broken": 1})
+    client = RecordingUploadClient(
+        part_seconds=1, failing=("broken",), delete_seconds=0.2
+    )
+
+    batch = asyncio.create_task(upload_in_flight(client, file_infos, parts=4, files=2))
+    await asyncio.wait_for(client.deletes_started.wait(), timeout=5)
+    os.kill(os.getpid(), signal.SIGINT)
+    result = await asyncio.wait_for(batch, timeout=5)
+
+    assert result.halted
+    assert client.completed == []
+    assert sorted(client.deleted) == ["broken", "healthy"]
+    assert sigint_net == []
+
+
+async def test_ctrl_c_again_leaves_the_cleanup_running(tmp_path: Path, sigint_net):
+    """Pressing Ctrl+C again while the files in flight are deleted only prints a
+    notice, and every deletion finishes.
+    """
+    file_infos = make_files_in_flight(tmp_path, {"one": 3, "two": 3})
+    client = RecordingUploadClient(part_seconds=10, delete_seconds=0.2)
+
+    with patch(
+        "ghga_connector.core.uploading.batch_processing.CLIMessageDisplay"
+    ) as display:
+        batch = asyncio.create_task(
+            upload_in_flight(client, file_infos, parts=4, files=2)
+        )
+        await asyncio.wait_for(client.parts_started.wait(), timeout=5)
+        os.kill(os.getpid(), signal.SIGINT)
+        await asyncio.wait_for(client.deletes_started.wait(), timeout=5)
+        os.kill(os.getpid(), signal.SIGINT)
+        result = await asyncio.wait_for(batch, timeout=5)
+
+    assert result.halted
+    assert sorted(client.deleted) == ["one", "two"]
+    display.display.assert_any_call("Cleanup in progress, please wait…")
+    assert sigint_net == []
+
+
+async def test_ignored_sigint_stays_ignored(tmp_path: Path):
+    """A SIGINT that is ignored, as in a background job, does not stop the pass."""
+    file_infos = make_files_in_flight(tmp_path, {"one": 2})
+    client = RecordingUploadClient(part_seconds=0.2)
+    previous = signal.signal(signal.SIGINT, signal.SIG_IGN)
+    try:
+        batch = asyncio.create_task(
+            upload_in_flight(client, file_infos, parts=2, files=1)
+        )
+        await asyncio.wait_for(client.parts_started.wait(), timeout=5)
+        os.kill(os.getpid(), signal.SIGINT)
+        result = await asyncio.wait_for(batch, timeout=5)
+        assert signal.getsignal(signal.SIGINT) is signal.SIG_IGN
+    finally:
+        signal.signal(signal.SIGINT, previous)
+
+    assert result == BatchPassResult()
+    assert client.completed == ["one"]
 
 
 async def test_full_box_lets_smaller_files_upload(tmp_path: Path):

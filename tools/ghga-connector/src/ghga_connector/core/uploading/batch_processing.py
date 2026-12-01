@@ -25,7 +25,6 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
 
 from pydantic import SecretBytes
 
@@ -197,73 +196,72 @@ def load_file_info_from_tsv(tsv_path: Path) -> list[CoreFileInfo]:
     return items
 
 
-def _signal_handler(signum, frame):
-    """Capture KeyboardInterrupt"""
-    CLIMessageDisplay.display("Cleanup in progress, please wait…")
+@contextmanager
+def _stop_on_sigint() -> Generator[None]:
+    """Let Ctrl+C stop the current task once, and never cut its cleanup off.
 
+    The first press cancels the task, as asyncio's own handler does, so every file in
+    flight stops and deletes its upload. A later press only prints a notice, where
+    asyncio's handler would raise KeyboardInterrupt into whatever runs, a deletion
+    included. A press during a cleanup that a failed file started counts as the first.
 
-class _SigintDeferred:
-    """Swallow Ctrl+C while any cleanup runs, and restore the handler after the last.
-
-    Cleanups of several files in flight overlap. If each swapped the handler on its
-    own, they would restore each other's, and the last could leave this one in place.
+    The handler runs on the event loop, so a press while the loop is blocked takes
+    effect once it runs again. A SIGINT that is ignored, e.g. in a background job,
+    stays ignored. Afterwards the previous handler is back, asyncio's included.
     """
+    previous = signal.getsignal(signal.SIGINT)
+    if previous is signal.SIG_IGN:
+        yield
+        return
+    loop = asyncio.get_running_loop()
+    task = asyncio.current_task()
+    pressed = False
 
-    def __init__(self) -> None:
-        self._running = 0
-        self._previous: Any = None
+    def on_sigint() -> None:
+        nonlocal pressed
+        if pressed or task is None:
+            CLIMessageDisplay.display("Cleanup in progress, please wait…")
+            return
+        pressed = True
+        task.cancel()
 
-    @contextmanager
-    def __call__(self) -> Generator[None]:
-        """Keep Ctrl+C from interrupting the cleanup inside this context."""
-        if not self._running:
-            self._previous = signal.signal(signal.SIGINT, _signal_handler)
-        self._running += 1
-        try:
-            yield
-        finally:
-            self._running -= 1
-            if not self._running:
-                signal.signal(signal.SIGINT, self._previous)
-
-
-_defer_sigint = _SigintDeferred()
+    loop.add_signal_handler(signal.SIGINT, on_sigint)
+    try:
+        yield
+    finally:
+        # Removing it installs Python's default handler, not the previous one
+        loop.remove_signal_handler(signal.SIGINT)
+        if previous is not None:
+            signal.signal(signal.SIGINT, previous)
 
 
 async def perform_cleanup(*, uploader: Uploader, alias: str) -> bool:
     """Perform file cleanup after an error or user cancellation.
 
-    Prevents a keyboard cancellation from disrupting the cleanup itself by swallowing
-    SIGINT for the duration of the cleanup, then restoring the previous handler so that
-    subsequent files in the batch can still be aborted with Ctrl+C.
+    A cancellation meanwhile, by Ctrl+C or another file's abort, does not cut the
+    deletion off, which would leave the upload in the box.
 
     Returns True if the batch was stopped during the cleanup.
-
-    Note: ``signal.signal()`` only works on the main thread, which is where the CLI runs
-    (via ``asyncio.run``), so this is safe here.
     """
-    with _defer_sigint():
-        deletion = asyncio.ensure_future(uploader.delete_file())
-        stopped = False
-        # A cancellation meanwhile, e.g. by another file's abort, must not cut the
-        #  deletion off and leave the upload in the box
-        while not deletion.done():
-            try:
-                await asyncio.wait({deletion})
-            except asyncio.CancelledError:
-                stopped = True
-        exc = None if deletion.cancelled() else deletion.exception()
-        if exc is not None:
-            CLIMessageDisplay.failure(
-                "Failed to cancel in-progress upload after an unhandled exception."
-            )
-            CLIMessageDisplay.failure(str(exc))
-        else:
-            CLIMessageDisplay.display(f"File upload for {alias} was cancelled.")
-            CLIMessageDisplay.display(
-                "Upload process stopped. If applicable, any previously completed"
-                + " file uploads remain uploaded."
-            )
+    deletion = asyncio.ensure_future(uploader.delete_file())
+    stopped = False
+    while not deletion.done():
+        try:
+            await asyncio.wait({deletion})
+        except asyncio.CancelledError:
+            stopped = True
+    exc = None if deletion.cancelled() else deletion.exception()
+    if exc is not None:
+        CLIMessageDisplay.failure(
+            "Failed to cancel in-progress upload after an unhandled exception."
+        )
+        CLIMessageDisplay.failure(str(exc))
+    else:
+        CLIMessageDisplay.display(f"File upload for {alias} was cancelled.")
+        CLIMessageDisplay.display(
+            "Upload process stopped. If applicable, any previously completed"
+            + " file uploads remain uploaded."
+        )
     return stopped
 
 
@@ -530,23 +528,27 @@ class _BatchPass:
         return math.ceil(self._parts / max(1, files))
 
     async def run(self, max_concurrent_files: int) -> None:
-        """Upload the files with up to `max_concurrent_files` workers."""
+        """Upload the files with up to `max_concurrent_files` workers.
+
+        Ctrl+C stops every file in flight, also while another file's cleanup runs.
+        """
         workers = min(max_concurrent_files, len(self._file_info_list))
         per_file = self._share(workers)
-        for _ in range(workers):
-            self._workers.append(asyncio.create_task(self._work(per_file)))
-        try:
-            await asyncio.gather(*self._workers)
-        except asyncio.CancelledError:
-            # The user stopped the batch. The gather waited for the workers, which
-            #  deleted their files in flight.
-            self._stopped = True
-        except BaseException:
-            # An unexpected error: the other workers delete their files in flight
-            for worker in self._workers:
-                worker.cancel()
-            await asyncio.gather(*self._workers, return_exceptions=True)
-            raise
+        with _stop_on_sigint():
+            for _ in range(workers):
+                self._workers.append(asyncio.create_task(self._work(per_file)))
+            try:
+                await asyncio.gather(*self._workers)
+            except asyncio.CancelledError:
+                # The user stopped the batch. The gather waited for the workers, which
+                #  deleted their files in flight.
+                self._stopped = True
+            except BaseException:
+                # An unexpected error: the other workers delete their files in flight
+                for worker in self._workers:
+                    worker.cancel()
+                await asyncio.gather(*self._workers, return_exceptions=True)
+                raise
 
     async def _work(self, per_file: int) -> None:
         """Upload files from the queue until it is empty or the pass stops.
