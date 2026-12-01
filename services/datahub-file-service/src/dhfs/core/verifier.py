@@ -112,8 +112,9 @@ async def run_dhfs_verification(config: Config, *, file_size: int):
         return
 
     # Patch uuid4 so the re-encrypted object ID is set to INTERROGATION_OBJECT_ID. That
-    #  lets us find it more easily. The claim hands out the dummy file, not a real one,
-    #  and the report DHFS would send it is kept by the mock instead.
+    #  lets us find it more easily. The claim hands out the dummy file, not a real one.
+    #  There's no actual lease, so renewals and releases are black-holed, and the
+    #  report DHFS would send is kept by the mock instead.
     with (
         patch.object(
             CentralClient,
@@ -121,6 +122,8 @@ async def run_dhfs_verification(config: Config, *, file_size: int):
             new_callable=AsyncMock,
             return_value=file_upload,
         ),
+        patch.object(CentralClient, "renew_lease", new_callable=AsyncMock),
+        patch.object(CentralClient, "release_file", new_callable=AsyncMock),
         patch.object(
             CentralClient, "submit_interrogation_report", new_callable=AsyncMock
         ) as submit_report,
