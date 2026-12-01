@@ -21,7 +21,7 @@ from collections.abc import Callable
 from typing import Any, cast
 
 import pytest
-from opentelemetry.metrics import CallbackOptions, Meter
+from opentelemetry.metrics import CallbackOptions, Meter, Observation
 
 from ghga_service_commons import metrics
 from ghga_service_commons.metrics import refresh_gauge
@@ -47,8 +47,12 @@ class FakeMeter:
 
     def observe(self) -> list[float]:
         """Collect like the exporter thread does and return the reported values."""
+        return [o.value for o in self.observations()]
+
+    def observations(self) -> list[Observation]:
+        """Collect like the exporter thread does and return the observations."""
         assert self._callback is not None
-        return [o.value for o in self._callback(CallbackOptions())]
+        return list(self._callback(CallbackOptions()))
 
 
 def new_meter() -> tuple[FakeMeter, Meter]:
@@ -262,3 +266,31 @@ async def test_default_meter_shares_names(monkeypatch: pytest.MonkeyPatch):
             name="test.items", description="Items.", read=counting_read()
         ):
             pass
+
+
+async def test_reports_one_series_per_attribute_set():
+    """A read returning observations reports each, and drops a series it omits."""
+    fake, meter = new_meter()
+    first = [Observation(2, {"topic": "a"}), Observation(5, {"topic": "b"})]
+    later = [Observation(3, {"topic": "a"})]
+    reads = iter([first])
+
+    async def read():
+        # a generator, as a caller may return one
+        return (observation for observation in next(reads, later))
+
+    def series() -> dict:
+        return {(o.attributes or {})["topic"]: o.value for o in fake.observations()}
+
+    async with refresh_gauge(
+        name="test.items",
+        description="Items.",
+        read=read,
+        interval=INTERVAL,
+        meter=meter,
+    ):
+        await asyncio.sleep(0)
+        assert series() == {"a": 2, "b": 5}
+        assert series() == {"a": 2, "b": 5}  # collected again, not exhausted
+        await asyncio.sleep(INTERVAL * 5)
+        assert series() == {"a": 3}

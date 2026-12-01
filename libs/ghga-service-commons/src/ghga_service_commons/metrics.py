@@ -53,7 +53,7 @@ async def refresh_gauge(  # noqa: PLR0913
     *,
     name: str,
     description: str,
-    read: Callable[[], Awaitable[float]],
+    read: Callable[[], Awaitable[float | Iterable[Observation]]],
     unit: str = "",
     interval: float = 30,
     timeout: float = 10,
@@ -68,6 +68,10 @@ async def refresh_gauge(  # noqa: PLR0913
     after entry and then every `interval` seconds, and the callback only reports the
     last value that task read. Until the first call returns, the gauge reports nothing.
 
+    To report one series per set of attributes, e.g. one per topic, `read` returns
+    an `Observation` for each instead of a plain number. A series that is missing
+    from the latest call is no longer reported: it goes absent rather than to 0.
+
     A call that fails or takes longer than `timeout` seconds is logged as a warning
     and keeps the previous value. Once the last successful read is older than
     `max_age` seconds, the gauge reports nothing, so the series goes absent instead
@@ -81,7 +85,7 @@ async def refresh_gauge(  # noqa: PLR0913
     Args:
         name: The metric name, e.g. `dlqs.dead_letters`.
         description: What the gauge measures.
-        read: Returns the current value.
+        read: Returns the current value, or one `Observation` per series.
         unit: The unit of the value, following the UCUM codes OpenTelemetry uses.
         interval: Seconds between the end of one call to `read` and the next.
         timeout: Seconds after which a call to `read` is abandoned.
@@ -97,17 +101,17 @@ async def refresh_gauge(  # noqa: PLR0913
     meter = meter or get_meter(__name__)
     max_age = 3 * interval if max_age is None else max_age
 
-    # The value and the monotonic time it was read at, replaced as one tuple, so the
-    # exporter thread never pairs a value with the time of another read
-    latest: tuple[float, float] | None = None
+    # The observations and the monotonic time they were read at, replaced as one
+    # tuple, so the exporter thread never pairs them with the time of another read
+    latest: tuple[tuple[Observation, ...], float] | None = None
 
     def observe(_options: CallbackOptions) -> Iterable[Observation]:
         snapshot = latest
         if snapshot is None:
             return
-        value, read_at = snapshot
+        observations, read_at = snapshot
         if time.monotonic() - read_at <= max_age:
-            yield Observation(value)
+            yield from observations
 
     meter.create_observable_gauge(
         name, callbacks=[observe], unit=unit, description=description
@@ -118,7 +122,14 @@ async def refresh_gauge(  # noqa: PLR0913
         while True:
             try:
                 async with asyncio.timeout(timeout):
-                    latest = (await read(), time.monotonic())
+                    value = await read()
+                # materialized here, as the exporter thread must not run a generator
+                observations = (
+                    (Observation(value),)
+                    if isinstance(value, int | float)
+                    else tuple(value)
+                )
+                latest = (observations, time.monotonic())
             except Exception as error:
                 log.warning("Could not refresh gauge %s: %r", name, error)
             await asyncio.sleep(interval)
