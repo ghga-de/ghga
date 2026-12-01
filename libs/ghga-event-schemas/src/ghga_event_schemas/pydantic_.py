@@ -500,7 +500,6 @@ class AccessRequestProject(BaseModel):
 
     title: str = Field(..., description="Title of the project")
     aims: str = Field(..., description="Aims of the project")
-    cohort: str = Field(..., description="Description of the cohort to be studied")
     analysis: str = Field(..., description="The planned analysis of the data")
     keywords: list[str] = Field(
         default_factory=list, description="Keywords describing the project"

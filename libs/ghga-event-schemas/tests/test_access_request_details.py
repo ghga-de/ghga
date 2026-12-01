@@ -67,7 +67,6 @@ FORM: dict[str, Any] = {
     "project": {
         "title": "A project",
         "aims": "Some aims",
-        "cohort": "Some cohort",
         "analysis": "Some analysis",
         "keywords": ["genomics", "cancer"],
         "lay_summary": "A summary",

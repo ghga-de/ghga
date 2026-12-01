@@ -579,7 +579,6 @@ async def test_access_request_with_form_is_stored(joint_fixture: JointFixture):
             "project": {
                 "title": "A project",
                 "aims": "Some aims.",
-                "cohort": "Some cohort.",
                 "analysis": "Some analysis.",
                 "lay_summary": "Some summary.",
                 "publication_consent": False,
