@@ -23,14 +23,7 @@ from enum import StrEnum
 from typing import Any, Literal
 from uuid import uuid4
 
-from pydantic import (
-    UUID4,
-    AliasChoices,
-    BaseModel,
-    ConfigDict,
-    EmailStr,
-    Field,
-)
+from pydantic import UUID4, BaseModel, ConfigDict, EmailStr, Field
 
 from ghga_service_commons.utils.utc_dates import UTCDatetime
 
@@ -612,11 +605,10 @@ class AccessRequestDetails(UserID):
         default=...,
         description="The status of the access request",
     )
-    # Events published before the rename carry the note as "request_text"
-    note_to_dac: str | None = Field(
-        default=None,
-        validation_alias=AliasChoices("note_to_dac", "request_text"),
-        description="Note from the requester to the Data Access Committee",
+    request_text: str = Field(
+        default="",
+        description="Note from the requester to the Data Access Committee,"
+        " empty if the requester left none",
     )
     iva_id: UUID4 | None = Field(
         default=None,

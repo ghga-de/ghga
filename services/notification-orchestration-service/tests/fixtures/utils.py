@@ -50,7 +50,7 @@ def make_access_request(
         dac_alias="Some DAC",
         dac_email="dac@some.org",
         status=status,
-        note_to_dac="Please grant me access to this data.",
+        request_text="Please grant me access to this data.",
         note_to_requester="Thank you",
         access_starts=start,
         access_ends=end,

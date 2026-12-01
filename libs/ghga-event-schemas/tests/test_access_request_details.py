@@ -100,22 +100,20 @@ def test_old_event_validates():
     details = AccessRequestDetails.model_validate(OLD_PAYLOAD)
     assert details.iva_id is None
     assert details.form is None
-    assert details.note_to_dac == "Please grant access."
-    assert "request_text" not in details.model_dump()
+    assert details.request_text == "Please grant access."
 
 
-def test_note_to_dac_is_optional():
-    """The note to the DAC can be left out."""
+def test_request_text_is_optional():
+    """The note to the DAC can be left out and is then empty."""
     payload = deepcopy(OLD_PAYLOAD)
     del payload["request_text"]
     details = AccessRequestDetails.model_validate(payload)
-    assert details.note_to_dac is None
+    assert details.request_text == ""
 
 
 def test_event_with_form_round_trips():
     """An event with IVA ID and form validates and serializes back unchanged."""
     payload = deepcopy(OLD_PAYLOAD)
-    payload["note_to_dac"] = payload.pop("request_text")
     payload.update(iva_id=IVA_ID, form=FORM)
     details = AccessRequestDetails.model_validate(payload)
     form = details.form
@@ -130,7 +128,7 @@ def test_event_with_form_round_trips():
     dumped = details.model_dump(mode="json")
     assert AccessRequestDetails.model_validate(dumped) == details
     assert dumped["form"]["requester"]["department"] is None
-    assert dumped["note_to_dac"] == "Please grant access."
+    assert dumped["request_text"] == "Please grant access."
 
 
 def test_keywords_are_optional():
