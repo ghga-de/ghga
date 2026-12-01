@@ -727,15 +727,14 @@ def _report_unfinished(aliases: list[str], *, overwrite: bool, shorten: bool) ->
     listed = _summarize_aliases([_display_name(a, shorten=shorten) for a in aliases])
     if overwrite:
         CLIMessageDisplay.display(
-            f"Restarting {len(aliases)} file(s) whose upload in the box is unfinished:"
-            + f" {listed}"
+            f"Restarting {len(aliases)} file(s) ongoing uploads: {listed}"
         )
     else:
         CLIMessageDisplay.display(
-            f"Skipping {len(aliases)} file(s) whose upload in the box is unfinished,"
-            + f" e.g. after an interrupted run: {listed}. If no other Connector is"
-            + " uploading them, run the command again with --overwrite to restart"
-            + " them."
+            f"Skipping {len(aliases)} file(s) ongoing uploads,"
+            + f" e.g. after an interrupted run: {listed}. Unless these belong to"
+            + " another Connector instance, run the command again with"
+            + " --overwrite to delete progress and restart them."
         )
 
 
