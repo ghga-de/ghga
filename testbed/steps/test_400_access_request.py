@@ -49,7 +49,7 @@ ACCESS_REQUEST_FORM: dict[str, Any] = {
         "postcode": "69120",
         "city": "Heidelberg",
         "country": "DE",
-        "is_responsible": False,
+        "is_responsible_investigator": False,
         "responsible_investigator": {
             "name": "Prof. Dr. Erika Example",
             "email": "erika.example@uni-example.de",
@@ -81,7 +81,7 @@ ACCESS_REQUEST_FORM: dict[str, Any] = {
         "cloud_region": "Heidelberg",
         "environment": "Encrypted virtual machine with 64 cores and 512 GB RAM.",
         "security_confirmed": True,
-        "protection_concept": True,
+        "has_data_protection_concept": True,
         "dpo": {"name": "Dr. Data Protector", "email": "dpo@uni-example.de"},
         "it_security": {"name": "IT Security Team", "email": "it@uni-example.de"},
     },
