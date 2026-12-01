@@ -868,6 +868,69 @@
               }
             }
           }
+        },
+        "deadLetterQueue": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "topic": {
+              "type": "object",
+              "additionalProperties": true,
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "default": "kafka_dlq_topic"
+                },
+                "value": {
+                  "type": "string",
+                  "default": "dlq"
+                }
+              }
+            },
+            "kafkaUser": {
+              "type": "object",
+              "additionalProperties": true,
+              "properties": {
+                "operations": {
+                  "type": "array",
+                  "default": [
+                    "Write"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "deadLetterQueueRetry": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "topic": {
+              "type": "object",
+              "additionalProperties": true,
+              "properties": {
+                "name": {
+                  "default": null
+                },
+                "value": {
+                  "type": "string",
+                  "default": "retry"
+                }
+              }
+            },
+            "kafkaUser": {
+              "type": "object",
+              "additionalProperties": true,
+              "properties": {
+                "operations": {
+                  "type": "array",
+                  "default": [
+                    "Read"
+                  ]
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -964,6 +1027,17 @@
       "description": "Comma-separated regexes of URLs that OpenTelemetry neither traces nor counts in its HTTP metrics, set as OTEL_PYTHON_EXCLUDED_URLS (read by the FastAPI and httpx instrumentations). Defaults to the health probes; empty turns it off. Skipped when envVars set OTEL_PYTHON_EXCLUDED_URLS themselves.",
       "default": "/health$"
     },
+    "otelResource": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "podName": {
+          "type": "boolean",
+          "description": "Add the pod name as k8s.pod.name to the OpenTelemetry resource of traces and metrics, via OTEL_RESOURCE_ATTRIBUTES and the Kubernetes Downward API. Skipped when envVars already set OTEL_RESOURCE_ATTRIBUTES.",
+          "default": true
+        }
+      }
+    },
     "configMap": {
       "type": "object",
       "additionalProperties": true,
@@ -1030,6 +1104,53 @@
             "null"
           ]
         },
+        "kafka_enable_dlq": {
+          "default": false,
+          "description": "A flag to toggle the dead letter queue. If set to False, the service will crash upon exhausting retries instead of publishing events to the DLQ. If set to True, the service will publish events to the DLQ topic after exhausting all retries",
+          "examples": [
+            true,
+            false
+          ],
+          "title": "Kafka Enable DLQ",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "kafka_max_retries": {
+          "default": 0,
+          "description": "The maximum number of times to immediately retry consuming an event upon failure. Works independently of the dead letter queue.",
+          "examples": [
+            0,
+            1,
+            2,
+            3,
+            5
+          ],
+          "minimum": 0,
+          "title": "Kafka Max Retries",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "kafka_retry_backoff": {
+          "default": 0,
+          "description": "The number of seconds to wait before retrying a failed event. The backoff time is doubled for each retry attempt.",
+          "examples": [
+            0,
+            1,
+            2,
+            3,
+            5
+          ],
+          "minimum": 0,
+          "title": "Kafka Retry Backoff",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "db_version_collection": {
           "description": "The name of the collection containing DB version information for this service",
           "examples": [
@@ -1081,6 +1202,15 @@
           "title": "Otel Trace Sampling Rate",
           "type": [
             "number",
+            "null"
+          ]
+        },
+        "enable_otel_metrics": {
+          "default": false,
+          "description": "Also export metrics via OTLP. Requires `enable_opentelemetry` and a collector with a metrics pipeline.",
+          "title": "Enable Otel Metrics",
+          "type": [
+            "boolean",
             "null"
           ]
         },
@@ -1357,36 +1487,6 @@
           ],
           "title": "Kafka Compression Type"
         },
-        "kafka_max_retries": {
-          "default": 0,
-          "description": "The maximum number of times to immediately retry consuming an event upon failure. Works independently of the dead letter queue.",
-          "examples": [
-            0,
-            1,
-            2,
-            3,
-            5
-          ],
-          "minimum": 0,
-          "title": "Kafka Max Retries",
-          "type": [
-            "integer",
-            "null"
-          ]
-        },
-        "kafka_enable_dlq": {
-          "default": false,
-          "description": "A flag to toggle the dead letter queue. If set to False, the service will crash upon exhausting retries instead of publishing events to the DLQ. If set to True, the service will publish events to the DLQ topic after exhausting all retries",
-          "examples": [
-            true,
-            false
-          ],
-          "title": "Kafka Enable DLQ",
-          "type": [
-            "boolean",
-            "null"
-          ]
-        },
         "kafka_dlq_topic": {
           "default": "dlq",
           "description": "The name of the topic used to resolve error-causing events.",
@@ -1396,23 +1496,6 @@
           "title": "Kafka DLQ Topic",
           "type": [
             "string",
-            "null"
-          ]
-        },
-        "kafka_retry_backoff": {
-          "default": 0,
-          "description": "The number of seconds to wait before retrying a failed event. The backoff time is doubled for each retry attempt.",
-          "examples": [
-            0,
-            1,
-            2,
-            3,
-            5
-          ],
-          "minimum": 0,
-          "title": "Kafka Retry Backoff",
-          "type": [
-            "integer",
             "null"
           ]
         },
@@ -1701,17 +1784,29 @@
             "null"
           ]
         },
+        "session_check_interval_seconds": {
+          "default": 60,
+          "description": "Seconds after which a session is checked again against the user account, i.e. its status, roles and TOTP token",
+          "minimum": 0,
+          "title": "Session check interval",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "auth_key": {
           "anyOf": [
             {
-              "type": "string"
+              "format": "password",
+              "type": "string",
+              "writeOnly": true
             },
             {
               "type": "null"
             }
           ],
           "default": null,
-          "description": "internal public key for the auth service (key pair for auth adapter)",
+          "description": "internal key: the public key for the users, claims and access APIs, the private key (full key pair) for the auth adapter",
           "title": "Auth Key"
         },
         "auth_algs": {
@@ -1978,7 +2073,9 @@
         "basic_auth_credentials": {
           "anyOf": [
             {
-              "type": "string"
+              "format": "password",
+              "type": "string",
+              "writeOnly": true
             },
             {
               "type": "null"
@@ -2202,6 +2299,121 @@
           "type": "boolean",
           "description": "Render an Istio DestinationRule for this service",
           "default": false
+        }
+      }
+    },
+    "authorizationPolicy": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Render an Istio ALLOW AuthorizationPolicy for this workload, bound to its Service for the waypoint",
+          "default": false
+        },
+        "denyAll": {
+          "type": "boolean",
+          "description": "Render the policy with no rules, denying all traffic to the workload; overrides callers. Required to enable the policy without callers",
+          "default": false
+        },
+        "trustDomain": {
+          "type": "string",
+          "description": "Istio trust domain the callers' principals are built in",
+          "default": "cluster.local"
+        },
+        "callers": {
+          "type": "object",
+          "description": "Allowed callers, keyed by the caller's chart or instance name, each a list of operations",
+          "additionalProperties": true,
+          "properties": {
+            "wps": {
+              "type": "array",
+              "default": [
+                {
+                  "methods": [
+                    "GET"
+                  ],
+                  "paths": [
+                    "/download-access/users/{*}/datasets",
+                    "/download-access/users/{*}/datasets/{*}",
+                    "/upload-access/users/{*}/boxes",
+                    "/upload-access/users/{*}/boxes/{*}"
+                  ]
+                }
+              ]
+            },
+            "ars": {
+              "type": "array",
+              "default": [
+                {
+                  "methods": [
+                    "POST"
+                  ],
+                  "paths": [
+                    "/download-access/users/{*}/ivas/{*}/datasets/{*}"
+                  ]
+                },
+                {
+                  "methods": [
+                    "GET"
+                  ],
+                  "paths": [
+                    "/download-access/grants"
+                  ]
+                },
+                {
+                  "methods": [
+                    "DELETE"
+                  ],
+                  "paths": [
+                    "/download-access/grants/{*}"
+                  ]
+                }
+              ]
+            },
+            "rs": {
+              "type": "array",
+              "default": [
+                {
+                  "methods": [
+                    "POST"
+                  ],
+                  "paths": [
+                    "/upload-access/users/{*}/ivas/{*}/boxes/{*}"
+                  ]
+                },
+                {
+                  "methods": [
+                    "GET"
+                  ],
+                  "paths": [
+                    "/upload-access/grants",
+                    "/upload-access/users/{*}/boxes",
+                    "/upload-access/users/{*}/boxes/{*}"
+                  ]
+                },
+                {
+                  "methods": [
+                    "DELETE"
+                  ],
+                  "paths": [
+                    "/upload-access/grants/{*}"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "identities": {
+          "type": "object",
+          "description": "Who each caller is, keyed like callers: serviceAccount (and namespace if it differs) or principals. Required for every caller",
+          "additionalProperties": true,
+          "default": {}
+        },
+        "extraRules": {
+          "type": "array",
+          "description": "Raw Istio rules added as they are, such as the ingress gateway; each needs from unless it sets allowAnySource: true. Templated",
+          "default": []
         }
       }
     },

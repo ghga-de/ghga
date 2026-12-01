@@ -180,6 +180,8 @@ serviceName: metldata
 serviceInstanceId:
   fromPodName: false
 otelExcludedUrls: /health$
+otelResource:
+  podName: true
 configMap:
   enabled: true
   mountPath: /etc/config.yaml
@@ -194,6 +196,8 @@ config:
   primary_artifact_name: embedded_public
   primary_dataset_name: EmbeddedDataset
   service_instance_id: 'rest.1'
+  enable_opentelemetry: false
+  kafka_compression_type: zstd
   publishable_artifacts:
   - "added_accessions"
 configPrefix: metldata
@@ -213,6 +217,13 @@ probe:
 healthEndpoint: "/health"
 destinationRule:
   enabled: false
+authorizationPolicy:
+  enabled: false
+  denyAll: false
+  trustDomain: cluster.local
+  callers: {}
+  identities: {}
+  extraRules: []
 networkPolicy:
   enabled: false
   ingress:

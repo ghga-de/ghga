@@ -24,6 +24,7 @@ dhfs_version_constraint: ~=2.0
 docs_url: /docs
 ekss_api_url: http://127.0.0.1/ekss
 enable_opentelemetry: false
+enable_otel_metrics: false
 file_interrogations_topic: file-interrogations
 file_upload_topic: file-uploads
 generate_correlation_id: true
@@ -59,4 +60,5 @@ port: 8080
 service_instance_id: '1'
 service_name: fis
 timeout_keep_alive: 90
+upload_box_priority_topic: upload-box-priority
 workers: 1

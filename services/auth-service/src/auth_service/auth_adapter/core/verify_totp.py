@@ -18,6 +18,7 @@
 
 import logging
 from contextlib import suppress
+from typing import Any
 
 from fastapi import HTTPException, status
 
@@ -27,11 +28,16 @@ from auth_service.user_registry.models.users import (
     UserStatus,
 )
 from auth_service.user_registry.ports.registry import UserRegistryPort
-from hexkit.protocols.dao import ResourceNotFoundError
+from hexkit.protocols.dao import PreconditionFailedError, ResourceNotFoundError
 
 from ..ports.dao import UserToken, UserTokenDao
 from ..ports.session_store import SessionStorePort
 from ..ports.totp import TOTPHandlerPort
+from .session_check import (
+    account_deleted_error,
+    account_disabled_error,
+    totp_token_hash,
+)
 from .session_store import AsyncUserRoleFetcher, Session, SessionState
 
 __all__ = ["verify_totp"]
@@ -39,12 +45,29 @@ __all__ = ["verify_totp"]
 log = logging.getLogger(__name__)
 
 
-def _account_disabled() -> HTTPException:
-    """Get the error for a user whose account is disabled."""
-    return HTTPException(
-        status_code=status.HTTP_403_FORBIDDEN,
-        detail="User account is disabled",
-    )
+def _token_state(user_token: UserToken) -> dict[str, Any]:
+    """Get the state of a stored TOTP token as a precondition for writing it back."""
+    totp_token = user_token.totp_token
+    return {
+        "totp_token.encrypted_secret": totp_token.encrypted_secret,
+        "totp_token.last_counter": totp_token.last_counter,
+        "totp_token.counter_attempts": totp_token.counter_attempts,
+        "totp_token.total_attempts": totp_token.total_attempts,
+    }
+
+
+async def _write_back_token(
+    token_dao: UserTokenDao, user_token: UserToken, state: dict[str, Any]
+) -> bool:
+    """Write back a stored TOTP token if it still has the given state.
+
+    Returns False if another request has changed or replaced the token meanwhile.
+    """
+    try:
+        await token_dao.update(user_token, precondition=state)
+    except PreconditionFailedError, ResourceNotFoundError:
+        return False
+    return True
 
 
 async def verify_totp(  # noqa: C901, PLR0912, PLR0913, PLR0915
@@ -62,6 +85,8 @@ async def verify_totp(  # noqa: C901, PLR0912, PLR0913, PLR0915
     As a side effect, the TOTP token is stored in the database if it is still only
     available in the session. In that case, already verified IVAs are reset.
     The roles of the session are fetched again, since they depend on these IVAs.
+    A token that was already stored is written back when an attempt has changed
+    its usage counters, unless it has been changed or replaced concurrently.
     """
     user_id = session.user_id
     if not user_id:
@@ -74,14 +99,11 @@ async def verify_totp(  # noqa: C901, PLR0912, PLR0913, PLR0915
     except user_registry.UserDoesNotExistError as error:
         # the account was deleted after the user logged in
         await session_store.delete_session(session.session_id)
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="User account has been deleted",
-        ) from error
+        raise account_deleted_error() from error
     if user.status is not UserStatus.ACTIVE:
         # the account was disabled after the user logged in
         await session_store.delete_session(session.session_id)
-        raise _account_disabled()
+        raise account_disabled_error()
     user_token: UserToken | None = None
     if session.state == SessionState.NEW_TOTP_TOKEN:
         # get not yet verified TOTP token from the session
@@ -94,6 +116,10 @@ async def verify_totp(  # noqa: C901, PLR0912, PLR0913, PLR0915
             user_token = await token_dao.get_by_id(user.id)
         totp_token = user_token.totp_token if user_token else None
         account_to_disable = user
+    # The usage counters of a stored token change with every attempt.
+    # Concurrent attempts must not overwrite each other's counters,
+    # so the token is written back only if it is still in the state read here.
+    token_state = _token_state(user_token) if user_token else {}
     if totp_token and totp:
         if totp_handler.is_invalid(totp_token):
             limit = True
@@ -101,8 +127,9 @@ async def verify_totp(  # noqa: C901, PLR0912, PLR0913, PLR0915
             # reset the TOTP token again
             totp_handler.reset(totp_token)
             # too many invalid TOTP codes
-            if account_to_disable:
-                # disable the user account (only the specified fields will be changed)
+            if account_to_disable and user_token:
+                # Disable the user account first (only the specified fields will be
+                # changed), so that the token stays at the limit if this fails.
                 modified_user_data = UserModifiableData(status=UserStatus.INACTIVE)
                 await user_registry.update_user(
                     account_to_disable.id,
@@ -110,15 +137,14 @@ async def verify_totp(  # noqa: C901, PLR0912, PLR0913, PLR0915
                     context="Too many failed TOTP login attempts",
                     changed_by=session.user_id,
                 )
-                # store the cleared token in the database so that the users can work
-                # again after they have been reactivated
-                if user_token:
-                    await token_dao.update(user_token)
                 log.warning(
                     "Too many failed TOTP login attempts for user %s (%s)",
                     account_to_disable.id,
                     account_to_disable.name,
                 )
+                # Then store the cleared token, so that users can work again after
+                # they have been reactivated, unless it has changed concurrently.
+                await _write_back_token(token_dao, user_token, token_state)
             # remove the session (logging the user out)
             await session_store.delete_session(session.session_id)
         else:
@@ -127,14 +153,19 @@ async def verify_totp(  # noqa: C901, PLR0912, PLR0913, PLR0915
     else:
         limit = False
         verified = None
+    if (
+        user_token
+        and verified is not None
+        and not await _write_back_token(token_dao, user_token, token_state)
+    ):
+        # the token has been changed or replaced concurrently, so this attempt fails
+        verified = False
     if not verified:
         if verified is not None:
             await session_store.save_session(session)
-            if user_token:
-                await token_dao.update(user_token)
         if limit and account_to_disable:
             # the account is disabled now, which login() will report as well
-            raise _account_disabled()
+            raise account_disabled_error()
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Too many failed attempts" if limit else "Invalid TOTP code",
@@ -159,6 +190,8 @@ async def verify_totp(  # noqa: C901, PLR0912, PLR0913, PLR0915
         await token_dao.upsert(user_token)
     # the roles depend on the IVAs, which may have changed since login
     session.roles = await get_roles(user)
+    # remember the token, so that the session ends when the token is replaced
+    session.totp_token_hash = totp_token_hash(totp_token) if totp_token else None
     session.totp_token = None  # remove verified TOTP token from the session
     session.state = SessionState.AUTHENTICATED
-    await session_store.save_session(session)
+    await session_store.save_session(session, checked=True)

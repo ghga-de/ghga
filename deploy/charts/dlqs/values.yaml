@@ -168,6 +168,8 @@ serviceName: dlqs-consumer
 serviceInstanceId:
   fromPodName: false
 otelExcludedUrls: /health$
+otelResource:
+  podName: true
 configMap:
   enabled: true
   mountPath: /etc/config.yaml
@@ -181,6 +183,7 @@ config:
   service_instance_id: 'dlqs_1'
   service_name: dlqs
   kafka_enable_dlq: false
+  enable_opentelemetry: false
   db_version_collection: "dlqsDbVersions"
   migration_wait_sec: 10
   migration_max_wait_sec: 600
@@ -201,6 +204,13 @@ probe:
 healthEndpoint: "/health"
 destinationRule:
   enabled: false
+authorizationPolicy:
+  enabled: false
+  denyAll: false
+  trustDomain: cluster.local
+  callers: {}
+  identities: {}
+  extraRules: []
 networkPolicy:
   enabled: false
   ingress:

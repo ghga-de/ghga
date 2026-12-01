@@ -60,6 +60,14 @@ The service requires the following configuration parameters:
   "http://127.0.0.1/ekss"
   ```
 
+- <a id="properties/upload_box_priority_topic"></a>**`upload_box_priority_topic`** *(string, required)*: Name of the event topic containing upload box priority events.
+
+  Examples:
+
+  ```json
+  "upload-box-priority"
+  ```
+
 - <a id="properties/file_upload_topic"></a>**`file_upload_topic`** *(string, required)*: Topic containing published FileUpload outbox events.
 
   Examples:
@@ -80,6 +88,9 @@ The service requires the following configuration parameters:
   Minimum: `0`.
   Maximum: `1`.
   Default: `1.0`.
+- <a id="properties/enable_otel_metrics"></a>**`enable_otel_metrics`** *(boolean)*: Also export metrics via OTLP.
+  Requires `enable_opentelemetry` and a collector with a metrics pipeline.
+  Default: `false`.
 - <a id="properties/log_level"></a>**`log_level`** *(string)*: The minimum log level to capture.
   Must be one of: "CRITICAL", "ERROR", "WARNING", "INFO", "DEBUG", or "TRACE".
   Default: `"INFO"`.
