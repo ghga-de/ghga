@@ -23,7 +23,6 @@ Feature: 503 Data Portal Requests
       Then "Access Request Created" email was sent to "Central Data Steward"
       And the email lists the answers given in the browser for "DS_A"
       And "Access Request Registered" email was sent to "Dr. John Doe"
-      And the email lists the answers given in the browser for "DS_A"
 
 
     Scenario: Requesting access via dataset browsing page
