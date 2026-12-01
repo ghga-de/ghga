@@ -19,7 +19,6 @@ The shell offers ``upload``, ``ls`` and ``rm`` commands that reuse a single
 authenticated session, so the access token only has to be entered once.
 """
 
-import asyncio
 import glob
 import logging
 import shlex
@@ -34,7 +33,6 @@ from pydantic import SecretBytes
 
 from ghga_connector.config import get_config
 from ghga_connector.core.message_display import CLIMessageDisplay
-from ghga_connector.core.termination import termination_requested
 from ghga_connector.core.uploading.api_calls import UploadClient
 from ghga_connector.core.uploading.batch_processing import (
     parse_file_info_for_upload,
@@ -225,9 +223,7 @@ class UboxShell:
                 CLIMessageDisplay.display("")
                 continue
 
-            # An upload stopped by SIGTERM or SIGHUP returns here as on Ctrl+C,
-            #  but unlike Ctrl+C it ends the shell
-            if not await self._handle_line(line) or termination_requested():
+            if not await self._handle_line(line):
                 break
 
     async def _handle_line(self, line: str) -> bool:
@@ -322,11 +318,6 @@ class UboxShell:
             max_concurrent_files=config.max_concurrent_files,
             free_box_advice="remove them with `rm ALIAS`.",
         )
-        # Ctrl+C stopped the upload and the shell goes on, so the stop must not end
-        #  the command with "aborted by the user" when the user leaves later
-        task = asyncio.current_task()
-        while task is not None and task.cancelling():
-            task.uncancel()
 
     async def _do_ls(self, args: list[str]) -> None:
         """Handle the 'ls' command."""

@@ -21,7 +21,7 @@ import logging
 import math
 import queue
 import signal
-from collections.abc import Collection, Generator, Sequence
+from collections.abc import Collection, Generator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -245,17 +245,11 @@ def _stop_on_sigint() -> Generator[None]:
             task.uncancel()
 
 
-async def perform_cleanup(
-    *, uploader: Uploader, alias: str, reason: Sequence[str] = ()
-) -> bool:
+async def perform_cleanup(*, uploader: Uploader, alias: str) -> bool:
     """Perform file cleanup after an error or user cancellation.
 
-    A cancellation meanwhile, by Ctrl+C, SIGTERM, SIGHUP or another file's abort,
-    does not cut the deletion off, which would leave the upload in the box.
-
-    The `reason` lines and the outcome are printed once the deletion has ended. A
-    message that cannot be written, e.g. to a pipe whose reader is gone, would
-    otherwise skip the deletion and leave the upload open in the box.
+    A cancellation meanwhile, by Ctrl+C or another file's abort, does not cut the
+    deletion off, which would leave the upload in the box.
 
     Returns True if the batch was stopped during the cleanup.
     """
@@ -266,8 +260,6 @@ async def perform_cleanup(
             await asyncio.wait({deletion})
         except asyncio.CancelledError:
             stopped = True
-    for line in reason:
-        CLIMessageDisplay.failure(line)
     exc = None if deletion.cancelled() else deletion.exception()
     if exc is not None:
         CLIMessageDisplay.failure(
@@ -434,24 +426,23 @@ async def _upload_one_file(  # noqa: PLR0911
         await uploader.upload_file(encryptor=encryptor)
     except USER_ABORT_EXCEPTIONS:
         # User cancellation is handled here.
-        await perform_cleanup(
-            uploader=uploader,
-            alias=display_alias,
-            reason=[f"Upload aborted for {display_alias}, (file ID {file_id})."],
+        CLIMessageDisplay.failure(
+            f"Upload aborted for {display_alias}, (file ID {file_id}), deleting."
         )
+        await perform_cleanup(uploader=uploader, alias=display_alias)
         return _Outcome.ABORTED
     except BaseException as err:
         # All other errors are handled here
-        stopped = await perform_cleanup(
-            uploader=uploader,
-            alias=display_alias,
-            reason=[
-                str(err),
-                f"Failed to upload {display_alias}, (file ID {file_id}).",
-            ],
+        CLIMessageDisplay.failure(str(err))
+        CLIMessageDisplay.failure(
+            f"Failed to upload {display_alias}, (file ID {file_id}), deleting."
         )
         # Stopped during the cleanup: start no further file
-        return _Outcome.ABORTED if stopped else _Outcome.FAILED
+        return (
+            _Outcome.ABORTED
+            if await perform_cleanup(uploader=uploader, alias=display_alias)
+            else _Outcome.FAILED
+        )
 
     CLIMessageDisplay.success(f"Successfully uploaded {display_alias}.")
     return _Outcome.UPLOADED

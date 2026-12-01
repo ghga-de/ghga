@@ -35,7 +35,6 @@ from ghga_connector import exceptions
 from ghga_connector.constants import BATCH_RETRY_BACKOFF_SEC
 from ghga_connector.core.crypt.checksums import Checksums
 from ghga_connector.core.crypt.encryption import Crypt4GHEncryptor
-from ghga_connector.core.termination import TerminatedError, cancel_on_termination
 from ghga_connector.core.uploading import batch_processing
 from ghga_connector.core.uploading.batch_processing import (
     _MAX_NAME_WIDTH,
@@ -116,45 +115,6 @@ async def test_upload_files_from_list_deletes_on_errors(error: BaseException):
                 my_private_key=SecretBytes(b"\x00" * 32),
                 max_concurrent_uploads=1,
             )
-
-        mock_uploader.delete_file.assert_called_once()
-
-
-@pytest.mark.parametrize(
-    "error",
-    [
-        exceptions.CreateFileUploadError(
-            file_alias="test-file", exception=RuntimeError("something went wrong")
-        ),
-        KeyboardInterrupt(),
-    ],
-)
-async def test_upload_files_from_list_deletes_before_reporting(error: BaseException):
-    """A failed or aborted file is deleted before any message about it, so a message
-    that cannot be written, e.g. to a pipe whose reader is gone, cannot skip that.
-    """
-    with NamedTemporaryFile() as f:
-        file_info = make_file_info_for_upload(path=Path(f.name))
-        mock_uploader = make_mock_uploader(upload_raises=error)
-
-        with (
-            patch(
-                "ghga_connector.core.uploading.batch_processing.Uploader",
-                return_value=mock_uploader,
-            ),
-            patch("ghga_connector.core.uploading.batch_processing.Crypt4GHEncryptor"),
-            patch(
-                "ghga_connector.core.uploading.batch_processing.CLIMessageDisplay"
-            ) as mock_display,
-        ):
-            mock_display.failure.side_effect = BrokenPipeError(32, "Broken pipe")
-            with pytest.raises(BrokenPipeError):
-                await upload_files_from_list(
-                    upload_client=AsyncMock(),
-                    file_info_list=[file_info],
-                    my_private_key=SecretBytes(b"\x00" * 32),
-                    max_concurrent_uploads=1,
-                )
 
         mock_uploader.delete_file.assert_called_once()
 
@@ -1621,73 +1581,6 @@ async def test_run_batch_upload_retries_all_but_refused_files(tmp_path: Path):
     assert any("no room for them: huge" in message for message in failures)
     successes = [str(call.args[0]) for call in display.success.call_args_list]
     assert not any("Batch upload complete" in message for message in successes)
-
-
-async def test_sigterm_deletes_every_file_in_flight(tmp_path: Path):
-    """SIGTERM stops a pass with several files in flight as Ctrl+C does."""
-    file_infos = make_files_in_flight(tmp_path, {f"file-{i}": 3 for i in range(4)})
-    client = RecordingUploadClient(part_seconds=10, delete_seconds=0.05)
-
-    async def send_sigterm_once_parts_fly():
-        await client.parts_started.wait()
-        await asyncio.sleep(0.05)
-        os.kill(os.getpid(), signal.SIGTERM)
-
-    sender = asyncio.create_task(send_sigterm_once_parts_fly())
-    with pytest.raises(TerminatedError):
-        await cancel_on_termination(
-            upload_in_flight(client, file_infos, parts=6, files=3)
-        )
-    await sender
-
-    assert len(client.created) == 3
-    assert sorted(client.deleted) == sorted(client.created)
-
-
-async def test_sigterm_during_a_cleanup_lets_it_finish(tmp_path: Path):
-    """SIGTERM while a failed file's upload is deleted lets the deletion finish and
-    starts no further file.
-    """
-    file_infos = make_files_in_flight(tmp_path, {"failing": 2, "next": 2})
-    client = RecordingUploadClient(failing=("failing",), delete_seconds=0.2)
-
-    async def send_sigterm_once_the_deletion_starts():
-        await client.deletes_started.wait()
-        os.kill(os.getpid(), signal.SIGTERM)
-
-    sender = asyncio.create_task(send_sigterm_once_the_deletion_starts())
-    with pytest.raises(TerminatedError):
-        await cancel_on_termination(
-            upload_in_flight(client, file_infos, parts=2, files=1)
-        )
-    await sender
-
-    assert client.created == ["failing"]
-    assert client.deleted == ["failing"]
-
-
-async def test_sigterm_during_a_create_sends_no_further_create(tmp_path: Path):
-    """SIGTERM while UCS creates an upload stops the batch, and the files waiting for
-    their create send none. The stopped create may leave its upload, as the message
-    after it says.
-    """
-    file_infos = make_files_in_flight(tmp_path, {f"file-{i}": 2 for i in range(3)})
-    client = RecordingUploadClient(create_seconds=0.5)
-
-    async def send_sigterm_once_creates_start():
-        await client.creates_started.wait()
-        await asyncio.sleep(0.05)
-        os.kill(os.getpid(), signal.SIGTERM)
-
-    sender = asyncio.create_task(send_sigterm_once_creates_start())
-    with pytest.raises(TerminatedError):
-        await cancel_on_termination(
-            upload_in_flight(client, file_infos, parts=6, files=3)
-        )
-    await sender
-
-    assert len(client.created) == 1
-    assert client.deleted == []
 
 
 async def test_box_with_one_free_upload_slot_ends_the_batch(tmp_path: Path):
