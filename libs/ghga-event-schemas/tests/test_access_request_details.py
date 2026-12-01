@@ -57,7 +57,7 @@ FORM: dict[str, Any] = {
         "postcode": "69120",
         "city": "Heidelberg",
         "country": "DE",
-        "is_responsible": False,
+        "is_responsible_investigator": False,
         "responsible_investigator": {
             "name": "Ada Lovelace",
             "email": "ada@example.org",
@@ -88,7 +88,7 @@ FORM: dict[str, Any] = {
         "cloud_region": "eu-central-1",
         "environment": "An isolated project space",
         "security_confirmed": True,
-        "protection_concept": True,
+        "has_data_protection_concept": True,
         "dpo": {"name": "Grace Hopper", "email": "dpo@example.org"},
         "it_security": {"email": "security@example.org"},
     },

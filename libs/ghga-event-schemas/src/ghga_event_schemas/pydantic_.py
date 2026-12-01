@@ -480,7 +480,7 @@ class AccessRequestRequester(BaseModel):
         description="Country of the institution as ISO 3166-1 alpha-2 code",
         examples=["DE", "ES", "GB"],
     )
-    is_responsible: bool = Field(
+    is_responsible_investigator: bool = Field(
         ...,
         description="Whether the requester is the responsible investigator",
     )
@@ -536,7 +536,7 @@ class AccessRequestEthics(BaseModel):
     reference: str | None = Field(
         default=None, description="Reference number of the ethics approval"
     )
-    reason: str | None = Field(
+    reason_not_required: str | None = Field(
         default=None, description="Why no ethics approval is required"
     )
 
@@ -560,7 +560,7 @@ class AccessRequestDataHandling(BaseModel):
         ...,
         description="Whether the requester confirmed the required security measures",
     )
-    protection_concept: bool = Field(
+    has_data_protection_concept: bool = Field(
         ..., description="Whether a data protection concept exists"
     )
     dpo: ContactPerson = Field(..., description="The data protection officer")

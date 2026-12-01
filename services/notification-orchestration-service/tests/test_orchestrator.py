@@ -574,7 +574,7 @@ async def test_access_request_with_form_is_stored(joint_fixture: JointFixture):
                 "postcode": "12345",
                 "city": "Example City",
                 "country": "DE",
-                "is_responsible": True,
+                "is_responsible_investigator": True,
             },
             "project": {
                 "title": "A project",
@@ -596,7 +596,7 @@ async def test_access_request_with_form_is_stored(joint_fixture: JointFixture):
                 "location": "hpc",
                 "environment": "Institutional HPC cluster.",
                 "security_confirmed": True,
-                "protection_concept": False,
+                "has_data_protection_concept": False,
                 "dpo": {"name": "Dr. Data Protector", "email": "dpo@example.org"},
                 "it_security": {"email": "it@example.org"},
             },
