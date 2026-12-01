@@ -21,7 +21,7 @@ import logging
 import math
 import queue
 import signal
-from collections.abc import Generator
+from collections.abc import Collection, Generator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -41,14 +41,19 @@ from ghga_connector.core.uploading.uploader import FairSlots, Uploader
 log = logging.getLogger(__name__)
 
 # How the command line tells its user to free a box that other open uploads fill
-CLI_FREE_BOX_ADVICE = "remove them by running `ghga-connector ubox`."
+CLI_FREE_BOX_ADVICE = (
+    "remove them by running `ghga-connector ubox`, or run the command again with"
+    + " --overwrite to restart those that belong to this batch."
+)
 
 USER_ABORT_EXCEPTIONS = (KeyboardInterrupt, asyncio.CancelledError)
 
-# The file state, as reported by the Upload API, that marks a cancelled (deleted)
-#  upload. A file in any other state is considered already present in the box.
+# The file states, as reported by the Upload API, that mark a cancelled (deleted) or
+#  failed upload, whose file can be uploaded again, and an upload that was started
+#  but not completed. A file in any other state is considered already uploaded.
 _CANCELLED_STATE = "cancelled"
 _FAILED_STATE = "failed"
+_UNFINISHED_STATE = "init"
 
 # When listing skipped or failed aliases in a message, show at most this many before
 #  eliding the rest, so a large resume doesn't print a wall of text.
@@ -374,8 +379,8 @@ async def _upload_one_file(  # noqa: PLR0911
         # mirroring the abort handling around upload_file() below. Note: initiation
         # may already have created a server-side FileUpload before the interrupt;
         # because no file_id was returned, we can't delete it here, so an orphan may
-        # be left in the "init" state. It can be removed manually with `ubox rm`.
-        # TODO: Automatically check for and delete stuck files so user doesn't have to
+        # be left in the "init" state. A rerun with --overwrite restarts it, and
+        # `ubox rm` removes it.
         CLIMessageDisplay.failure(
             f"Cancelled upload for {display_alias}. It is possible that the server-"
             + "side upload was created anyway. If you are unable to create a new"
@@ -452,13 +457,16 @@ async def upload_files_from_list(  # noqa: PLR0913
     max_concurrent_files: int = 1,
     shorten: bool = False,
     overwrite: bool = False,
+    restart: Collection[str] = (),
     free_box_advice: str = CLI_FREE_BOX_ADVICE,
 ) -> BatchPassResult:
     """Upload all files in the provided list of file paths.
 
     Up to ``max_concurrent_files`` files upload at the same time, largest first. They
     share ``max_concurrent_uploads`` parts in flight, each file at most its equal
-    share of them.
+    share of them. Files whose alias is in ``restart`` go first: with ``overwrite``
+    they replace their unfinished upload, so the box's limit of open uploads cannot
+    refuse them.
 
     If the user cancels the upload, e.g. via CTRL+C, every file in flight is deleted
     and the upload process halted. If the upload box has no room for a file, that
@@ -490,6 +498,7 @@ async def upload_files_from_list(  # noqa: PLR0913
                 overwrite=overwrite,
             ),
             parts=max_concurrent_uploads,
+            restart=restart,
             free_box_advice=free_box_advice,
         )
         await batch_pass.run(max_concurrent_files)
@@ -505,6 +514,7 @@ class _BatchPass:
         context: _FileUploadContext,
         *,
         parts: int,
+        restart: Collection[str],
         free_box_advice: str,
     ):
         self._file_info_list = file_info_list
@@ -513,11 +523,11 @@ class _BatchPass:
         self._parts = parts
         self._budget = asyncio.Semaphore(parts)
         self._free_box_advice = free_box_advice
-        # Largest first, so the largest file does not end the pass alone; the sort
-        #  keeps the input order among files of equal size
+        # Restarted files first, then largest first, so the largest file does not end
+        #  the pass alone; the sort keeps the input order among files of equal size
         self._queue = sorted(
             enumerate(file_info_list),
-            key=lambda item: item[1].decrypted_size,
+            key=lambda item: (item[1].alias in restart, item[1].decrypted_size),
             reverse=True,
         )
         self._outcomes: dict[int, _Outcome] = {}
@@ -622,13 +632,25 @@ class _BatchPass:
                 return
             self._stopped = True
             self._file_ended.notify_all()
-        self._report_upload_limit()
+        await self._report_upload_limit()
 
-    def _report_upload_limit(self) -> None:
-        """Tell the user that other open uploads fill the box and how to free it."""
+    async def _report_upload_limit(self) -> None:
+        """Tell the user which open uploads fill the box and how to free it."""
+        try:
+            _, unfinished = await _aliases_in_box(self._context.upload_client)
+        except Exception as err:
+            log.warning("Could not list the upload box: %s", err)
+            unfinished = set()
+        listed = _summarize_aliases(
+            [
+                _display_name(a, shorten=self._context.shorten)
+                for a in sorted(unfinished)
+            ]
+        )
         CLIMessageDisplay.failure(
             "Upload process stopped: the upload box holds the most open uploads it"
             + " accepts, and none of them belongs to this batch's files in flight."
+            + (f" Unfinished uploads in the box: {listed}." if listed else "")
             + f" If no other Connector is uploading them, {self._free_box_advice}"
         )
 
@@ -648,18 +670,72 @@ class _BatchPass:
         return result
 
 
-async def _already_uploaded_aliases(upload_client: UploadClient) -> set[str]:
-    """Return the set of aliases already present (non-cancelled) in the upload box.
+async def _aliases_in_box(upload_client: UploadClient) -> tuple[set[str], set[str]]:
+    """Return the aliases of the files in the upload box as (uploaded, unfinished).
 
-    These are queried from the Upload API and are used to skip files that have
-    already been uploaded, e.g. by a previous invocation of the batch upload.
+    Unfinished uploads were started but not completed, e.g. by an interrupted run.
+    Cancelled and failed uploads are in neither set.
     """
-    uploads = await upload_client.get_box_uploads()
-    return {
-        upload.alias
-        for upload in uploads
-        if (upload.state or "").lower() not in {_CANCELLED_STATE, _FAILED_STATE}
-    }
+    uploaded: set[str] = set()
+    unfinished: set[str] = set()
+    for upload in await upload_client.get_box_uploads():
+        state = (upload.state or "").lower()
+        if state == _UNFINISHED_STATE:
+            unfinished.add(upload.alias)
+        elif state not in {_CANCELLED_STATE, _FAILED_STATE}:
+            uploaded.add(upload.alias)
+    return uploaded, unfinished
+
+
+def _select_pending(
+    file_info_list: list[FileInfoForUpload],
+    *,
+    uploaded: set[str],
+    unfinished: list[FileInfoForUpload],
+    overwrite: bool,
+    shorten: bool,
+) -> list[FileInfoForUpload]:
+    """Return the files to upload, telling the user which ones are left out and why.
+
+    ``unfinished`` holds the files of the list whose upload in the box is unfinished.
+    """
+    skipped = [fi.alias for fi in file_info_list if fi.alias in uploaded]
+    if skipped:
+        CLIMessageDisplay.display(
+            f"Skipping {len(skipped)} file(s) already present in the upload box: "
+            + _summarize_aliases([_display_name(a, shorten=shorten) for a in skipped])
+        )
+
+    if unfinished:
+        _report_unfinished(
+            [fi.alias for fi in unfinished], overwrite=overwrite, shorten=shorten
+        )
+
+    left_out = uploaded if overwrite else uploaded | {fi.alias for fi in unfinished}
+    pending = [fi for fi in file_info_list if fi.alias not in left_out]
+    if not pending and not unfinished:
+        CLIMessageDisplay.success("All files are already uploaded. Nothing to do.")
+    return pending
+
+
+def _report_unfinished(aliases: list[str], *, overwrite: bool, shorten: bool) -> None:
+    """Tell the user that these files' uploads are unfinished and what happens to them.
+
+    Another Connector may still be sending such an upload, so it is only restarted
+    on request.
+    """
+    listed = _summarize_aliases([_display_name(a, shorten=shorten) for a in aliases])
+    if overwrite:
+        CLIMessageDisplay.display(
+            f"Restarting {len(aliases)} file(s) ongoing uploads: {listed}"
+        )
+    else:
+        CLIMessageDisplay.display(
+            f"Skipping {len(aliases)} file(s) ongoing uploads,"
+            + f" e.g. after an interrupted run: {listed}. Unless these belong to"
+            + " another Connector instance, run the command again with"
+            + " --overwrite to delete progress and restart them."
+        )
 
 
 def _report_dry_run(pending: list[FileInfoForUpload], *, shorten: bool) -> None:
@@ -710,11 +786,13 @@ def _report_batch_outcome(  # noqa: PLR0913
     halted: bool,
     max_retries: int,
     shorten: bool,
+    left_unfinished: list[FileInfoForUpload],
 ) -> None:
     """Print the final summary of a batch upload run.
 
     Success is only reported when nothing is left pending, no file was rejected for
-    being already Crypt4GH encrypted and the box had room for every file.
+    being already Crypt4GH encrypted, the box had room for every file and none was
+    left out for an unfinished upload.
     """
     if rejected:
         rejected_aliases = _summarize_aliases(
@@ -734,8 +812,20 @@ def _report_batch_outcome(  # noqa: PLR0913
             + f" room for them: {refused_aliases}"
         )
 
+    if left_unfinished:
+        CLIMessageDisplay.failure(
+            f"{len(left_unfinished)} file(s) were skipped because the box already held"
+            + " an ongoing upload for them when this run started, e.g. from an"
+            + " interrupted run: "
+            + _summarize_aliases(
+                [_display_name(fi.alias, shorten=shorten) for fi in left_unfinished]
+            )
+            + ". Unless another Connector instance is uploading them, run the command"
+            + " again with --overwrite to delete progress and restart them."
+        )
+
     if not pending:
-        if not rejected and not refused:
+        if not rejected and not refused and not left_unfinished:
             CLIMessageDisplay.success(
                 "Batch upload complete. All files uploaded successfully."
             )
@@ -774,12 +864,13 @@ async def run_batch_upload(  # noqa: PLR0913
     Up to ``max_concurrent_files`` files upload at the same time, sharing
     ``max_concurrent_uploads`` parts in flight.
 
-    Files whose alias is already present in the upload box (in any non-cancelled
-    state) are skipped, so re-running the command resumes where a previous run left
-    off. Files that fail to upload are retried up to ``max_retries`` times, waiting
-    ``BATCH_RETRY_BACKOFF_SEC`` seconds between passes. Files that turn out to be
-    already Crypt4GH encrypted are rejected when it is their turn to upload and are
-    not retried.
+    Files already uploaded to the box are skipped, so re-running the command resumes
+    where a previous run left off. Files whose upload in the box is unfinished, e.g.
+    after an interrupted run, are skipped as well unless ``overwrite`` is True, which
+    restarts them. Files that fail to upload are retried up to ``max_retries`` times,
+    waiting ``BATCH_RETRY_BACKOFF_SEC`` seconds between passes. Files that turn out
+    to be already Crypt4GH encrypted are rejected when it is their turn to upload and
+    are not retried.
 
     If ``dry_run`` is True, the upload box is still queried so that already-uploaded
     files are reported as skipped, but the files that remain are only listed - no
@@ -791,21 +882,20 @@ async def run_batch_upload(  # noqa: PLR0913
     its alias as long as it has not reached the "interrogated" state (re-encrypted).
     """
     try:
-        already_uploaded = await _already_uploaded_aliases(upload_client)
+        uploaded, unfinished = await _aliases_in_box(upload_client)
     except Exception as err:
         CLIMessageDisplay.failure(f"Batch upload failed: {err!s}")
         return
 
-    skipped = [fi.alias for fi in file_info_list if fi.alias in already_uploaded]
-    if skipped:
-        CLIMessageDisplay.display(
-            f"Skipping {len(skipped)} file(s) already present in the upload box: "
-            + _summarize_aliases([_display_name(a, shorten=shorten) for a in skipped])
-        )
-
-    pending = [fi for fi in file_info_list if fi.alias not in already_uploaded]
+    unfinished_files = [fi for fi in file_info_list if fi.alias in unfinished]
+    pending = _select_pending(
+        file_info_list,
+        uploaded=uploaded,
+        unfinished=unfinished_files,
+        overwrite=overwrite,
+        shorten=shorten,
+    )
     if not pending:
-        CLIMessageDisplay.success("All files are already uploaded. Nothing to do.")
         return
 
     if dry_run:
@@ -826,6 +916,7 @@ async def run_batch_upload(  # noqa: PLR0913
             max_concurrent_files=max_concurrent_files,
             shorten=shorten,
             overwrite=overwrite,
+            restart=unfinished,
         )
         pending = result.failed
         rejected.extend(result.rejected)
@@ -858,4 +949,5 @@ async def run_batch_upload(  # noqa: PLR0913
         halted=halted,
         max_retries=max_retries,
         shorten=shorten,
+        left_unfinished=[] if overwrite else unfinished_files,
     )
