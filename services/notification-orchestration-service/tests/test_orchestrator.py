@@ -623,7 +623,7 @@ async def test_access_request_with_form_is_stored(joint_fixture: JointFixture):
 
 
 async def test_access_request_created_with_form(joint_fixture: JointFixture):
-    """Both emails for a request made with the form list all of its answers."""
+    """Only the email to the data steward lists the answers to the form."""
     access_request = make_access_request(
         TEST_USER.user_id, contact_email=CONTACT_EMAIL
     ).model_copy(update={"form": FULL_FORM, "iva_id": uuid4()})
@@ -633,7 +633,9 @@ async def test_access_request_created_with_form(joint_fixture: JointFixture):
         full_user_name=TEST_USER.name,
         email=CONTACT_EMAIL,
     )
-    user_notification = notifications.ACCESS_REQUEST_WITH_FORM_CREATED_TO_USER
+    user_notification = notifications.ACCESS_REQUEST_CREATED_TO_USER.formatted(
+        dataset_id=DATASET_ID
+    )
     ds_notification = notifications.ACCESS_REQUEST_WITH_FORM_CREATED_TO_DS.formatted(
         full_user_name=TEST_USER.name,
         requester_emails=notifications.requester_emails(
@@ -652,9 +654,7 @@ async def test_access_request_created_with_form(joint_fixture: JointFixture):
                 recipient_email=TEST_USER.email,
                 subject=user_notification.subject,
                 recipient_name=TEST_USER.name,
-                plaintext_body=user_notification.text.format(
-                    dataset_id=DATASET_ID, form_answers=answers
-                ),
+                plaintext_body=user_notification.text,
             ).model_dump(),
             type_=joint_fixture.config.email_notification_type,
             key=TEST_USER.email,

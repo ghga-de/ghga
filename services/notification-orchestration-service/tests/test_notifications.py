@@ -29,7 +29,6 @@ from ghga_event_schemas.pydantic_ import (
 )
 from nos.core.notifications import (
     ACCESS_REQUEST_WITH_FORM_CREATED_TO_DS,
-    ACCESS_REQUEST_WITH_FORM_CREATED_TO_USER,
     CONTACT_EMAIL_LINE,
     DATA_LOCATIONS,
     DIFFERENT_EMAILS_NOTE,
@@ -37,7 +36,6 @@ from nos.core.notifications import (
     ETHICS_STATUSES,
     LS_LOGIN_EMAIL_LINE,
     PURPOSES,
-    Notification,
     form_answers,
     local_day,
     requester_emails,
@@ -257,12 +255,7 @@ def test_every_choice_has_a_text(texts: dict, choices: type[StrEnum]):
     assert set(texts) == set(choices)
 
 
-@pytest.mark.parametrize(
-    "notification",
-    [ACCESS_REQUEST_WITH_FORM_CREATED_TO_USER, ACCESS_REQUEST_WITH_FORM_CREATED_TO_DS],
-    ids=["to-user", "to-data-steward"],
-)
-def test_answers_with_braces_are_kept(notification: Notification):
+def test_answers_with_braces_are_kept():
     """Test that braces in an answer are not taken as placeholders of the email."""
     answers = "Specific aims:\nCompare {cases} with {0} and {{controls}}."
     placeholders = dict.fromkeys(
@@ -277,5 +270,7 @@ def test_answers_with_braces_are_kept(notification: Notification):
         ),
         "some value",
     )
-    text = notification.formatted(**placeholders, form_answers=answers).text
+    text = ACCESS_REQUEST_WITH_FORM_CREATED_TO_DS.formatted(
+        **placeholders, form_answers=answers
+    ).text
     assert answers in text

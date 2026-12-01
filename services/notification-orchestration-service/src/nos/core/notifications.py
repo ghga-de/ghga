@@ -78,20 +78,6 @@ You should be contacted by one of our Data Stewards within the next three workin
 """,
 )
 
-# Requests made with the extended form get a copy of all their answers instead
-ACCESS_REQUEST_WITH_FORM_CREATED_TO_USER = Notification(
-    ACCESS_REQUEST_CREATED_TO_USER.subject,
-    """
-Your request to download the dataset {dataset_id} has been registered.
-
-You should be contacted by one of our Data Stewards within the next three working days.
-
-This is a copy of your request:
-
-{form_answers}
-""",
-)
-
 EMAIL_LINE = "Email address of the user: {email}"
 
 CONTACT_EMAIL_LINE = "Contact email for this request: {contact_email}"
