@@ -491,12 +491,12 @@ class S3UploadMissingError(RuntimeError):
     """
 
     def __init__(self):
-        msg = "According to the Upload API, the expected multipart upload wasn't found in S3"
+        msg = "The expected multipart upload wasn't found in S3"
         super().__init__(msg)
 
 
 class S3PartUploadError(RuntimeError):
-    """Raised when S3 refuses a part upload."""
+    """Raised when S3 refuses a part upload for another reason than a missing upload."""
 
     def __init__(self, reason: str):
         super().__init__(f"S3 refused the part upload ({reason})")

@@ -314,6 +314,10 @@ async def test_upload_file_part(
     assert "Transfer-Encoding" not in headers
 
 
+S3_NO_SUCH_UPLOAD = (
+    '<?xml version="1.0" encoding="UTF-8"?><Error><Code>NoSuchUpload</Code>'
+    "<Message>The specified multipart upload does not exist.</Message></Error>"
+)
 S3_ACCESS_DENIED = (
     '<?xml version="1.0" encoding="UTF-8"?><Error><Code>AccessDenied</Code>'
     "<Message>Request has expired</Message></Error>"
@@ -323,6 +327,12 @@ S3_ACCESS_DENIED = (
 @pytest.mark.parametrize(
     "status_code, body, error, text",
     [
+        (
+            404,
+            S3_NO_SUCH_UPLOAD,
+            exceptions.S3UploadMissingError,
+            "The expected multipart upload wasn't found in S3",
+        ),
         (
             403,
             S3_ACCESS_DENIED,

@@ -454,6 +454,8 @@ def _s3_part_error(response: httpx2.Response) -> Exception:
     if not code:
         # Not S3's XML, e.g. a proxy's error page: only the status code tells
         return exceptions.S3PartUploadError(f"status code {response.status_code}")
+    if code.group(1) == "NoSuchUpload":
+        return exceptions.S3UploadMissingError()
     message = _S3_ERROR_MESSAGE.search(response.text)
     return exceptions.S3PartUploadError(
         f"{code.group(1)}: {message.group(1)}" if message else code.group(1)
