@@ -19,7 +19,6 @@ Feature: 320 Access Request
     And "Access Request Created" email was sent to "Central Data Steward"
     And the email lists the form answers
     And "Access Request Registered" email was sent to "Dr. John Doe"
-    And the email lists the form answers
 
   Scenario: Requesting access to the dataset B
 

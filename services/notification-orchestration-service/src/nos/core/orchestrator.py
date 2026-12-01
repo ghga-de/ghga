@@ -112,7 +112,7 @@ class Orchestrator(OrchestratorPort):
 
         Another notification is sent to the data steward to inform them of the request.
 
-        Both list the answers to the access request form, if the request has one.
+        The latter lists the answers to the access request form, if the request has one.
 
         Raises:
             - NotificationInterpolationError:
@@ -133,14 +133,8 @@ class Orchestrator(OrchestratorPort):
         )
 
         # Send a confirmation email notification to the Data Requester
-        user_notification = (
-            notifications.ACCESS_REQUEST_WITH_FORM_CREATED_TO_USER.formatted(
-                dataset_id=access_request.dataset_id, form_answers=form_answers
-            )
-            if form_answers
-            else notifications.ACCESS_REQUEST_CREATED_TO_USER.formatted(
-                dataset_id=access_request.dataset_id
-            )
+        user_notification = notifications.ACCESS_REQUEST_CREATED_TO_USER.formatted(
+            dataset_id=access_request.dataset_id
         )
         await self._notification_emitter.email_notify(
             email=user.email,
