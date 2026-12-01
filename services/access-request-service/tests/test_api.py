@@ -18,6 +18,7 @@
 
 import json
 from datetime import datetime, timedelta
+from typing import Any
 from uuid import uuid4
 
 import pytest
@@ -50,7 +51,7 @@ def isoformat(date: datetime) -> str:
 ID_OF_JOHN_DOE = "55203503-8b51-40db-957e-d1781c7fa8ab"
 ID_OF_ROD_STEWARD = "4de34d83-f07f-4a93-b3f2-2b0a2c6088ba"
 SOME_IVA_ID = "fc273599-cac8-4573-81e7-acfad3bf55b8"
-CREATION_DATA = {
+CREATION_DATA: dict[str, Any] = {
     "user_id": ID_OF_JOHN_DOE,
     "dataset_id": "DS001",
     "iva_id": SOME_IVA_ID,
@@ -58,6 +59,7 @@ CREATION_DATA = {
     "request_text": "Can I access some dataset?",
     "access_starts": isoformat(DATE_NOW),
     "access_ends": isoformat(DATE_NOW + ONE_YEAR),
+    "form": FULL_FORM,
 }
 
 BASE_GRANT_DATA = {
@@ -323,7 +325,7 @@ async def test_create_access_request_with_form(
     async with kafka.record_events(in_topic=topic) as recorder:
         response = await client.post(
             "/access-requests",
-            json={**CREATION_DATA, "form": FULL_FORM},
+            json=CREATION_DATA,
             headers=auth_headers_doe,
         )
     assert response.status_code == 201
@@ -351,8 +353,8 @@ async def test_create_access_request_without_note(
 ):
     """Test that the note to the DAC can be left out."""
     client = rest.rest_client
-    data = {**CREATION_DATA, "form": FULL_FORM}
-    del data["request_text"]
+    data = dict(CREATION_DATA)
+    del data["note_to_dac"]
     response = await client.post(
         "/access-requests", json=data, headers=auth_headers_doe
     )
@@ -364,6 +366,19 @@ async def test_create_access_request_without_note(
     )
     assert response.status_code == 200
     assert response.json()["request_text"] == ""
+
+
+@pytest.mark.parametrize("field", ["iva_id", "form"])
+async def test_create_access_request_without_iva_or_form(
+    rest: RestFixture, auth_headers_doe: dict[str, str], field: str
+):
+    """Test that a new access request needs an IVA and the answers to the form."""
+    data = {key: value for key, value in CREATION_DATA.items() if key != field}
+    response = await rest.rest_client.post(
+        "/access-requests", json=data, headers=auth_headers_doe
+    )
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["loc"] == ["body", field]
 
 
 async def test_create_access_request_with_invalid_form(

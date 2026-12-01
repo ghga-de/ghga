@@ -46,7 +46,7 @@ from ars.ports.outbound.daos import (
     ResourceNotFoundError,
 )
 from ars.ports.outbound.sms import SmsNotifierPort
-from ghga_event_schemas.pydantic_ import IvaType
+from ghga_event_schemas.pydantic_ import AccessRequestForm, IvaType
 from ghga_service_commons.auth.ghga import AcademicTitle, AuthContext
 from ghga_service_commons.utils.utc_dates import UTCDatetime, utc_datetime
 from hexkit.custom_types import ID
@@ -89,6 +89,7 @@ ID_OF_ROD_STEWARD = UUID("4de34d83-f07f-4a93-b3f2-2b0a2c6088ba")
 ID_OF_JANE_ROE = UUID("2ad694b8-e469-4ed3-be97-2e2ceed5645b")
 IVA_OF_JOHN = UUID("d72dac5d-9fd3-4d51-929b-deac5dde8cfb")
 SOME_IVA_ID = UUID("fc273599-cac8-4573-81e7-acfad3bf55b8")
+FORM = AccessRequestForm.model_validate(FULL_FORM)
 
 auth_context_doe = AuthContext(
     id=str(ID_OF_JOHN_DOE),
@@ -481,6 +482,8 @@ async def test_can_create_request():
     access_starts = now_utc_ms_prec()
     access_ends = access_starts + ONE_YEAR
     creation_data = AccessRequestCreationData(
+        iva_id=SOME_IVA_ID,
+        form=FORM,
         user_id=ID_OF_JOHN_DOE,
         dataset_id="DS001",
         email="me@john-doe.name",
@@ -503,7 +506,7 @@ async def test_can_create_request():
     request = await repository.create(creation_data, auth_context=auth_context_doe)
 
     assert request.user_id == ID_OF_JOHN_DOE
-    assert request.iva_id is None
+    assert request.iva_id == SOME_IVA_ID
     assert request.dataset_id == "DS001"
     assert request.email == "me@john-doe.name"
     assert request.request_text == "Can I access some dataset?"
@@ -560,6 +563,7 @@ async def test_can_create_request_with_an_iva():
     access_starts = now_utc_ms_prec()
     access_ends = access_starts + ONE_YEAR
     creation_data = AccessRequestCreationData(
+        form=FORM,
         user_id=ID_OF_JOHN_DOE,
         iva_id=SOME_IVA_ID,
         dataset_id="DS001",
@@ -594,6 +598,7 @@ async def _create_with_iva_of_john(iva_id: UUID4) -> AccessRequest:
     """Create a request of John Doe for DS001 that names the given IVA."""
     access_starts = now_utc_ms_prec()
     creation_data = AccessRequestCreationData(
+        form=FORM,
         user_id=ID_OF_JOHN_DOE,
         iva_id=iva_id,
         dataset_id="DS001",
@@ -645,6 +650,8 @@ async def test_cannot_create_request_for_somebody_else():
     access_starts = now_utc_ms_prec()
     access_ends = access_starts + ONE_YEAR
     creation_data = AccessRequestCreationData(
+        iva_id=SOME_IVA_ID,
+        form=FORM,
         user_id=uuid4(),
         dataset_id="DS001",
         email="me@john-doe.name",
@@ -662,6 +669,8 @@ async def test_silently_correct_request_that_is_too_early():
     access_starts = creation_date - 0.5 * ONE_YEAR
     access_ends = access_starts + 1.5 * ONE_YEAR
     creation_data = AccessRequestCreationData(
+        iva_id=SOME_IVA_ID,
+        form=FORM,
         user_id=ID_OF_JOHN_DOE,
         dataset_id="DS001",
         email="me@john-doe.name",
@@ -694,6 +703,8 @@ async def test_cannot_create_request_too_much_in_advance():
     access_starts = now_utc_ms_prec() + 1.5 * ONE_YEAR
     access_ends = access_starts + ONE_YEAR
     creation_data = AccessRequestCreationData(
+        iva_id=SOME_IVA_ID,
+        form=FORM,
         user_id=ID_OF_JOHN_DOE,
         dataset_id="DS001",
         email="me@john-doe.name",
@@ -715,6 +726,8 @@ async def test_cannot_create_request_too_short():
     access_starts = now_utc_ms_prec()
     access_ends = access_starts + timedelta(days=29)
     creation_data = AccessRequestCreationData(
+        iva_id=SOME_IVA_ID,
+        form=FORM,
         user_id=ID_OF_JOHN_DOE,
         dataset_id="DS001",
         email="me@john-doe.name",
@@ -736,6 +749,8 @@ async def test_cannot_create_request_too_long():
     access_starts = now_utc_ms_prec()
     access_ends = access_starts + 2.5 * ONE_YEAR
     creation_data = AccessRequestCreationData(
+        iva_id=SOME_IVA_ID,
+        form=FORM,
         user_id=ID_OF_JOHN_DOE,
         dataset_id="DS001",
         email="me@john-doe.name",
@@ -757,6 +772,8 @@ async def test_cannot_create_request_nonexistent_dataset():
     access_starts = now_utc_ms_prec()
     access_ends = access_starts + ONE_YEAR
     creation_data = AccessRequestCreationData(
+        iva_id=SOME_IVA_ID,
+        form=FORM,
         user_id=ID_OF_JOHN_DOE,
         dataset_id="DS404",
         email="me@john-doe.name",
