@@ -71,9 +71,12 @@ async def refresh_gauge(  # noqa: PLR0913
     To report one series per set of attributes, e.g. one per topic, `read` returns
     an `Observation` for each instead of a plain number. A series that is missing
     from the latest call is no longer reported: it goes absent rather than to 0.
+    To keep a series visible, return an explicit 0 for it, e.g. for a topic that a
+    MongoDB `$group` no longer returns once its last document is gone.
 
-    A call that fails or takes longer than `timeout` seconds is logged as a warning
-    and keeps the previous value. Once the last successful read is older than
+    A call that fails, takes longer than `timeout` seconds or returns anything other
+    than a number or `Observation` objects is logged as a warning and keeps the
+    previous value. Once the last successful read is older than
     `max_age` seconds, the gauge reports nothing, so the series goes absent instead
     of showing an outdated value. After the context closes it reports nothing either.
 
@@ -123,12 +126,16 @@ async def refresh_gauge(  # noqa: PLR0913
             try:
                 async with asyncio.timeout(timeout):
                     value = await read()
-                # materialized here, as the exporter thread must not run a generator
+                # materialized here, as the exporter thread must not run a generator;
+                # anything not iterable is taken as a number, so a Decimal works too
                 observations = (
-                    (Observation(value),)
-                    if isinstance(value, int | float)
-                    else tuple(value)
+                    tuple(value)
+                    if isinstance(value, Iterable)
+                    else (Observation(value),)
                 )
+                # checked here, as the exporter would fail on every collection instead
+                if not all(isinstance(o, Observation) for o in observations):
+                    raise TypeError("read must return a number or Observation objects")
                 latest = (observations, time.monotonic())
             except Exception as error:
                 log.warning("Could not refresh gauge %s: %r", name, error)

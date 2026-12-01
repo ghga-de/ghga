@@ -49,6 +49,7 @@ async with refresh_gauge(
 
 To report one series per set of attributes, `read` returns an OpenTelemetry `Observation` for each instead of a number, e.g. `[Observation(3, {"messaging.destination.name": "downloads"})]`.
 A series missing from the latest read is no longer reported, so it goes absent rather than to 0.
+To keep a series visible, return an explicit 0 for it.
 
 The values only leave the process once a `MeterProvider` is set, e.g. by hexkit's `configure_opentelemetry` with `enable_otel_metrics`.
 

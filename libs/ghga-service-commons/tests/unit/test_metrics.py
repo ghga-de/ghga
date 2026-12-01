@@ -18,6 +18,7 @@
 import asyncio
 import logging
 from collections.abc import Callable
+from decimal import Decimal
 from typing import Any, cast
 
 import pytest
@@ -268,6 +269,18 @@ async def test_default_meter_shares_names(monkeypatch: pytest.MonkeyPatch):
             pass
 
 
+def series(fake: FakeMeter) -> list[tuple[tuple, float]]:
+    """Return the reported (attributes, value) pairs, sorted, duplicates kept."""
+    return sorted(
+        (tuple(sorted((o.attributes or {}).items())), o.value)
+        for o in fake.observations()
+    )
+
+
+A = (("topic", "a"),)
+B = (("topic", "b"),)
+
+
 async def test_reports_one_series_per_attribute_set():
     """A read returning observations reports each, and drops a series it omits."""
     fake, meter = new_meter()
@@ -279,9 +292,6 @@ async def test_reports_one_series_per_attribute_set():
         # a generator, as a caller may return one
         return (observation for observation in next(reads, later))
 
-    def series() -> dict:
-        return {(o.attributes or {})["topic"]: o.value for o in fake.observations()}
-
     async with refresh_gauge(
         name="test.items",
         description="Items.",
@@ -290,7 +300,56 @@ async def test_reports_one_series_per_attribute_set():
         meter=meter,
     ):
         await asyncio.sleep(0)
-        assert series() == {"a": 2, "b": 5}
-        assert series() == {"a": 2, "b": 5}  # collected again, not exhausted
+        assert series(fake) == [(A, 2), (B, 5)]
+        assert series(fake) == [(A, 2), (B, 5)]  # collected again, not exhausted
         await asyncio.sleep(INTERVAL * 5)
-        assert series() == {"a": 3}
+        assert series(fake) == [(A, 3)]
+
+
+@pytest.mark.parametrize(
+    "bad_result",
+    [
+        pytest.param([1, 2], id="plain numbers"),
+        pytest.param({"a": 1}, id="dict of counts"),
+        pytest.param([Observation(1, {"topic": "a"}), 2], id="failing partway"),
+    ],
+)
+async def test_wrong_result_keeps_previous_series(
+    bad_result, caplog: pytest.LogCaptureFixture
+):
+    """A read returning anything but observations warns and keeps the old series."""
+    fake, meter = new_meter()
+    results = [[Observation(2, {"topic": "a"}), Observation(5, {"topic": "b"})]]
+
+    async def read():
+        return results.pop(0) if results else bad_result
+
+    with caplog.at_level(logging.WARNING):
+        async with refresh_gauge(
+            name="test.items",
+            description="Items.",
+            read=read,
+            interval=INTERVAL,
+            max_age=60,
+            meter=meter,
+        ):
+            await asyncio.sleep(0)
+            assert series(fake) == [(A, 2), (B, 5)]
+            await asyncio.sleep(INTERVAL * 5)
+            assert series(fake) == [(A, 2), (B, 5)]
+
+    assert "read must return a number or Observation objects" in caplog.text
+
+
+async def test_number_without_attributes_of_any_type():
+    """A number that is neither int nor float, e.g. a Decimal, is still reported."""
+    fake, meter = new_meter()
+
+    async def read():
+        return Decimal(4)
+
+    async with refresh_gauge(
+        name="test.items", description="Items.", read=read, meter=meter
+    ):
+        await asyncio.sleep(0)
+        assert fake.observe() == [Decimal(4)]
