@@ -280,7 +280,7 @@ class BatchPassResult:
             encrypted. Unlike `failed`, these must not be retried, since the file
             content will not change between passes.
         refused: The files the upload box had no room for. Unlike `failed`, these
-            are not retried, since a retry would not make room.
+            are not retried.
         halted: True if retrying cannot help: the user stopped the batch, or the box
             holds the most open uploads it accepts. When set, the caller should not
             retry.
@@ -298,7 +298,7 @@ class _Outcome(enum.Enum):
     UPLOADED = enum.auto()
     FAILED = enum.auto()
     REJECTED = enum.auto()
-    # The box has no room for the file: smaller ones may still fit, but not it
+    # The box has no room for the file: other smaller ones may still fit
     BOX_FULL = enum.auto()
     # The box holds the most open uploads it accepts: try again once one ends
     AT_UPLOAD_LIMIT = enum.auto()
