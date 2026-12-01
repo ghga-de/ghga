@@ -42,7 +42,12 @@ from ghga_service_commons.metrics import refresh_gauge
 
 
 async def read_dead_letters() -> list[Observation]:
-    return [Observation(await dlq_manager.count_dead_letters())]
+    """Count the stored events per topic, one series each."""
+    by_topic = [{"$group": {"_id": "$topic", "n": {"$sum": 1}}}]
+    return [
+        Observation(group["n"], {"messaging.destination.name": group["_id"]})
+        async for group in await collection.aggregate(by_topic)
+    ]
 
 
 async with refresh_gauge(
@@ -54,8 +59,7 @@ async with refresh_gauge(
     await run_server(app=app, config=config)
 ```
 
-`read` returns one OpenTelemetry `Observation` per series.
-To report one series per set of attributes, give each its attributes, e.g. `[Observation(3, {"messaging.destination.name": "downloads"})]`.
+`read` returns one OpenTelemetry `Observation` per series, or a single one without attributes for a plain number.
 A series missing from the latest read is no longer reported, so it goes absent rather than to 0.
 To keep a series visible, return an explicit 0 for it.
 
