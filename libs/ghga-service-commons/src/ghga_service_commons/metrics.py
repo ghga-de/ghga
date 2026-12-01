@@ -28,10 +28,26 @@ from contextlib import asynccontextmanager, suppress
 from weakref import WeakKeyDictionary
 
 from opentelemetry.metrics import CallbackOptions, Meter, Observation, get_meter
+from pydantic import BaseModel, ConfigDict, Field
 
-__all__ = ["refresh_gauge"]
+__all__ = ["AttributeValue", "GaugeReading", "refresh_gauge"]
 
 log = logging.getLogger(__name__)
+
+AttributeValue = str | bool | int | float
+
+
+class GaugeReading(BaseModel):
+    """One value of a gauge, for the series that its attributes identify."""
+
+    model_config = ConfigDict(frozen=True)
+
+    value: int | float = Field(..., description="The measured value.")
+    attributes: dict[str, AttributeValue] = Field(
+        default_factory=dict,
+        description="The attributes that identify the series, e.g. a topic name;"
+        + " empty for a gauge with a single series.",
+    )
 
 
 class _DefaultMeter:
@@ -53,7 +69,7 @@ async def refresh_gauge(  # noqa: PLR0913
     *,
     name: str,
     description: str,
-    read: Callable[[], Awaitable[Iterable[Observation]]],
+    read: Callable[[], Awaitable[Iterable[GaugeReading]]],
     unit: str = "",
     interval: float = 30,
     timeout: float = 10,
@@ -68,11 +84,10 @@ async def refresh_gauge(  # noqa: PLR0913
     after entry and then every `interval` seconds, and the callback only reports the
     last value that task read. Until the first call returns, the gauge reports nothing.
 
-    `read` returns one `Observation` per series, e.g. `[Observation(count)]` for a
-    single one, or one per topic with the topic as an attribute. A series that is
-    missing from the latest call is no longer reported: it goes absent rather than
-    to 0. To keep a series visible, return an explicit 0 for it, e.g. for a topic
-    that a MongoDB `$group` no longer returns once its last document is gone.
+    `read` returns one `GaugeReading` per series: a single one without attributes for
+    a plain value, or one per set of attributes to split the gauge into series. A
+    series that is missing from the latest call is no longer reported: it goes
+    absent rather than to 0. To keep a series visible, return an explicit 0 for it.
 
     A call that fails or takes longer than `timeout` seconds is logged as a warning
     and keeps the previous value. Once the last successful read is older than
@@ -87,7 +102,7 @@ async def refresh_gauge(  # noqa: PLR0913
     Args:
         name: The metric name, e.g. `dlqs.dead_letters`.
         description: What the gauge measures.
-        read: Returns one `Observation` per series.
+        read: Returns one `GaugeReading` per series.
         unit: The unit of the value, following the UCUM codes OpenTelemetry uses.
         interval: Seconds between the end of one call to `read` and the next.
         timeout: Seconds after which a call to `read` is abandoned.
@@ -121,8 +136,11 @@ async def refresh_gauge(  # noqa: PLR0913
         while True:
             try:
                 async with asyncio.timeout(timeout):
-                    # materialized here, as the exporter thread must not run a generator
-                    observations = tuple(await read())
+                    # converted here, so the exporter thread runs no generator and
+                    # gets a copy of each attributes dict rather than the caller's
+                    observations = tuple(
+                        Observation(r.value, dict(r.attributes)) for r in await read()
+                    )
                 latest = (observations, time.monotonic())
             except Exception as error:
                 log.warning("Could not refresh gauge %s: %r", name, error)

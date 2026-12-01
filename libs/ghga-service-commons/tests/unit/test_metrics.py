@@ -24,7 +24,7 @@ import pytest
 from opentelemetry.metrics import CallbackOptions, Meter, Observation
 
 from ghga_service_commons import metrics
-from ghga_service_commons.metrics import refresh_gauge
+from ghga_service_commons.metrics import GaugeReading, refresh_gauge
 
 pytestmark = pytest.mark.asyncio
 
@@ -65,8 +65,8 @@ def counting_read() -> Callable:
     """Return an async read that yields 0, 1, 2, ... on successive calls."""
     counter = iter(range(1000))
 
-    async def read() -> list[Observation]:
-        return [Observation(next(counter))]
+    async def read() -> list[GaugeReading]:
+        return [GaugeReading(value=next(counter))]
 
     return read
 
@@ -101,10 +101,10 @@ async def test_nothing_before_first_read():
     fake, meter = new_meter()
     started = asyncio.Event()
 
-    async def read() -> list[Observation]:
+    async def read() -> list[GaugeReading]:
         started.set()
         await asyncio.sleep(60)
-        return [Observation(1)]
+        return [GaugeReading(value=1)]
 
     async with refresh_gauge(
         name="test.items", description="Items.", read=read, meter=meter
@@ -118,11 +118,11 @@ async def test_failing_read_keeps_previous_value(caplog: pytest.LogCaptureFixtur
     fake, meter = new_meter()
     results: list[float | Exception] = [1, RuntimeError("database down")]
 
-    async def read() -> list[Observation]:
+    async def read() -> list[GaugeReading]:
         result = results.pop(0) if results else 3
         if isinstance(result, Exception):
             raise result
-        return [Observation(result)]
+        return [GaugeReading(value=result)]
 
     with caplog.at_level(logging.WARNING):
         async with refresh_gauge(
@@ -145,12 +145,12 @@ async def test_slow_read_times_out():
     fake, meter = new_meter()
     calls = 0
 
-    async def read() -> list[Observation]:
+    async def read() -> list[GaugeReading]:
         nonlocal calls
         calls += 1
         if calls == 1:
             await asyncio.sleep(60)
-        return [Observation(calls)]
+        return [GaugeReading(value=calls)]
 
     async with refresh_gauge(
         name="test.items",
@@ -283,8 +283,11 @@ B = (("topic", "b"),)
 async def test_reports_one_series_per_attribute_set():
     """A read returning observations reports each, and drops a series it omits."""
     fake, meter = new_meter()
-    first = [Observation(2, {"topic": "a"}), Observation(5, {"topic": "b"})]
-    later = [Observation(3, {"topic": "a"})]
+    first = [
+        GaugeReading(value=2, attributes={"topic": "a"}),
+        GaugeReading(value=5, attributes={"topic": "b"}),
+    ]
+    later = [GaugeReading(value=3, attributes={"topic": "a"})]
     reads = iter([first])
 
     async def read():
@@ -310,13 +313,18 @@ async def test_read_failing_partway_keeps_previous_series(
 ):
     """An iterable that fails while it is read warns and keeps the old series."""
     fake, meter = new_meter()
-    results = [[Observation(2, {"topic": "a"}), Observation(5, {"topic": "b"})]]
+    results = [
+        [
+            GaugeReading(value=2, attributes={"topic": "a"}),
+            GaugeReading(value=5, attributes={"topic": "b"}),
+        ]
+    ]
 
-    def failing_partway() -> Iterator[Observation]:
-        yield Observation(1, {"topic": "a"})
+    def failing_partway() -> Iterator[GaugeReading]:
+        yield GaugeReading(value=1, attributes={"topic": "a"})
         raise RuntimeError("cursor lost")
 
-    async def read() -> Iterable[Observation]:
+    async def read() -> Iterable[GaugeReading]:
         return results.pop(0) if results else failing_partway()
 
     with caplog.at_level(logging.WARNING):
@@ -334,3 +342,22 @@ async def test_read_failing_partway_keeps_previous_series(
             assert series(fake) == [(A, 2), (B, 5)]
 
     assert "cursor lost" in caplog.text
+
+
+async def test_attributes_changed_after_read_are_not_reported():
+    """Changing a reading's attributes after `read` returned leaves the series as read.
+
+    The model is frozen, but its attributes dict is not.
+    """
+    fake, meter = new_meter()
+    reading = GaugeReading(value=2, attributes={"topic": "a"})
+
+    async def read() -> list[GaugeReading]:
+        return [reading]
+
+    async with refresh_gauge(
+        name="test.items", description="Items.", read=read, meter=meter
+    ):
+        await asyncio.sleep(0)
+        reading.attributes["topic"] = "b"
+        assert series(fake) == [(A, 2)]

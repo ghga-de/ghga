@@ -36,16 +36,16 @@ Thereby, you may specify following extra(s):
 Open it once, where the service wires up its dependencies:
 
 ```python
-from opentelemetry.metrics import Observation
-
-from ghga_service_commons.metrics import refresh_gauge
+from ghga_service_commons.metrics import GaugeReading, refresh_gauge
 
 
-async def read_dead_letters() -> list[Observation]:
+async def read_dead_letters() -> list[GaugeReading]:
     """Count the stored events per topic, one series each."""
     by_topic = [{"$group": {"_id": "$topic", "n": {"$sum": 1}}}]
     return [
-        Observation(group["n"], {"messaging.destination.name": group["_id"]})
+        GaugeReading(
+            value=group["n"], attributes={"messaging.destination.name": group["_id"]}
+        )
         async for group in await collection.aggregate(by_topic)
     ]
 
@@ -59,7 +59,7 @@ async with refresh_gauge(
     await run_server(app=app, config=config)
 ```
 
-`read` returns one OpenTelemetry `Observation` per series, or a single one without attributes for a plain number.
+`read` returns one `GaugeReading` per series, or a single one without attributes for a plain number.
 A series missing from the latest read is no longer reported, so it goes absent rather than to 0.
 To keep a series visible, return an explicit 0 for it.
 
