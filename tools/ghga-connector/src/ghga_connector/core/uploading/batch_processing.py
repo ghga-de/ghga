@@ -207,7 +207,8 @@ def _stop_on_sigint() -> Generator[None]:
 
     The handler runs on the event loop, so a press while the loop is blocked takes
     effect once it runs again. A SIGINT that is ignored, e.g. in a background job,
-    stays ignored. Afterwards the previous handler is back, asyncio's included.
+    stays ignored. Afterwards the previous handler is back, asyncio's included, and
+    the press's cancel no longer counts against the task.
     """
     previous = signal.getsignal(signal.SIGINT)
     if previous is signal.SIG_IGN:
@@ -233,6 +234,10 @@ def _stop_on_sigint() -> Generator[None]:
         loop.remove_signal_handler(signal.SIGINT)
         if previous is not None:
             signal.signal(signal.SIGINT, previous)
+        if pressed and task is not None:
+            # asyncio.run turns a later press into KeyboardInterrupt only if no other
+            #  cancel of the task is pending, and the pass has taken this one in
+            task.uncancel()
 
 
 async def perform_cleanup(*, uploader: Uploader, alias: str) -> bool:

@@ -1386,6 +1386,31 @@ async def test_ctrl_c_again_leaves_the_cleanup_running(tmp_path: Path, sigint_ne
     assert sigint_net == []
 
 
+@pytest.mark.parametrize("presses", [1, 2])
+async def test_ctrl_c_leaves_no_cancel_pending(
+    tmp_path: Path, sigint_net, presses: int
+):
+    """Once Ctrl+C has stopped the pass, the task that ran it has no cancel pending.
+
+    asyncio.run turns a later press into KeyboardInterrupt, which the CLI reports as
+    an abort by the user, only if no other cancel is pending.
+    """
+    file_infos = make_files_in_flight(tmp_path, {"one": 3})
+    client = RecordingUploadClient(part_seconds=10, delete_seconds=0.2)
+
+    batch = asyncio.create_task(upload_in_flight(client, file_infos, parts=2, files=1))
+    await asyncio.wait_for(client.parts_started.wait(), timeout=5)
+    os.kill(os.getpid(), signal.SIGINT)
+    if presses == 2:
+        await asyncio.wait_for(client.deletes_started.wait(), timeout=5)
+        os.kill(os.getpid(), signal.SIGINT)
+    result = await asyncio.wait_for(batch, timeout=5)
+
+    assert result.halted
+    assert batch.cancelling() == 0
+    assert sigint_net == []
+
+
 async def test_ignored_sigint_stays_ignored(tmp_path: Path):
     """A SIGINT that is ignored, as in a background job, does not stop the pass."""
     file_infos = make_files_in_flight(tmp_path, {"one": 2})
