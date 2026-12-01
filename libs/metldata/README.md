@@ -514,6 +514,7 @@ The service requires the following configuration parameters:
 
 - <a id="properties/governance_artifact_name"></a>**`governance_artifact_name`** *(string)*: Name of the artifact from which the governance of each file is resolved at load.
   Its resources must reference each other by accession.
+  The loader does not start if no artifact info has this name.
   Default: `"added_accessions"`.
 
   Examples:

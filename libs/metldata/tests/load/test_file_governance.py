@@ -22,16 +22,28 @@ from copy import deepcopy
 
 import pytest
 
+from hexkit.providers.testing import new_mock_dao_class
 from metldata.artifacts_rest.artifact_info import load_artifact_info
 from metldata.governance import (
     FileGovernance,
     GovernanceMetadata,
     resolve_files_governance,
 )
-from metldata.load.file_governance import resolve_governance_records
+from metldata.load.file_governance import (
+    load_governance_records_using_dao,
+    resolve_governance_records,
+)
 from metldata.load.load import ArtifactResourcesInvalid
-from metldata.load.models import ArtifactJson, ArtifactResourceDict
-from metldata.model_utils.essentials import ALIAS_SLOT, MetadataModel
+from metldata.load.models import (
+    ArtifactJson,
+    ArtifactResourceDict,
+    FileGovernanceRecord,
+)
+from metldata.model_utils.essentials import (
+    ALIAS_SLOT,
+    DATA_ACCESS_COMMITTEE_CLASS,
+    MetadataModel,
+)
 from metldata.submission_registry.models import Submission
 from tests.fixtures.load.joint import (
     ADDED_ACCESSIONS_MODEL_PATH,
@@ -127,19 +139,40 @@ def test_records_of_several_studies():
 
 
 def test_no_governance_artifact():
-    """Test that a load without the governance artifact resolves no records, even
-    though no artifact info is known for it.
-    """
+    """Test that a load without the governance artifact resolves no records."""
     artifact_resources: ArtifactResourceDict = {"stats_public": []}
 
     assert (
         resolve_governance_records(
             artifact_resources=artifact_resources,
-            artifact_info_dict={},
+            artifact_info_dict={GOVERNANCE_ARTIFACT_NAME: ARTIFACT_INFO},
             governance_artifact_name=GOVERNANCE_ARTIFACT_NAME,
         )
         == []
     )
+
+
+def test_unanchored_governance_class_rejected():
+    """Test that a load is rejected, not failed with a server error, if the artifact
+    info does not anchor a class on the governance chain.
+    """
+    # Drop the data access committee from the artifact info:
+    artifact_info = ARTIFACT_INFO.model_copy(
+        update={
+            "resource_classes": {
+                class_name: resource_class
+                for class_name, resource_class in ARTIFACT_INFO.resource_classes.items()
+                if class_name != DATA_ACCESS_COMMITTEE_CLASS
+            }
+        }
+    )
+
+    with pytest.raises(ArtifactResourcesInvalid, match=DATA_ACCESS_COMMITTEE_CLASS):
+        resolve_governance_records(
+            artifact_resources={GOVERNANCE_ARTIFACT_NAME: [load_artifact()]},
+            artifact_info_dict={GOVERNANCE_ARTIFACT_NAME: artifact_info},
+            governance_artifact_name=GOVERNANCE_ARTIFACT_NAME,
+        )
 
 
 def _dangle_data_access_policies(artifacts: list[ArtifactJson]) -> None:
@@ -163,20 +196,20 @@ def _share_file_accession_across_studies(artifacts: list[ArtifactJson]) -> None:
     artifacts.append(second_study)
 
 
-def _reuse_file_of_other_dataset(artifacts: list[ArtifactJson]) -> None:
-    """Make a file reuse a file of another dataset in the same study, so the reused
-    accession matches files in two datasets.
+def _repeat_file_accession_in_other_dataset(artifacts: list[ArtifactJson]) -> None:
+    """Give a file of another dataset in the same study the accession of the first
+    research data file, so the accession matches files in two datasets.
     """
     content = artifacts[0]["content"]
-    reused_file = content["research_data_files"][0]
-    reusing_file = next(
+    first_file = content["research_data_files"][0]
+    file_of_other_dataset = next(
         file
         for root_slot, resources in content.items()
         if root_slot.endswith("_files")
         for file in resources
-        if file["dataset"] != reused_file["dataset"]
+        if file["dataset"] != first_file["dataset"]
     )
-    reusing_file["reused_accession"] = reused_file["accession"]
+    file_of_other_dataset["accession"] = first_file["accession"]
 
 
 @pytest.mark.parametrize(
@@ -185,7 +218,7 @@ def _reuse_file_of_other_dataset(artifacts: list[ArtifactJson]) -> None:
         (_dangle_data_access_policies, "DANGLING"),
         (_drop_file_accession, "'accession' is not present"),
         (_share_file_accession_across_studies, "occurs in more than one artifact"),
-        (_reuse_file_of_other_dataset, "resolves to 2 datasets"),
+        (_repeat_file_accession_in_other_dataset, "resolves to 2 datasets"),
     ],
 )
 def test_invalid_governance_rejected(
@@ -199,3 +232,34 @@ def test_invalid_governance_rejected(
 
     with pytest.raises(ArtifactResourcesInvalid, match=expected_message):
         resolve_at_load(artifacts)
+
+
+@pytest.mark.asyncio
+async def test_failed_write_keeps_old_records(monkeypatch: pytest.MonkeyPatch):
+    """Test that a load whose governance write fails leaves the records of the
+    earlier load in place instead of deleting them.
+    """
+    # Store the records of a first study:
+    first_study = load_artifact()
+    dao = new_mock_dao_class(
+        dto_model=FileGovernanceRecord, id_field="file_accession"
+    )()
+    first_records = resolve_at_load([first_study])
+    await load_governance_records_using_dao(records=first_records, dao=dao)
+
+    # Simulate a database that fails on every upsert:
+    async def fail_upsert(_dto: FileGovernanceRecord) -> None:
+        raise ConnectionError("MongoDB went away")
+
+    monkeypatch.setattr(dao, "upsert", fail_upsert)
+
+    # A load of only a second study would replace every record:
+    second_study = copy_as_other_study(first_study, prefix="SECOND_")
+    with pytest.raises(ConnectionError):
+        await load_governance_records_using_dao(
+            records=resolve_at_load([second_study]), dao=dao
+        )
+
+    # The records of the first study are all still stored:
+    stored_records = [record async for record in dao.find_all(filter_={})]
+    assert stored_records == first_records

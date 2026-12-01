@@ -90,6 +90,13 @@ async def rest_api_factory(  # noqa: PLR0913
         artifact_infos=artifact_infos,
         publishable_artifacts=config.publishable_artifacts,
     )
+    # A name without an artifact info would resolve no governance and so delete
+    # every stored record at each load:
+    if config.governance_artifact_name not in artifact_info_dict:
+        raise ValueError(
+            f"governance_artifact_name '{config.governance_artifact_name}' names"
+            + " none of the configured artifact_infos."
+        )
     file_governance_dao = await get_file_governance_dao(dao_factory=dao_factory)
 
     async def require_token_context(
@@ -129,6 +136,12 @@ async def rest_api_factory(  # noqa: PLR0913
         except ArtifactResourcesInvalid as error:
             raise HTTPException(status_code=422, detail=str(error)) from error
 
+        # written before the artifacts and their events, so that no loaded file is
+        # served without governance:
+        await load_governance_records_using_dao(
+            records=governance_records, dao=file_governance_dao
+        )
+
         async with KafkaEventPublisher.construct(config=config) as event_pub_provider:
             event_publisher = EventPubTranslator(
                 config=config, provider=event_pub_provider
@@ -146,10 +159,6 @@ async def rest_api_factory(  # noqa: PLR0913
                 artifact_resources=artifact_resources,
                 event_publisher=event_publisher,
                 dao_collection=dao_collection,
-            )
-
-            await load_governance_records_using_dao(
-                records=governance_records, dao=file_governance_dao
             )
 
             await create_stats_using_aggregator(

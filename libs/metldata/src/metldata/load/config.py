@@ -53,7 +53,8 @@ class ArtifactLoaderAPIConfig(
     governance_artifact_name: str = Field(
         default="added_accessions",
         description="Name of the artifact from which the governance of each file is"
-        " resolved at load. Its resources must reference each other by accession.",
+        " resolved at load. Its resources must reference each other by accession."
+        " The loader does not start if no artifact info has this name.",
         examples=["added_accessions"],
     )
 
