@@ -26,7 +26,7 @@ license = "Apache-2.0"
 dependencies = [
     "typer >= 0.19",
     "ghga-service-commons[api] >= 8.0",
-    "hexkit[akafka,mongodb,opentelemetry] >= 9.0",
+    "hexkit[akafka,mongodb,opentelemetry-akafka,opentelemetry-mongodb,opentelemetry-fastapi] >= 9.0",
 ]
 
 [project.urls]
