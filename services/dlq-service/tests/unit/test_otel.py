@@ -62,10 +62,9 @@ def test_long_running_commands_configure_otel():
 
 @pytest.mark.asyncio()
 async def test_rest_app_is_instrumented(otel):
-    """The request is traced by the FastAPI instrumentor.
+    """Ensure a request is traced by the FastAPI instrumentor.
 
-    An app built from the class FastAPI had before the OpenTelemetry setup is traced
-    by FastAPI's own tracing instead, which ignores
+    An uninstrumented app uses FastAPI's own tracing instead, which ignores
     `OTEL_PYTHON_EXCLUDED_URLS`, so health probes would become traces.
     """
     config = get_config()
