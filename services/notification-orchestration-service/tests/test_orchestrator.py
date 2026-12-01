@@ -28,7 +28,12 @@ from hexkit.providers.akafka.testutils import ExpectedEvent
 from nos.core import notifications
 from tests.conftest import TEST_USER
 from tests.fixtures.joint import JointFixture
-from tests.fixtures.utils import ACCESS_REQUEST_ID, DATASET_ID, make_access_request
+from tests.fixtures.utils import (
+    ACCESS_REQUEST_ID,
+    DATASET_ID,
+    FULL_FORM,
+    make_access_request,
+)
 
 pytestmark = pytest.mark.asyncio()
 
@@ -615,3 +620,65 @@ async def test_access_request_with_form_is_stored(joint_fixture: JointFixture):
     assert stored["form"]["ethics"]["approval_date"] == datetime(
         2026, 1, 14, 23, tzinfo=UTC
     )
+
+
+async def test_access_request_created_with_form(joint_fixture: JointFixture):
+    """Both emails for a request made with the form list all of its answers."""
+    access_request = make_access_request(
+        TEST_USER.user_id, contact_email=CONTACT_EMAIL
+    ).model_copy(update={"form": FULL_FORM, "iva_id": uuid4()})
+    answers = notifications.form_answers(
+        access_request=access_request,
+        form=FULL_FORM,
+        full_user_name=TEST_USER.name,
+        email=CONTACT_EMAIL,
+    )
+    user_notification = notifications.ACCESS_REQUEST_WITH_FORM_CREATED_TO_USER
+    ds_notification = notifications.ACCESS_REQUEST_WITH_FORM_CREATED_TO_DS.formatted(
+        full_user_name=TEST_USER.name,
+        requester_emails=notifications.requester_emails(
+            contact_email=CONTACT_EMAIL, ls_login_email=TEST_USER.email
+        ),
+        dataset_id=DATASET_ID,
+        dataset_title="A Great Dataset",
+        dac_alias="Some DAC",
+        dac_email="dac@some.org",
+        request_url=f"https://data.ghga.de/access-request-manager/{ACCESS_REQUEST_ID}",
+        form_answers=answers,
+    )
+    expected = [
+        ExpectedEvent(
+            payload=event_schemas.EmailNotification(
+                recipient_email=TEST_USER.email,
+                subject=user_notification.subject,
+                recipient_name=TEST_USER.name,
+                plaintext_body=user_notification.text.format(
+                    dataset_id=DATASET_ID, form_answers=answers
+                ),
+            ).model_dump(),
+            type_=joint_fixture.config.email_notification_type,
+            key=TEST_USER.email,
+        ),
+        ExpectedEvent(
+            payload=event_schemas.EmailNotification(
+                recipient_email=joint_fixture.config.central_data_stewardship_email,
+                subject=ds_notification.subject,
+                recipient_name="Data Steward",
+                plaintext_body=ds_notification.text,
+            ).model_dump(),
+            type_=joint_fixture.config.email_notification_type,
+            key=joint_fixture.config.central_data_stewardship_email,
+        ),
+    ]
+
+    await joint_fixture.kafka.publish_event(
+        payload=access_request.model_dump(mode="json"),
+        type_="upserted",
+        topic=joint_fixture.config.access_request_topic,
+    )
+    async with joint_fixture.kafka.expect_events(
+        events=expected,
+        in_topic=joint_fixture.config.notification_topic,
+    ):
+        await joint_fixture.event_subscriber.run(forever=False)
+    assert "Approval date: 2026-03-15" in ds_notification.text

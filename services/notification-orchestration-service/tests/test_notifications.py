@@ -15,13 +15,109 @@
 
 """Tests for the content of the notifications."""
 
+from datetime import UTC, datetime
+from enum import StrEnum
+from uuid import UUID
+
+import pytest
+
+from ghga_event_schemas.pydantic_ import (
+    AccessRequestEthics,
+    DataLocation,
+    EthicsStatus,
+    ResearchPurpose,
+)
 from nos.core.notifications import (
+    ACCESS_REQUEST_WITH_FORM_CREATED_TO_DS,
+    ACCESS_REQUEST_WITH_FORM_CREATED_TO_USER,
     CONTACT_EMAIL_LINE,
+    DATA_LOCATIONS,
     DIFFERENT_EMAILS_NOTE,
     EMAIL_LINE,
+    ETHICS_STATUSES,
     LS_LOGIN_EMAIL_LINE,
+    PURPOSES,
+    Notification,
+    form_answers,
+    local_day,
     requester_emails,
 )
+from tests.fixtures.utils import FULL_FORM, MINIMAL_FORM, make_access_request
+
+IVA_ID = UUID("8b4f6bd5-5b2b-4c57-8d8a-1f6e46b8b4a1")
+
+FULL_FORM_ANSWERS = """\
+You
+---
+Name: Dr. John Doe
+Email: doe@institute.org
+IVA ID: 8b4f6bd5-5b2b-4c57-8d8a-1f6e46b8b4a1
+Institution: Example University (https://ror.org/04cdgtt98)
+Department or group: Department of Genomics
+Street and number: Example Street 1
+Postcode: 12345
+City: Example City
+Country: DE
+Are you legally responsible for this project (responsible investigator)? \
+No, I work under a responsible investigator
+Responsible investigator: name: Prof. Jane Lead
+Responsible investigator: email: lead@example.org
+ORCID iD: 0000-0002-1825-0097
+
+Project
+-------
+Project title: Rare variants in early-onset disease
+
+Specific aims:
+Find rare variants.
+Compare them with controls.
+
+Data and cohort:
+Whole genomes of 300 patients.
+
+Analysis plan and use of results:
+Variant calling and burden tests.
+
+Keywords: rare disease, WGS
+
+Lay summary:
+We look for rare changes in the genome.
+
+GHGA may publish the title, my institution and the lay summary: Yes
+Primary purpose: Research on a specific disease (DS)
+Disease: Early-onset epilepsy
+Is the project for-profit, or funded or carried out with a commercial partner? No
+
+Ethics
+------
+Ethics approval for this project: Approved
+Ethics committee: Ethics Committee of Example University
+Approval date: 2026-03-15
+Reference number: S-123/2026
+
+Data handling and data protection
+---------------------------------
+Where will the data be stored, decrypted and analysed? Cloud
+Cloud provider: Example Cloud
+Region: eu-central-1
+
+Location and specification of the environment:
+A dedicated, encrypted project space.
+
+The data stays encrypted at rest, is processed only on systems under my \
+institution's IT security policy, and is accessible only to me. Confirmed
+Is there a data protection concept for this processing at your institution? Yes
+Data protection officer: name: Dr. Data Protector
+Data protection officer: email: dpo@example.org
+IT security officer: name: IT Security Team
+IT security officer: email: it@example.org
+Project start: 2026-04-01
+Project end: 2028-03-31
+
+Additional information
+----------------------
+Note to the DAC:
+Please grant me access to this data."""
 
 
 def test_requester_emails_different():
@@ -44,3 +140,144 @@ def test_requester_emails_without_contact_email():
     """Test that the LS Login email is shown as the only email without a contact email."""
     text = requester_emails(contact_email=None, ls_login_email="doe@home.org")
     assert text == EMAIL_LINE.format(email="doe@home.org")
+
+
+@pytest.mark.parametrize(
+    "timestamp, day",
+    [
+        (datetime(2026, 3, 14, 23, tzinfo=UTC), "2026-03-15"),  # start of day, winter
+        (datetime(2026, 7, 14, 22, tzinfo=UTC), "2026-07-15"),  # start of day, summer
+        (datetime(2028, 3, 31, 21, 59, 59, 999000, tzinfo=UTC), "2028-03-31"),  # end
+    ],
+    ids=["winter-start", "summer-start", "summer-end"],
+)
+def test_local_day(timestamp: datetime, day: str):
+    """Test that a stored day is shown as the day in Europe/Berlin, not in UTC."""
+    assert local_day(timestamp) == day
+
+
+def make_request_with_form(form, **update):
+    """Make an access request with the given form, IVA and access period."""
+    return make_access_request(
+        UUID("2bd4ec57-41d1-46bb-8ed4-7c2e30c9e0b8"),
+        contact_email="doe@institute.org",
+    ).model_copy(
+        update={
+            "form": form,
+            "iva_id": IVA_ID,
+            # 1 April 2026 to 31 March 2028 in Europe/Berlin
+            "access_starts": datetime(2026, 3, 31, 22, tzinfo=UTC),
+            "access_ends": datetime(2028, 3, 31, 21, 59, 59, 999000, tzinfo=UTC),
+            **update,
+        }
+    )
+
+
+def test_form_answers_full():
+    """Test that every answer of a full form is listed under its section."""
+    access_request = make_request_with_form(FULL_FORM)
+    text = form_answers(
+        access_request=access_request,
+        form=FULL_FORM,
+        full_user_name="Dr. John Doe",
+        email="doe@institute.org",
+    )
+    assert text == FULL_FORM_ANSWERS
+
+
+@pytest.mark.parametrize("note", [None, " \n"], ids=["no-note", "blank-note"])
+def test_form_answers_minimal(note: str | None):
+    """Test that optional answers that were not given are left out."""
+    access_request = make_request_with_form(MINIMAL_FORM, note_to_dac=note)
+    text = form_answers(
+        access_request=access_request,
+        form=MINIMAL_FORM,
+        full_user_name="Dr. John Doe",
+        email="doe@institute.org",
+    )
+    assert "Institution: Example University\n" in text
+    assert "Are you legally responsible for this project" in text
+    assert "(responsible investigator)? Yes\n" in text
+    assert "lay summary: No\n" in text
+    assert "Primary purpose: Health, medical or biomedical research (HMB)" in text
+    assert "commercial partner? Yes\n" in text
+    assert "Ethics approval for this project: Applied for\n" in text
+    assert (
+        "Where will the data be stored, decrypted and analysed? Institutional HPC"
+        in text
+    )
+    assert "at your institution? No\n" in text
+    assert "IT security officer: email: it@example.org\n" in text
+    for label in (
+        "Department or group",
+        "Responsible investigator",
+        "ORCID iD",
+        "Keywords",
+        "Disease",
+        "Ethics committee",
+        "Approval date",
+        "Reference number",
+        "Why not required?",
+        "Cloud provider",
+        "Region",
+        "IT security officer: name",
+        "Additional information",
+    ):
+        assert label not in text
+    assert text.endswith("Project end: 2028-03-31")
+
+
+def test_form_answers_ethics_not_required():
+    """Test that the reason is listed when no ethics approval is required."""
+    ethics = AccessRequestEthics(
+        status=EthicsStatus.NOT_REQUIRED, reason="The data is fully anonymised."
+    )
+    form = MINIMAL_FORM.model_copy(update={"ethics": ethics})
+    text = form_answers(
+        access_request=make_request_with_form(form),
+        form=form,
+        full_user_name="Dr. John Doe",
+        email="doe@institute.org",
+    )
+    assert (
+        "Ethics approval for this project: Not required in my jurisdiction\n\n"
+        "Why not required?\nThe data is fully anonymised.\n\n"
+    ) in text
+
+
+@pytest.mark.parametrize(
+    "texts, choices",
+    [
+        (PURPOSES, ResearchPurpose),
+        (ETHICS_STATUSES, EthicsStatus),
+        (DATA_LOCATIONS, DataLocation),
+    ],
+    ids=["purposes", "ethics-statuses", "data-locations"],
+)
+def test_every_choice_has_a_text(texts: dict, choices: type[StrEnum]):
+    """Test that the emails have a text for every choice the form offers."""
+    assert set(texts) == set(choices)
+
+
+@pytest.mark.parametrize(
+    "notification",
+    [ACCESS_REQUEST_WITH_FORM_CREATED_TO_USER, ACCESS_REQUEST_WITH_FORM_CREATED_TO_DS],
+    ids=["to-user", "to-data-steward"],
+)
+def test_answers_with_braces_are_kept(notification: Notification):
+    """Test that braces in an answer are not taken as placeholders of the email."""
+    answers = "Specific aims:\nCompare {cases} with {0} and {{controls}}."
+    placeholders = dict.fromkeys(
+        (
+            "full_user_name",
+            "dataset_id",
+            "dataset_title",
+            "dac_alias",
+            "dac_email",
+            "requester_emails",
+            "request_url",
+        ),
+        "some value",
+    )
+    text = notification.formatted(**placeholders, form_answers=answers).text
+    assert answers in text
