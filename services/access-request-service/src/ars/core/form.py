@@ -120,7 +120,7 @@ def form_errors(form: AccessRequestForm) -> list[str]:
         bool(COUNTRY_PATTERN.fullmatch(requester.country)),
         "requester.country must be an ISO 3166-1 alpha-2 code like DE",
     )
-    if not requester.is_responsible:
+    if not requester.is_responsible_investigator:
         investigator = requester.responsible_investigator
         require("requester.responsible_investigator", investigator)
         if investigator:
@@ -155,8 +155,8 @@ def form_errors(form: AccessRequestForm) -> list[str]:
         require("ethics.approval_date", ethics.approval_date)
         require_line("ethics.reference", ethics.reference)
     elif ethics.status == EthicsStatus.NOT_REQUIRED:
-        require("ethics.reason", ethics.reason)
-    checker.limit("ethics.reason", ethics.reason, 300)
+        require("ethics.reason_not_required", ethics.reason_not_required)
+    checker.limit("ethics.reason_not_required", ethics.reason_not_required, 300)
 
     handling = form.data_handling
     if handling.location == DataLocation.CLOUD:
@@ -194,7 +194,7 @@ def normalize_form(form: AccessRequestForm) -> AccessRequestForm:
             "department": _blank_to_none(requester.department),
             "orcid": _blank_to_none(requester.orcid),
             "responsible_investigator": None
-            if requester.is_responsible
+            if requester.is_responsible_investigator
             else requester.responsible_investigator,
         }
     )
@@ -216,7 +216,9 @@ def normalize_form(form: AccessRequestForm) -> AccessRequestForm:
             "committee": _blank_to_none(ethics.committee) if approved else None,
             "approval_date": ethics.approval_date if approved else None,
             "reference": _blank_to_none(ethics.reference) if approved else None,
-            "reason": _blank_to_none(ethics.reason) if not_required else None,
+            "reason_not_required": _blank_to_none(ethics.reason_not_required)
+            if not_required
+            else None,
         }
     )
 

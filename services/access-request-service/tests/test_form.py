@@ -176,13 +176,13 @@ def test_request_text_is_optional_and_limited():
         ("ethics", {"reference": "x" * 151}, "ethics.reference must have at most"),
         (
             "ethics",
-            {"status": "not_required", "reason": None},
-            "ethics.reason is required",
+            {"status": "not_required", "reason_not_required": None},
+            "ethics.reason_not_required is required",
         ),
         (
             "ethics",
-            {"status": "not_required", "reason": "x" * 301},
-            "ethics.reason must have at most 300",
+            {"status": "not_required", "reason_not_required": "x" * 301},
+            "ethics.reason_not_required must have at most 300",
         ),
         # data handling
         (
@@ -241,10 +241,16 @@ def test_invalid_form(section: str, changes: dict[str, Any], message: str):
 @pytest.mark.parametrize(
     "section, changes",
     [
-        ("requester", {"is_responsible": True, "responsible_investigator": None}),
+        (
+            "requester",
+            {"is_responsible_investigator": True, "responsible_investigator": None},
+        ),
         ("project", {"purpose": "HMB", "disease": None}),
         ("ethics", {"status": "applied", "committee": None, "reference": None}),
-        ("ethics", {"status": "not_required", "reason": "Anonymised data only."}),
+        (
+            "ethics",
+            {"status": "not_required", "reason_not_required": "Anonymised data only."},
+        ),
         ("data_handling", {"location": "hpc", "cloud_provider": None}),
         ("data_handling", {"location": "other", "cloud_region": None}),
     ],
@@ -280,9 +286,11 @@ def test_full_form_is_kept():
 
 def test_untriggered_follow_ups_are_dropped():
     """Answers to follow-up questions whose trigger was not chosen are not kept."""
-    form = form_with(FULL_FORM, "requester", is_responsible=True)
+    form = form_with(FULL_FORM, "requester", is_responsible_investigator=True)
     form = form_with(form, "project", purpose="HMB")
-    form = form_with(form, "ethics", status="not_required", reason="Anonymous data.")
+    form = form_with(
+        form, "ethics", status="not_required", reason_not_required="Anonymous data."
+    )
     form = form_with(form, "data_handling", location="hpc")
     kept = creation_form(form)
     assert kept["requester"]["responsible_investigator"] is None
@@ -292,13 +300,13 @@ def test_untriggered_follow_ups_are_dropped():
         "committee": None,
         "approval_date": None,
         "reference": None,
-        "reason": "Anonymous data.",
+        "reason_not_required": "Anonymous data.",
     }
     assert kept["data_handling"]["cloud_provider"] is None
     assert kept["data_handling"]["cloud_region"] is None
 
     form = form_with(form, "ethics", status="applied")
-    assert creation_form(form)["ethics"]["reason"] is None
+    assert creation_form(form)["ethics"]["reason_not_required"] is None
 
 
 def test_blank_optional_answers_are_dropped():
