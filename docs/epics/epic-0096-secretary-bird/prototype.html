@@ -1,0 +1,748 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Data Access Request Prototype</title>
+<style>
+  :root { --bg:#fff; --fg:#1d1d1f; --muted:#666; --line:#d8d8dc; --accent:#c4501b; --warn:#9a5b00; --warnbg:#fff4e0; --card:#f7f7f8; --ok:#1d7a46; --err:#b42318; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg:#161618; --fg:#ececee; --muted:#a0a0a6; --line:#3a3a3f; --accent:#f08a4b; --warn:#ffc46b; --warnbg:#3a2a10; --card:#202023; --ok:#7ad19d; --err:#ff8f85; } }
+  :root[data-theme="dark"] { --bg:#161618; --fg:#ececee; --muted:#a0a0a6; --line:#3a3a3f; --accent:#f08a4b; --warn:#ffc46b; --warnbg:#3a2a10; --card:#202023; --ok:#7ad19d; --err:#ff8f85; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.5 system-ui, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 24px 16px 64px; }
+  h1 { font-size: 1.5rem; margin: 0 0 4px; }
+  .lead { color: var(--muted); margin: 0 0 24px; }
+  a { color: var(--accent); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  fieldset { border:1px solid var(--line); border-radius:10px; padding:16px; margin:0 0 16px; }
+  legend { font-weight:600; padding:0 6px; }
+  label { display:block; margin:12px 0 4px; font-weight:500; }
+  .hint { color:var(--muted); font-size:.85rem; font-weight:400; }
+  p.hint { margin:4px 0; }
+  input[type=text], input[type=email], input[type=date], select, textarea { width:100%; padding:8px 10px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--fg); font:inherit; }
+  input[readonly] { background:var(--card); color:var(--muted); }
+  [aria-invalid="true"] { border-color:var(--err) !important; }
+  .copied { box-shadow: inset 3px 0 0 var(--ok); }
+  textarea { resize: vertical; }
+  .count { text-align:right; color:var(--muted); font-size:.8rem; }
+  .row { display:grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .row3 { display:grid; grid-template-columns: 1fr 2fr 2fr; gap: 12px; }
+  @media (max-width: 560px) { .row, .row3 { grid-template-columns: 1fr; } }
+  .check { display:flex; gap:8px; align-items:flex-start; font-weight:400; }
+  .check input { margin-top:4px; }
+  .ok { color:var(--ok); }
+  .hidden { display:none !important; }
+  .sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+  button { background:var(--accent); color:#fff; border:0; border-radius:6px; padding:10px 18px; font:inherit; font-weight:600; cursor:pointer; }
+  button.secondary { background:transparent; color:var(--accent); border:1px solid var(--accent); padding:4px 10px; font-weight:500; }
+  .chips { display:flex; gap:6px; align-items:center; margin-top:6px; }
+  pre { background:var(--card); padding:12px; border-radius:8px; overflow:auto; font-size:.8rem; }
+  .demo { border:1px dashed var(--line); border-radius:8px; padding:8px 12px; margin-bottom:16px; font-size:.85rem; color:var(--muted); display:flex; flex-wrap:wrap; gap:6px 18px; align-items:center; }
+  .demo label { display:inline-flex; gap:6px; align-items:center; margin:0; font-weight:400; }
+  .fid { display:inline-block; min-width:2.2em; margin-right:6px; padding:0 4px; border-radius:4px; background:var(--accent); color:#fff; font-size:.75rem; font-weight:600; text-align:center; vertical-align:1px; }
+  .fid.sub { background:transparent; color:var(--accent); box-shadow:inset 0 0 0 1px var(--accent); }
+  #fidKey .fid { margin:0 4px 0 0; }
+
+  /* Field help */
+  .lab { display:flex; align-items:flex-start; gap:6px; margin:12px 0 4px; position:relative; }
+  .lab > label { margin:0; flex:0 1 auto; }
+  button.help { flex:none; position:relative; width:15px; height:15px; margin-top:4px; padding:0; border-radius:50%; background:transparent; color:var(--muted); border:1px solid currentColor; font-size:.65rem; font-weight:600; line-height:13px; text-align:center; opacity:.75; }
+  button.help::after { content:""; position:absolute; inset:-9px; }
+  button.help:hover, button.help:focus-visible, button.help[aria-expanded="true"] { opacity:1; color:var(--accent); }
+  .help-pop { position:absolute; z-index:20; top:100%; left:0; margin-top:6px; width:min(380px, calc(100vw - 32px)); padding:10px 12px; background:var(--bg); color:var(--fg); border:1px solid var(--line); border-radius:8px; box-shadow:0 4px 14px rgba(0,0,0,.08); font-size:.85rem; font-weight:400; line-height:1.45; }
+  .help-pop p { margin:0 0 6px; }
+  .help-pop p:last-child, .help-pop ul:last-child { margin-bottom:0; }
+  .help-pop ul { margin:0 0 6px; padding-left:18px; }
+
+  /* Reuse banner, errors, examples */
+  .reuse { border:1px solid var(--ok); border-radius:8px; padding:10px 14px; margin:0 0 16px; }
+  .reuse p { margin:0 0 8px; }
+  .reuse button { padding:6px 12px; }
+  .errors { border:2px solid var(--err); border-radius:8px; padding:10px 14px; margin:0 0 16px; }
+  .errors p { margin:0; }
+  .errors ul { margin:6px 0 0; padding-left:20px; }
+  details.ex { margin:4px 0 0; }
+  details.ex summary { cursor:pointer; color:var(--accent); font-size:.85rem; width:fit-content; }
+  details.ex p { background:var(--card); padding:8px 10px; border-radius:6px; font-size:.9rem; margin:6px 0 0; }
+
+  /* ROR type-ahead */
+  .ta { position:relative; }
+  .ta-list { position:absolute; z-index:10; left:0; right:0; top:42px; margin:0; padding:4px; list-style:none; background:var(--bg); border:1px solid var(--line); border-radius:8px; box-shadow:0 6px 20px rgba(0,0,0,.15); max-height:330px; overflow:auto; }
+  .ta-list li { padding:6px 8px; border-radius:6px; cursor:pointer; }
+  .ta-list li[aria-selected="true"], .ta-list li:hover { background:var(--card); }
+  .ta-name { display:block; }
+  .ta-meta { display:block; font-size:.8rem; color:var(--muted); }
+  .ta-manual { border-top:1px solid var(--line); color:var(--muted); font-size:.9rem; }
+  .ta-linked, .ta-note { font-size:.85rem; margin-top:4px; }
+  .ta-note { color:var(--warn); }
+
+  @media print {
+    main { max-width:none; padding:0; }
+    .demo, button, #out, #errors, #reuse, details.ex, .ta-list, .help-pop { display:none !important; }
+    fieldset { break-inside: avoid; }
+    textarea { overflow:hidden; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <div class="demo" id="proto">
+    <span>Prototype controls, not part of the form.</span>
+    <label><input type="checkbox" id="demoPrev"> Applicant has an earlier request</label>
+    <label><input type="checkbox" id="demoFid" checked> Field IDs</label>
+    <span id="fidKey">Every field has its own ID. <span class="fid">B8</span>question, <span class="fid sub">B8a</span>follow-up that only appears after a certain answer to B8.</span>
+  </div>
+
+  <h1>Request access to <span id="dsTitle">a dataset</span></h1>
+  <p class="lead"><span id="dsId"></span>. Filling in this form takes about 10 minutes. The dataset's Data Access Committee (DAC) decides on your request. A request covers one dataset and gives access only to you. For another dataset, send another request. Colleagues who also need the data send their own.</p>
+
+  <div id="reuse" class="reuse hidden" role="region" aria-label="Reuse an earlier request">
+    <p><b>Reuse answers from your earlier request?</b> <span id="reuseText"></span></p>
+    <div id="reuseActions"><button type="button" id="reuseYes">Copy answers</button> <button type="button" class="secondary" id="reuseNo">Start empty</button></div>
+  </div>
+
+  <div id="errors" class="errors hidden" tabindex="-1"></div>
+
+  <form id="f" novalidate>
+    <fieldset id="secA">
+      <legend>A. You</legend>
+      <div class="row">
+        <div><label for="name">Name</label><input type="text" id="name" name="name" value="Jane Researcher" readonly></div>
+        <div><label for="email">Email</label><input type="email" id="email" name="email" value="jane@uni-example.de" readonly></div>
+      </div>
+
+      <label for="institution">Institution <span class="hint">Start typing, then pick from the list.</span></label>
+      <div class="ta">
+        <input type="text" id="institution" name="institution" required autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="institution-list">
+        <ul id="institution-list" class="ta-list" role="listbox" aria-label="Institutions" hidden></ul>
+        <input type="hidden" name="institution_ror">
+        <div class="ta-note"></div><div class="ta-linked"></div><div class="ta-live sr-only" aria-live="polite"></div>
+      </div>
+      <label for="department">Department or group <span class="hint">(optional)</span></label>
+      <input type="text" id="department" name="department">
+      <label for="street">Street and number</label>
+      <input type="text" id="street" name="street" required autocomplete="street-address">
+      <div class="row3">
+        <div><label for="postcode">Postcode</label><input type="text" id="postcode" name="postcode" required autocomplete="postal-code"></div>
+        <div><label for="city">City</label><input type="text" id="city" name="city" required></div>
+        <div><label for="country">Country</label><select id="country" name="country" required><option value="">Choose…</option></select></div>
+      </div>
+
+      <label for="responsible">Are you legally responsible for this project (responsible investigator)?</label>
+      <select id="responsible" name="responsible">
+        <option value="yes">Yes</option>
+        <option value="no">No, I work under a responsible investigator</option>
+      </select>
+      <div id="ri" class="row hidden">
+        <div><label for="ri_name">Responsible investigator: name</label><input type="text" id="ri_name" name="ri_name" required></div>
+        <div><label for="ri_email">Responsible investigator: email</label><input type="email" id="ri_email" name="ri_email" required></div>
+      </div>
+      <label for="orcid">ORCID iD <span class="hint">(optional)</span></label>
+      <input type="text" id="orcid" name="orcid" placeholder="0000-0000-0000-0000" inputmode="text" autocomplete="off">
+      <p class="hint" id="orcidNote" aria-live="polite"></p>
+    </fieldset>
+
+    <fieldset id="secB">
+      <legend>B. Project</legend>
+      <label for="title">Project title</label>
+      <input type="text" id="title" name="title" maxlength="150" required>
+      <label for="aims">Specific aims</label>
+      <textarea id="aims" name="aims" rows="4" maxlength="1000" required></textarea>
+      <details class="ex" data-for="aims"><summary>See an example</summary><p></p></details>
+      <label for="cohort">Data and cohort</label>
+      <textarea id="cohort" name="cohort" rows="4" maxlength="1000" required></textarea>
+      <details class="ex" data-for="cohort"><summary>See an example</summary><p></p></details>
+      <label for="analysis">Analysis plan and use of results</label>
+      <textarea id="analysis" name="analysis" rows="5" maxlength="1500" required></textarea>
+      <details class="ex" data-for="analysis"><summary>See an example</summary><p></p></details>
+      <label for="keywords">Keywords <span class="hint">(optional, up to 5, separated by commas)</span></label>
+      <input type="text" id="keywords" name="keywords" maxlength="200">
+      <label for="lay_summary">Lay summary <span class="hint">For non-specialists.</span></label>
+      <textarea id="lay_summary" name="lay_summary" rows="4" maxlength="1000" required></textarea>
+      <details class="ex" data-for="lay_summary"><summary>See an example</summary><p></p></details>
+      <label class="check"><input type="checkbox" id="publish_ok" name="publish_ok"> GHGA may publish the title, my institution and the lay summary.</label>
+
+      <label for="purpose">Primary purpose</label>
+      <select id="purpose" name="purpose" required>
+        <option value="">Choose…</option>
+        <option value="DS">Research on a specific disease</option>
+        <option value="HMB">Health, medical or biomedical research</option>
+        <option value="POA">Population or ancestry research</option>
+        <option value="MDS">Methods or tool development</option>
+        <option value="OTHER">Other</option>
+      </select>
+      <div id="disease" class="hidden">
+        <label for="disease_in">Disease</label>
+        <input type="text" id="disease_in" name="disease" placeholder="e.g. breast cancer (MONDO:0007254)">
+      </div>
+      <label for="commercial">Is the project for-profit, or funded or carried out with a commercial partner?</label>
+      <select id="commercial" name="commercial" required>
+        <option value="">Choose…</option><option value="no">No</option><option value="yes">Yes</option>
+      </select>
+    </fieldset>
+
+    <fieldset id="secC">
+      <legend>C. Ethics</legend>
+      <label for="ethics">Ethics approval for this project</label>
+      <select id="ethics" name="ethics" required>
+        <option value="">Choose…</option>
+        <option value="approved">Approved</option>
+        <option value="applied">Applied for</option>
+        <option value="not_required">Not required in my jurisdiction</option>
+      </select>
+      <div id="ethicsApproved" class="hidden">
+        <label for="ethics_committee">Ethics committee</label><input type="text" id="ethics_committee" name="ethics_committee">
+        <div class="row">
+          <div><label for="ethics_date">Approval date</label><input type="date" id="ethics_date" name="ethics_date"></div>
+          <div><label for="ethics_ref">Reference number</label><input type="text" id="ethics_ref" name="ethics_ref"></div>
+        </div>
+        <p class="hint">Keep the approval letter at hand. The DAC may ask you for it.</p>
+      </div>
+      <div id="ethicsReason" class="hidden"><label for="ethics_reason">Why not required?</label><input type="text" id="ethics_reason" name="ethics_reason" maxlength="300"></div>
+    </fieldset>
+
+    <fieldset id="secD">
+      <legend>D. Data handling and data protection</legend>
+      <label for="location">Where will the data be stored, decrypted and analysed?</label>
+      <select id="location" name="location" required>
+        <option value="">Choose…</option>
+        <option value="hpc">Institutional HPC or server</option>
+        <option value="workstation">Workstation</option>
+        <option value="cloud">Cloud</option>
+        <option value="other">Other</option>
+      </select>
+      <div id="cloud" class="row hidden">
+        <div><label for="cloud_provider">Cloud provider</label><input type="text" id="cloud_provider" name="cloud_provider"></div>
+        <div><label for="cloud_region">Region</label><input type="text" id="cloud_region" name="cloud_region" placeholder="e.g. eu-central-1"></div>
+      </div>
+      <label for="env_spec">Location and specification of the environment</label>
+      <textarea id="env_spec" name="env_spec" rows="2" maxlength="500" required></textarea>
+      <label class="check"><input type="checkbox" id="security_ok" name="security_ok" required> The data stays encrypted at rest, is processed only on systems under my institution's IT security policy, and is accessible only to me.</label>
+      <label for="dp_concept">Is there a data protection concept for this processing at your institution?</label>
+      <select id="dp_concept" name="dp_concept" required>
+        <option value="">Choose…</option><option value="yes">Yes</option><option value="no">No</option>
+      </select>
+      <div class="row">
+        <div><label for="dpo_name">Data protection officer: name</label><input type="text" id="dpo_name" name="dpo_name" required></div>
+        <div><label for="dpo_email">Data protection officer: email</label><input type="email" id="dpo_email" name="dpo_email" required></div>
+      </div>
+      <div class="row">
+        <div><label for="it_name">IT security officer: name <span class="hint">(optional)</span></label><input type="text" id="it_name" name="it_name"></div>
+        <div><label for="it_email">IT security officer: email</label><input type="email" id="it_email" name="it_email"></div>
+      </div>
+      <div class="row">
+        <div><label for="start">Project start</label><input type="date" id="start" name="start" required></div>
+        <div><label for="end">Project end <span class="hint">(access until then, max. 2 years)</span></label><input type="date" id="end" name="end" required></div>
+      </div>
+      <div class="chips"><span class="hint">Set end date:</span><button type="button" class="secondary" data-years="1">1 year</button><button type="button" class="secondary" data-years="2">2 years</button></div>
+      <p class="hint" id="durNote" aria-live="polite"></p>
+    </fieldset>
+
+    <fieldset id="secE">
+      <legend>E. Additional information</legend>
+      <label for="requester_note">Note to the DAC <span class="hint">(optional)</span></label>
+      <textarea id="requester_note" name="requester_note" rows="3" maxlength="1000"></textarea>
+    </fieldset>
+
+    <button type="submit">Send request</button>
+  </form>
+  <div id="out" class="hidden"><h2>Payload sent to Access Management</h2><pre id="json"></pre></div>
+</main>
+
+<script>
+// prototype: in the portal the dataset ID and title come from the dataset page, name and email from the user's account
+const DATASETS = {
+  default: { id:'GHGAD00000000002', title:'Breast tumour exomes' },
+  example: { id:'GHGAD00000000004', title:'Germline WGS, early breast cancer cohort' },
+};
+
+// prototype: stand-ins when api.ror.org can't be reached (no network, blocked, rate-limited). Fictitious, not real ROR records.
+const DEMO_ORGS = [
+  { id:'demo-1', demo:true, name:'University of Example', aka:'Universität Beispielstadt', city:'Beispielstadt', country:'DE', countryName:'Germany' },
+  { id:'demo-2', demo:true, name:'Musterstadt University Hospital', aka:'Universitätsklinikum Musterstadt', city:'Musterstadt', country:'DE', countryName:'Germany' },
+  { id:'demo-3', demo:true, name:'University of Musterstadt', aka:'Universität Musterstadt', city:'Musterstadt', country:'DE', countryName:'Germany' },
+  { id:'demo-4', demo:true, name:'Example Institute for Cancer Research', aka:'', city:'Beispielstadt', country:'DE', countryName:'Germany' },
+  { id:'demo-5', demo:true, name:'Example Genome Centre', aka:'', city:'Exampleton', country:'GB', countryName:'United Kingdom' },
+];
+// prototype: the applicant's earlier request. Only answers that belong to the person and institution are copied, never the project.
+const PREV = { date:'12 March 2026', dataset:'GHGAD00000000003', values: {
+  institution: DEMO_ORGS[0], department:'Institute of Human Genetics', street:'Beispielweg 5', postcode:'12345', city:'Beispielstadt', country:'DE',
+  responsible:'no', ri_name:'Prof. Dr. Erika Example', ri_email:'erika.example@uni-example.de', orcid:'0000-0002-1825-0097',
+  location:'hpc', env_spec:'Institute HPC cluster in the university data centre; data stored Crypt4GH-encrypted; access via named accounts with 2FA.',
+  dp_concept:'yes', dpo_name:'Dr. Dana Datenschutz', dpo_email:'datenschutz@uni-example.de', it_name:'IT Security Team', it_email:'it-security@uni-example.de',
+} };
+// Field IDs for the proposal (Section 3 and Appendix B). Sections are relettered after removing
+// the dataset-terms and collaboration sections.
+const FID = {
+  name:'A1', email:'A2', institution:'A3', department:'A4', street:'A5', postcode:'A6', city:'A7', country:'A8',
+  responsible:'A9', ri_name:'A9a', ri_email:'A9b', orcid:'A10',
+  title:'B1', aims:'B2', cohort:'B3', analysis:'B4', keywords:'B5', lay_summary:'B6', publish_ok:'B7',
+  purpose:'B8', disease:'B8a', commercial:'B9',
+  ethics:'C1', ethics_committee:'C1a', ethics_date:'C1b', ethics_ref:'C1c', ethics_reason:'C1d',
+  location:'D1', cloud_provider:'D1a', cloud_region:'D1b', env_spec:'D2', security_ok:'D3', dp_concept:'D4',
+  dpo_name:'D5', dpo_email:'D6', it_name:'D7', it_email:'D8', start:'D9', end:'D10',
+  requester_note:'E1' };
+// Fictitious filled-in request, used for ?example (Appendix A) and for the "See an example" hints
+const EX = {
+  name:'Dr. Anna Beispiel', email:'anna.beispiel@uni-musterstadt.de',
+  institution: DEMO_ORGS[1], department:'Department of Gynaecology and Obstetrics', street:'Musterstraße 1', postcode:'12345', city:'Musterstadt', country:'DE',
+  responsible:'no', ri_name:'Prof. Dr. Max Mustermann', ri_email:'max.mustermann@uni-musterstadt.de', orcid:'0000-0002-1825-0097',
+  title:'Germline modifiers of response to neoadjuvant chemotherapy in early breast cancer',
+  aims:'(1) Test whether rare germline variants in DNA-repair and drug-metabolism genes are associated with pathological complete response (pCR) to neoadjuvant chemotherapy. (2) Build and validate a polygenic score for pCR. (3) Test whether candidate variants act through tumour expression of drug-response pathways.',
+  cohort:'Women with early breast cancer treated with neoadjuvant chemotherapy and known pCR status: germline WGS from this dataset (GHGAD00000000004, approx. 1,800 cases). Tumour RNA-seq from the same cohort (GHGAD00000000005) is requested separately for aim 3. Inclusion: ICD-10 C50, neoadjuvant chemotherapy, pCR documented. Replication in our in-house cohort (n = 412, same consent scope).',
+  analysis:'Gene-based rare-variant burden tests (SKAT-O), polygenic score with cross-validation, eQTL-style analysis of candidate variants against tumour expression (needs GHGAD00000000005). No linkage with other external data. Timeline: months 1–6 analysis, 7–12 replication and manuscript. Results are shared with the study PI for interpretation before submission and published in aggregate only.',
+  keywords:'breast cancer, neoadjuvant chemotherapy, germline variants, polygenic score, pCR',
+  lay_summary:'Chemotherapy before surgery shrinks the tumour completely in some women with early breast cancer, but not in others. We want to find out whether inherited differences in the genome help explain this. Knowing this could help doctors choose the right treatment earlier and spare patients treatments that are unlikely to work.',
+  publish_ok:true, purpose:'DS', disease:'breast cancer (MONDO:0007254)', commercial:'no',
+  ethics:'approved', ethics_committee:'Ethics Committee, University of Musterstadt', ethics_date:'2026-03-12', ethics_ref:'123/2026BO2',
+  location:'hpc', security_ok:true,
+  env_spec:'Institute HPC cluster in the university data centre, Musterstadt (ISO 27001); data stored Crypt4GH-encrypted; access via named accounts and 2FA only.',
+  dp_concept:'yes', dpo_name:'Dr. Petra Datenschutz', dpo_email:'datenschutz@uni-musterstadt.de',
+  it_name:'Tom Sicherheit', it_email:'it-security@uni-musterstadt.de', start:'2027-01-01', end:'2027-12-31',
+  requester_note:'An earlier request for this dataset was declined because I sent it from my personal account. This request comes from my university account.',
+};
+
+// ---------- helpers ----------
+const $ = s => document.querySelector(s), f = $('#f'), F = n => f.elements.namedItem(n);
+const show = (el, on) => el.classList.toggle('hidden', !on);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+const fold = s => (s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const matches = (s, q) => !!s && fold(q).split(' ').filter(Boolean).every(t => fold(s).includes(t));
+const iso = d => d.toISOString().slice(0, 10);
+let dataset;
+
+// ---------- countries (ISO 3166-1, names from the browser) ----------
+const CC = 'AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS XK YE YT ZA ZM ZW'.split(' ');
+const regionName = new Intl.DisplayNames(['en'], { type: 'region' });
+F('country').insertAdjacentHTML('beforeend', CC.map(c => [c, regionName.of(c)]).sort((a, b) => a[1].localeCompare(b[1]))
+  .map(([c, n]) => `<option value="${c}">${esc(n)}</option>`).join(''));
+
+// ---------- ROR type-ahead ----------
+// Same endpoint as the ROR typeahead demos (https://ror-community.github.io/ror-typeahead-demos/), without jQuery/typeahead.js.
+// In the portal: send GHGA's ROR Client-Id header, and on any failure leave the field as plain text.
+const ROR_API = 'https://api.ror.org/v2/organizations?query=';
+const rorCache = new Map();
+let rorOffline = false;
+const cleanQuery = q => q.replace(/[+\-=&|<>!(){}[\]^"~*?:\\/]/g, ' ').replace(/\s+/g, ' ').trim();
+
+function fromRor(it, q) {
+  const names = it.names || [];
+  const name = (names.find(n => n.types?.includes('ror_display')) || names[0] || {}).value || it.id;
+  // ROR display names are often English; show the name the person actually typed (e.g. the German one) as a second line
+  const alt = matches(name, q) ? null : names.find(n => n.value !== name && matches(n.value, q));
+  const geo = it.locations?.[0]?.geonames_details || {};
+  return { id: it.id, name, aka: alt?.value || '', city: geo.name || '', country: geo.country_code || '', countryName: geo.country_name || '' };
+}
+
+async function searchOrgs(q, signal) {
+  const key = fold(q);
+  if (rorCache.has(key)) return rorCache.get(key);
+  if (!rorOffline) {
+    try {
+      const r = await fetch(ROR_API + encodeURIComponent(q), { signal });
+      if (!r.ok) throw new Error('ROR ' + r.status);
+      const items = ((await r.json()).items || []).slice(0, 8).map(it => fromRor(it, q));
+      rorCache.set(key, items);
+      return items;
+    } catch (e) {
+      if (e.name === 'AbortError') throw e;
+      rorOffline = true; // prototype: use demo entries from now on
+    }
+  }
+  return DEMO_ORGS.filter(o => matches(o.name, q) || matches(o.aka, q)).map(o => ({ ...o, aka: matches(o.name, q) ? '' : o.aka }));
+}
+
+function linked(wrap) {
+  const out = wrap.querySelector('.ta-linked'), o = wrap._org, input = wrap.querySelector('[role=combobox]');
+  if (o) out.innerHTML = o.demo
+    ? '<span class="ok">Linked to a ROR record</span> <span class="hint">(fictitious demo entry)</span>'
+    : `<span class="ok">Linked to ROR record <a href="${esc(o.id)}" target="_blank" rel="noopener">${esc(o.id.replace('https://ror.org/', ''))}</a></span>`;
+  else if (wrap.dataset.touched && input.value.trim()) out.innerHTML = `<span class="hint">Not linked to ROR. That's fine if it isn't listed.</span>`;
+  else out.textContent = '';
+}
+
+function setOrg(input, o) {
+  const wrap = input.closest('.ta');
+  input.value = o.name;
+  wrap.querySelector('input[type=hidden]').value = o.id;
+  wrap._org = o; wrap.dataset.touched = '1';
+  linked(wrap);
+  wrap._onPick?.(o);
+}
+
+function typeahead(input, onPick) {
+  const wrap = input.closest('.ta'), list = wrap.querySelector('.ta-list'), live = wrap.querySelector('.ta-live'),
+        note = wrap.querySelector('.ta-note'), ror = wrap.querySelector('input[type=hidden]');
+  let items = [], active = -1, timer, ctrl;
+  wrap._onPick = onPick;
+  const opts = () => [...list.querySelectorAll('[role=option]')];
+  const close = () => { list.hidden = true; input.setAttribute('aria-expanded', 'false'); input.removeAttribute('aria-activedescendant'); active = -1; };
+  const mark = () => opts().forEach((o, i) => {
+    o.setAttribute('aria-selected', String(i === active));
+    if (i === active) { input.setAttribute('aria-activedescendant', o.id); o.scrollIntoView({ block: 'nearest' }); }
+  });
+  const render = () => {
+    const typed = input.value.trim();
+    list.innerHTML = items.map((o, i) => {
+      const meta = [o.aka && `Also called ${o.aka}`, [o.city, o.countryName].filter(Boolean).join(', ')].filter(Boolean).join('. ');
+      return `<li role="option" id="${list.id}-${i}" data-i="${i}" aria-selected="false"><span class="ta-name">${esc(o.name)}</span>${meta ? `<span class="ta-meta">${esc(meta)}</span>` : ''}</li>`;
+    }).join('') + `<li role="option" id="${list.id}-typed" data-i="-1" aria-selected="false" class="ta-manual">${items.length ? 'Not in the list? ' : 'No match in ROR. '}Use "${esc(typed)}" as typed</li>`;
+    list.hidden = false; input.setAttribute('aria-expanded', 'true'); active = -1;
+    live.textContent = items.length ? `${items.length} suggestions` : 'No suggestions';
+  };
+  const choose = li => {
+    const i = +li.dataset.i;
+    if (i >= 0) setOrg(input, items[i]);
+    else { wrap._org = null; ror.value = ''; wrap.dataset.touched = '1'; linked(wrap); }
+    close();
+  };
+  input.addEventListener('input', () => {
+    if (ror.value) { ror.value = ''; wrap._org = null; } // edited after picking: no longer that ROR record
+    linked(wrap);
+    clearTimeout(timer); ctrl?.abort();
+    const q = cleanQuery(input.value);
+    if (q.length < 2) { close(); return; }
+    timer = setTimeout(async () => {
+      ctrl = new AbortController();
+      try { items = await searchOrgs(q, ctrl.signal); } catch { return; }
+      if (q !== cleanQuery(input.value) || document.activeElement !== input) return;
+      note.textContent = rorOffline ? "Couldn't reach ROR, so these are demo entries (prototype only)." : '';
+      render();
+    }, 250);
+  });
+  input.addEventListener('keydown', e => {
+    if (list.hidden) return;
+    const n = opts().length;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); active = (active + (e.key === 'ArrowDown' ? 1 : -1) + n) % n; mark(); }
+    else if (e.key === 'Enter') { e.preventDefault(); choose(opts()[active >= 0 ? active : n - 1]); }
+    else if (e.key === 'Escape') close();
+  });
+  input.addEventListener('blur', () => { close(); wrap.dataset.touched = '1'; linked(wrap); });
+  list.addEventListener('mousedown', e => e.preventDefault());
+  list.addEventListener('click', e => { const li = e.target.closest('[role=option]'); if (li) choose(li); });
+}
+
+function applyOrg(o) { // ROR record of the applicant's institution fills city and country
+  const city = F('city'), country = F('country');
+  if (o.city && (!city.value || city.dataset.auto)) { city.value = o.city; city.dataset.auto = '1'; }
+  if (o.country && [...country.options].some(op => op.value === o.country) && (!country.value || country.dataset.auto)) { country.value = o.country; country.dataset.auto = '1'; }
+  F('ethics_committee').placeholder = `e.g. Ethics committee of ${o.name}`;
+}
+typeahead(F('institution'), applyOrg);
+F('city').addEventListener('input', () => delete F('city').dataset.auto);
+F('country').addEventListener('change', () => delete F('country').dataset.auto);
+
+// ---------- dataset (no dataset-specific terms yet) ----------
+function setDataset(key) {
+  dataset = DATASETS[key];
+  const t = $('#dsTitle'); if (t) t.textContent = dataset.title;
+  $('#dsId').textContent = dataset.id;
+}
+
+// ---------- ORCID check digit (ISO 7064 11,2) ----------
+function orcid(v) {
+  const m = v.trim().replace(/^https?:\/\/(www\.)?orcid\.org\//i, '').toUpperCase().match(/^(\d{4})-?(\d{4})-?(\d{4})-?(\d{3}[\dX])$/);
+  if (!m) return null;
+  const s = m.slice(1).join('');
+  let t = 0; for (const c of s.slice(0, 15)) t = (t + +c) * 2;
+  const r = (12 - t % 11) % 11;
+  return (r === 10 ? 'X' : String(r)) === s[15] ? m.slice(1).join('-') : false;
+}
+F('orcid').addEventListener('change', () => {
+  const el = F('orcid'), v = el.value.trim(), r = v ? orcid(v) : null, note = $('#orcidNote');
+  el.setCustomValidity('');
+  if (!v) note.textContent = '';
+  else if (r) { el.value = r; note.innerHTML = `<span class="ok">Valid ORCID iD.</span> <a href="https://orcid.org/${r}" target="_blank" rel="noopener">Open the record</a> to check it's yours.`; }
+  else {
+    const msg = r === false ? "This ORCID iD has a typo somewhere: the last character doesn't match the others." : 'An ORCID iD has 16 characters, like 0000-0002-1825-0097.';
+    el.setCustomValidity(msg); note.textContent = msg;
+  }
+});
+
+// ---------- dates ----------
+function dates() {
+  const s = F('start').value, e = F('end'), note = $('#durNote');
+  e.setCustomValidity('');
+  e.min = s || '';
+  if (s) { const mx = new Date(s); mx.setFullYear(mx.getFullYear() + 2); e.max = iso(mx); } else e.removeAttribute('max');
+  if (!s || !e.value) { note.textContent = ''; return; }
+  if (e.value < s) e.setCustomValidity('The end date is before the start date.');
+  else if (e.value > e.max) e.setCustomValidity(`Access can last at most 2 years. Choose ${e.max} or earlier.`);
+  const months = Math.round((new Date(e.value) - new Date(s)) / 864e5 / 30.44);
+  note.textContent = e.validationMessage || `Access for about ${months} month${months === 1 ? '' : 's'}.`;
+}
+F('start').addEventListener('change', dates); F('end').addEventListener('change', dates);
+for (const b of document.querySelectorAll('[data-years]')) b.onclick = () => {
+  const s = F('start').value; if (!s) { F('start').focus(); return; }
+  const d = new Date(s); d.setFullYear(d.getFullYear() + +b.dataset.years); d.setDate(d.getDate() - 1);
+  F('end').value = iso(d); dates();
+};
+if (!F('start').value) { F('start').value = iso(new Date()); dates(); }
+
+// ---------- reuse an earlier request ----------
+function fill(values, mark) {
+  for (const [k, v] of Object.entries(values)) {
+    if (k === 'institution') { setOrg(F('institution'), v); if (mark) F('institution').classList.add('copied'); continue; }
+    const el = F(k); if (!el) continue;
+    if (el.type === 'checkbox') el.checked = v; else el.value = v;
+    el.dispatchEvent(new Event('change')); el.dispatchEvent(new Event('input'));
+    if (mark) el.classList.add('copied');
+  }
+}
+$('#reuseText').textContent = `You asked for ${PREV.dataset} on ${PREV.date}. We can copy your institution, responsible investigator, ORCID iD and data handling answers. Nothing about the project is copied.`;
+$('#demoPrev').onchange = () => show($('#reuse'), $('#demoPrev').checked);
+$('#reuseYes').onclick = () => {
+  fill(PREV.values, true);
+  $('#reuseActions').remove();
+  $('#reuse p').textContent = `Copied from your request of ${PREV.date}. Copied answers have a green edge. Check that they're still correct.`;
+};
+$('#reuseNo').onclick = () => { show($('#reuse'), false); $('#demoPrev').checked = false; };
+f.addEventListener('input', e => { e.target.classList?.remove('copied'); e.target.removeAttribute?.('aria-invalid'); });
+f.addEventListener('change', e => e.target.removeAttribute?.('aria-invalid'));
+
+// ---------- field help ----------
+// One description per field, behind the ? next to its label. Lines starting with "- " become a list.
+const HELP = {
+  name: [`Taken from your GHGA account, so you can't change it here.`,
+    `Access is granted to this account only. If this isn't the account that should get access, stop here and sign in with the right one.`],
+  email: [`The email address of your GHGA account. GHGA and the DAC use it to contact you about this request.`,
+    `Check that this is the account you'll use to download the data. Access can't be moved to another account later.`],
+  institution: [`The organisation you work for and carry out the project at, usually a university, university hospital or research institute. Your department goes in the next field.`,
+    `Start typing and pick your institution from the list. The suggestions come from the Research Organization Registry (ROR), a public directory of research organisations. Picking from the list links your request to the ROR record and fills in city and country.`,
+    `If your institution isn't listed, choose "Use as typed". The DAC then checks the name by hand.`],
+  department: [`Your department, institute, clinic or research group within the institution, for example "Institute of Human Genetics".`,
+    `In a large institution, this tells the DAC where the work happens.`],
+  street: [`Street and building number of your institution's official address, not your home address.`,
+    `ROR doesn't store street addresses, so this field isn't filled in for you.`],
+  postcode: [`Postcode of your institution's address.`],
+  city: [`City of your institution's address. It's filled in when you pick your institution from the list, and you can correct it.`],
+  country: [`Country of your institution's address. It's filled in when you pick your institution from the list.`,
+    `The country matters because data protection rules differ between countries, for example inside and outside the EU.`],
+  responsible: [`The responsible investigator is legally accountable for the project and for how the data is used. This is usually a group leader, principal investigator or professor.`,
+    `Choose Yes if that's you. If you're a PhD student, postdoc or staff member working on someone else's project, choose No and give their details.`],
+  ri_name: [`Full name of the person legally accountable for the project, with their academic title if they use one.`,
+    `The DAC may contact them to confirm that they support this request.`],
+  ri_email: [`Their institutional email address, not a private one.`],
+  orcid: [`An ORCID iD is a free, permanent identifier for researchers, with 16 characters like 0000-0002-1825-0097. It helps the DAC find your publications and tell you apart from people with similar names.`,
+    `The form checks the last character, which catches most typos. If you don't have an ORCID iD, you can register at orcid.org or leave this empty.`],
+  title: [`A short, descriptive title for the project, up to 150 characters.`,
+    `If you agree to publication further down, GHGA may publish this title, so leave out confidential details.`],
+  aims: [`What the project wants to find out, as concrete research questions or hypotheses. Numbered aims work well.`,
+    `The DAC checks your aims against the conditions under which the data was collected. Vague aims such as "study genetic variation" make that hard and often lead to follow-up questions.`],
+  cohort: [`Which data from this dataset you'll analyse and why you need it. Include:`,
+    `- inclusion and exclusion criteria`,
+    `- roughly how many individuals or samples you'll use`,
+    `- any other data you'll combine it with`,
+    `Define the cohort by clinical criteria, for example HPO, ORPHA or ERN codes, not by a data freeze.`],
+  analysis: [`How you'll work with the data. Include:`,
+    `- the methods and tools you'll use`,
+    `- whether you'll link the data with other data`,
+    `- a rough timeline`,
+    `- how you'll share results, for example publications or talks, and whether only aggregate results leave your environment`],
+  keywords: [`Up to five terms that describe the project, separated by commas, for example a disease, a method or a data type.`],
+  lay_summary: [`A short description that someone without a scientific background can follow: what you want to find out, why it matters, and how this data helps.`,
+    `Avoid jargon and abbreviations. Three to six sentences are usually enough. If you agree to publication below, GHGA may publish this summary.`],
+  publish_ok: [`GHGA may publish the project title, your institution and the lay summary so the public can see how the data is used. Your name and the rest of the request aren't part of this.`,
+    `Agreeing is voluntary and doesn't affect the DAC's decision.`],
+  purpose: [`The main reason you need the data. Pick the option that fits best:`,
+    `- Research on a specific disease: the project is about one disease or group of diseases.`,
+    `- Health, medical or biomedical research: broader health research, not limited to one disease.`,
+    `- Population or ancestry research: population history or genetic ancestry.`,
+    `- Methods or tool development: building or testing methods, software or pipelines.`,
+    `The DAC checks this against the conditions under which the data was collected.`],
+  disease: [`The disease or group of diseases the project is about.`,
+    `If you can, add an ontology code such as MONDO, ORPHA or ICD-10, for example "breast cancer (MONDO:0007254)". A code makes it easier for the DAC to match your project to the consent.`],
+  commercial: [`Answer Yes if a company is involved in any way: the project is for-profit, a company funds it or takes part in it, or the results will feed into a commercial product or service.`,
+    `Some data may only be used for non-commercial research, so the DAC needs to know. If you're unsure, answer Yes and explain in the note at the end of the form.`],
+  ethics: [`Whether an ethics committee (also called an institutional review board, IRB) has approved this project.`,
+    `- Approved: you have the approval and can give its details.`,
+    `- Applied for: you've applied but have no decision yet. The DAC may wait for the approval before granting access.`,
+    `- Not required: the rules where you work don't require approval for this project. You'll be asked why.`],
+  ethics_committee: [`Name of the committee that approved the project, for example the ethics committee of your university or medical faculty.`],
+  ethics_date: [`The date on the approval letter.`],
+  ethics_ref: [`The reference or file number on the approval letter. The DAC may ask you for a copy of the letter.`],
+  ethics_reason: [`Explain briefly why this project needs no ethics approval where you work. If you can, refer to the rule or to a written statement from your ethics committee.`],
+  location: [`Where the data will be once you've downloaded and decrypted it.`,
+    `- Institutional HPC or server: a cluster or server run by your institution's IT.`,
+    `- Workstation: a single computer, such as a desktop in your office.`,
+    `- Cloud: a commercial or academic cloud service. You'll be asked for the provider and region.`,
+    `The DAC uses this to judge whether the data will be protected well enough.`],
+  cloud_provider: [`The company or organisation that runs the cloud service, for example a commercial provider or the de.NBI Cloud.`],
+  cloud_region: [`The data centre region where the data will be stored, as the provider names it, for example eu-central-1 (Frankfurt).`,
+    `The region tells the DAC which country's laws apply to the data.`],
+  env_spec: [`Describe the system where the data will be stored and analysed:`,
+    `- who runs it and where it is`,
+    `- how access is controlled, for example named accounts and two-factor authentication`,
+    `- how the data is protected, for example Crypt4GH encryption at rest, or certifications such as ISO 27001`,
+    `A few sentences are enough. Your IT department can help.`],
+  security_ok: [`By ticking this, you confirm that the data is encrypted whenever it's stored, is only processed on systems covered by your institution's IT security policy, and can't be accessed by anyone but you.`,
+    `If you can't confirm all of this, talk to your IT department before sending the request.`],
+  dp_concept: [`A data protection concept describes how personal data is handled: which data, for what purpose, who has access, and which technical and organisational measures protect it.`,
+    `Many institutions have one for research computing. Your data protection officer can tell you whether it covers this project.`],
+  dpo_name: [`The data protection officer at your institution. You'll usually find them on your institution's website under data protection (Datenschutz).`,
+    `The DAC may contact them about how the data will be handled.`],
+  dpo_email: [`The official address of the data protection officer or office. Many institutions use a shared mailbox for this.`],
+  it_name: [`The person or team responsible for IT security at your institution, or for the system you'll use.`,
+    `Optional, but it helps if the DAC has technical questions.`],
+  it_email: [`Their email address, or the address of your IT security team.`],
+  start: [`The date from which you need access, usually today or the planned start of your analysis.`],
+  end: [`The date until which you need access. Access ends on this date and can last at most two years.`,
+    `If the project takes longer, send a new request before access ends.`],
+  requester_note: [`Anything that helps the DAC understand this request and doesn't fit elsewhere. For example:`,
+    `- an earlier request was declined because you used the wrong account, and this request comes from the right one`,
+    `- you're also requesting a related dataset`,
+    `- a company is involved and you want to explain how`,
+    `Leave it empty if there's nothing to add.`],
+};
+
+function helpHtml(parts) {
+  let html = '', list = [];
+  const flush = () => { if (list.length) html += `<ul>${list.map(li => `<li>${esc(li)}</li>`).join('')}</ul>`; list = []; };
+  for (const p of parts) { if (p.startsWith('- ')) list.push(p.slice(2)); else { flush(); html += `<p>${esc(p)}</p>`; } }
+  flush();
+  return html;
+}
+
+// Each label gets a ? button. Hover shows the description on devices with a mouse; click or Enter pins it open.
+for (const [name, parts] of Object.entries(HELP)) {
+  const el = F(name), lab = el?.labels?.[0];
+  if (!lab) continue;
+  const wrap = document.createElement('div');
+  wrap.className = 'lab';
+  lab.before(wrap); wrap.append(lab);
+  wrap.insertAdjacentHTML('beforeend', `<button type="button" class="help" aria-expanded="false" aria-controls="help-${name}" aria-label="About this field: ${esc(labelText(el))}">?</button>`
+    + `<div class="help-pop" id="help-${name}" hidden>${helpHtml(parts)}</div>`);
+}
+
+const canHover = matchMedia('(hover: hover)').matches;
+let helpTimer;
+function openHelp(btn, pin) {
+  const pop = document.getElementById(btn.getAttribute('aria-controls'));
+  document.querySelectorAll('.help-pop:not([hidden])').forEach(p => { if (p !== pop) closeHelp(p); });
+  pop.hidden = false; pop.style.left = '0px';
+  if (pin) pop.dataset.pinned = '1';
+  btn.setAttribute('aria-expanded', 'true');
+  const over = pop.getBoundingClientRect().right - (document.documentElement.clientWidth - 12);
+  if (over > 0) pop.style.left = -over + 'px';
+}
+function closeHelp(pop) {
+  pop.hidden = true; delete pop.dataset.pinned;
+  document.querySelector(`[aria-controls="${pop.id}"]`).setAttribute('aria-expanded', 'false');
+}
+document.addEventListener('click', e => {
+  const btn = e.target.closest('.help');
+  if (btn) {
+    const pop = document.getElementById(btn.getAttribute('aria-controls'));
+    if (pop.dataset.pinned) closeHelp(pop); else openHelp(btn, true);
+    return;
+  }
+  if (!e.target.closest('.help-pop')) document.querySelectorAll('.help-pop:not([hidden])').forEach(closeHelp);
+});
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  const open = document.querySelector('.help-pop:not([hidden])');
+  if (open) { closeHelp(open); document.querySelector(`[aria-controls="${open.id}"]`).focus(); }
+});
+if (canHover) {
+  const later = pop => { clearTimeout(helpTimer); helpTimer = setTimeout(() => { if (!pop.dataset.pinned) closeHelp(pop); }, 200); };
+  document.addEventListener('mouseover', e => {
+    const btn = e.target.closest('.help'), pop = e.target.closest('.help-pop');
+    if (btn) { clearTimeout(helpTimer); if (btn.getAttribute('aria-expanded') !== 'true') openHelp(btn, false); }
+    else if (pop) clearTimeout(helpTimer);
+  });
+  document.addEventListener('mouseout', e => {
+    const from = e.target.closest('.help, .help-pop'); if (!from) return;
+    if (e.relatedTarget && from.parentElement.contains(e.relatedTarget) && e.relatedTarget.closest('.help, .help-pop')) return;
+    const pop = from.classList.contains('help-pop') ? from : document.getElementById(from.getAttribute('aria-controls'));
+    later(pop);
+  });
+}
+
+// ---------- field IDs ----------
+function badges() {
+  f.querySelectorAll('.fid').forEach(b => b.remove());
+  show($('#fidKey'), $('#demoFid').checked);
+  if (!$('#demoFid').checked) return;
+  const done = new Set();
+  for (const el of f.querySelectorAll('[name]')) {
+    const id = FID[el.name];
+    const lab = el.labels?.[0] || el.closest('label');
+    if (!id || !lab || done.has(lab)) continue;
+    const parent = id.match(/^([A-Z]\d+)[a-z]$/)?.[1];
+    lab.insertAdjacentHTML('afterbegin', parent
+      ? `<span class="fid sub" title="Follow-up to ${parent}">${id}</span>`
+      : `<span class="fid">${id}</span>`);
+    done.add(lab);
+  }
+}
+$('#demoFid').onchange = badges;
+
+// ---------- wiring ----------
+F('responsible').onchange = () => show($('#ri'), F('responsible').value === 'no');
+F('purpose').onchange = () => show($('#disease'), F('purpose').value === 'DS');
+F('ethics').onchange = () => { show($('#ethicsApproved'), F('ethics').value === 'approved'); show($('#ethicsReason'), F('ethics').value === 'not_required'); };
+F('location').onchange = () => show($('#cloud'), F('location').value === 'cloud');
+for (const d of document.querySelectorAll('details.ex')) d.querySelector('p').textContent = EX[d.dataset.for];
+
+// ---------- submit ----------
+function labelText(el) {
+  const lab = el.labels?.[0]; if (!lab) return el.name;
+  const c = lab.cloneNode(true); c.querySelectorAll('.hint, .fid, input').forEach(x => x.remove());
+  const t = c.textContent.replace(/\s+/g, ' ').trim();
+  return t.length > 70 ? t.slice(0, 68) + '…' : t;
+}
+f.onsubmit = e => {
+  e.preventDefault();
+  const visible = el => el.name && el.type !== 'hidden' && !el.closest('.hidden');
+  const empty = el => el.type === 'checkbox' ? !el.checked : !el.value.trim();
+  const bad = [...f.elements].filter(el => visible(el) && ((el.required && empty(el)) || !el.checkValidity()));
+  for (const el of f.elements) el.removeAttribute('aria-invalid');
+  const box = $('#errors');
+  if (bad.length) {
+    bad.forEach(el => el.setAttribute('aria-invalid', 'true'));
+    box.innerHTML = `<p><b>${bad.length === 1 ? 'One answer needs' : bad.length + ' answers need'} attention before you can send the request.</b></p><ul>${
+      bad.map(el => `<li><a href="#${el.id}">${esc(labelText(el))}</a>${!empty(el) && el.validationMessage ? ': ' + esc(el.validationMessage) : ''}</li>`).join('')}</ul>`;
+    show(box, true); box.focus(); box.scrollIntoView({ behavior: 'smooth' });
+    return;
+  }
+  show(box, false);
+  const data = { dataset: dataset.id, submitted: new Date().toISOString() };
+  for (const el of f.elements) {
+    if (!el.name || el.closest('.hidden')) continue;
+    if (el.type === 'checkbox') { if (el.checked) data[el.name] = true; } else if (el.value.trim()) data[el.name] = el.value.trim();
+  }
+  if (data.keywords) data.keywords = data.keywords.split(',').map(s => s.trim()).filter(Boolean).slice(0, 5);
+  $('#json').textContent = JSON.stringify(data, null, 2);
+  show($('#out'), true);
+  $('#out').scrollIntoView({ behavior: 'smooth' });
+};
+$('#errors').addEventListener('click', e => {
+  const a = e.target.closest('a'); if (!a) return;
+  e.preventDefault(); const el = document.getElementById(a.getAttribute('href').slice(1));
+  el.scrollIntoView({ block: 'center' }); el.focus({ preventScroll: true });
+});
+
+// live character counters
+for (const t of f.querySelectorAll('textarea, input[maxlength]')) {
+  const c = document.createElement('div'); c.className = 'count';
+  const upd = () => c.textContent = `${t.value.length} / ${t.maxLength}`;
+  t.after(c); t.addEventListener('input', upd); upd();
+}
+setDataset('default');
+badges();
+
+// ?example fills a realistic, fictitious request (used for Appendix A of the proposal)
+if (new URLSearchParams(location.search).has('example')) {
+  setDataset('example');
+  document.querySelector('h1').textContent = 'Appendix A: Example request (filled in)';
+  document.querySelector('.lead').textContent = 'Fictitious example. Orange badges give the field IDs used in Section 3 and Appendix B. Every field has its own ID. Outlined badges mark follow-up fields, which only appear after a certain answer and carry the number of that question plus a letter (B8a follows B8). They are shown as they appear for this request.';
+  $('#demoFid').checked = true;
+  fill(EX);
+  document.querySelectorAll('details.ex').forEach(d => d.classList.add('hidden'));
+  badges();
+  for (const t of f.querySelectorAll('textarea')) t.style.height = t.scrollHeight + 4 + 'px';
+}
+</script>
+</body>
+</html>
