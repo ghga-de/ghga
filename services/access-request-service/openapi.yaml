@@ -451,10 +451,6 @@ components:
           description: The planned analysis of the data
           title: Analysis
           type: string
-        cohort:
-          description: Description of the cohort to be studied
-          title: Cohort
-          type: string
         commercial:
           description: Whether the research is commercial
           title: Commercial
@@ -489,7 +485,6 @@ components:
       required:
       - title
       - aims
-      - cohort
       - analysis
       - lay_summary
       - publication_consent

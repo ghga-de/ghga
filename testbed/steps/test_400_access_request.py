@@ -59,7 +59,6 @@ ACCESS_REQUEST_FORM: dict[str, Any] = {
     "project": {
         "title": "Germline variants and response to chemotherapy",
         "aims": "Find germline variants associated with complete response.",
-        "cohort": "Whole genomes of the patients in the test dataset.",
         "analysis": "Association tests, with the results published.",
         "keywords": ["germline variants", "chemotherapy"],
         "lay_summary": "We look for inherited differences that change how tumours"

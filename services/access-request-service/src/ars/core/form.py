@@ -133,7 +133,6 @@ def form_errors(form: AccessRequestForm) -> list[str]:
     project = form.project
     require_line("project.title", project.title)
     require_text("project.aims", project.aims, 1000)
-    require_text("project.cohort", project.cohort, 1000)
     require_text("project.analysis", project.analysis, 1500)
     require_text("project.lay_summary", project.lay_summary, 1000)
     keywords = project.keywords
