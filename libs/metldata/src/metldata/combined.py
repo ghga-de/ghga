@@ -35,8 +35,9 @@ from metldata.load.api import rest_api_factory as load_rest_api_factory
 @asynccontextmanager
 async def get_app(config: Config) -> AsyncGenerator[FastAPI]:
     """Get the FastAPI app for artifacts loading and browsing."""
-    # The OpenTelemetry setup replaces `fastapi.FastAPI` after this module bound
-    # `FastAPI`, so look the class up here to get the instrumented one.
+    # When using OpenTelemetry, FastAPI is replaced with an instrumented version on the
+    # module level. Instantiating directly from the imported `FastAPI` would create an
+    # uninstrumented version based on the original class
     app = fastapi.FastAPI(
         title="Artifacts Loader and Browser API",
         description="Load and browse artifacts user-accessible API.",

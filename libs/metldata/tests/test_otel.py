@@ -13,9 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Test that the API command sets up OpenTelemetry."""
-
-import inspect
+"""Test that the API is traced by the FastAPI instrumentor."""
 
 import pytest
 
@@ -24,7 +22,6 @@ from hexkit.opentelemetry.testutils import (  # noqa: F401
     otel_fixture,
     otel_provider_fixture,
 )
-from metldata.cli import run_api
 from metldata.combined import get_app
 from metldata.config import Config
 from tests.fixtures.load.joint import JointFixture, joint_fixture  # noqa: F401
