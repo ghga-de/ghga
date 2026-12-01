@@ -231,14 +231,34 @@ class Interrogator(InterrogatorPort):
             reason = getattr(err, "reason", None) or "Unexpected error"
             # Errors in .report_failure() are logged without re-raising, because
             #  the solution to the error is simply to move on to the next file
-            await self.report_failure(file_id=file.id, reason=reason)
+            if not await self.report_failure(file_id=file.id, reason=reason):
+                # Without a report, the file is only freed by a release
+                await self._release_file(file_id=file.id)
         except self.InconclusiveError as err:
+            # This includes a refused renewal, after which the work was cancelled
             log.warning(
                 "File %s: Unable to conclusively process file - will retry later. Reason: %s",
                 file.id,
                 err,
             )
+            await self._release_file(file_id=file.id)
         return True
+
+    async def _release_file(self, *, file_id: UUID4) -> None:
+        """Hand the file back, so it can be claimed again after a backoff.
+
+        Errors are logged but not raised, so they neither replace the error that
+        ended the work on the file nor stop DHFS. The file then waits out its lease.
+        """
+        try:
+            await self._central_client.release_file(file_id=file_id)
+        except Exception as err:
+            log.warning(
+                "File %s: Unable to release the file - it can be claimed again once"
+                + " its lease expires. Reason: %s",
+                file_id,
+                err,
+            )
 
     async def _check_file_is_in_inbox(self, *, file: FileUpload) -> None:
         """Verify that the file exists in the inbox before processing it.
@@ -1015,7 +1035,8 @@ class Interrogator(InterrogatorPort):
         whether the Central API accepted it.
 
         Submission errors are logged but not raised, so that the round ends
-        normally and DHFS goes on to claim the next file.
+        normally and DHFS goes on to claim the next file. The caller releases the
+        file when the report did not reach the Central API.
         """
         report = InterrogationReport(
             file_id=file_id,
@@ -1032,15 +1053,16 @@ class Interrogator(InterrogatorPort):
         except ConnectionFailedError as err:
             log.error(
                 "File %s: Unable to reach the GHGA Central API while submitting the"
-                + " file processing report. DHFS will try re-processing this file later.",
+                + " file processing report. The file will be released, so it can be"
+                + " processed again after a backoff.",
                 file_id,
                 extra={"err_msg": str(err)},
             )
         except CentralClientPort.CentralAPIError as err:
             log.error(
                 "File %s: The GHGA Central API returned an error response while"
-                + " submitting the file processing report."
-                + " DHFS will try re-processing this file later.",
+                + " submitting the file processing report. The file will be released,"
+                + " so it can be processed again after a backoff.",
                 file_id,
                 extra={"err_msg": str(err)},
             )
@@ -1049,7 +1071,8 @@ class Interrogator(InterrogatorPort):
             #  to move on to the next file.
             log.error(
                 "File %s: Failed to submit file processing report to GHGA Central."
-                + " DHFS will try re-processing this file later.",
+                + " The file will be released, so it can be processed again after a"
+                + " backoff.",
                 file_id,
                 extra={"err_msg": str(err)},
             )

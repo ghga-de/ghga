@@ -33,12 +33,17 @@ from dhfs.core.models import FileUpload
 from dhfs.ports.outbound.central import CentralClientPort
 from dhfs.ports.outbound.interrogator import InterrogatorPort
 from dhfs.ports.outbound.s3 import S3ClientPort
-from ghga_service_commons.http.mock_api import fail_to_connect, respond
+from ghga_service_commons.http.mock_api import (
+    ResponseHandler,
+    fail_to_connect,
+    respond,
+)
 from tests.fixtures.central_api import CentralApiMock
 from tests.fixtures.joint import JointFixture
 from tests.fixtures.utils import (
     EncryptedObject,
     get_encrypted_object,
+    make_file_upload,
     upload_encrypted_object,
 )
 
@@ -298,8 +303,11 @@ async def test_file_not_in_inbox(joint_fixture: JointFixture, caplog):
         caplog.clear()
         claimed_a_file = await joint_fixture.interrogator.interrogate_new_files()
     assert err_msg in caplog.text
-    # The round still counts, because the file stays leased to this instance
+    # The round still counts, because the file was claimed
     assert claimed_a_file
+
+    # The file was released, so it can be claimed again after a backoff
+    assert joint_fixture.central_api.released_file_ids == [str(file_upload.id)]
 
 
 async def test_file_decryption_error(joint_fixture: JointFixture):
@@ -454,6 +462,9 @@ async def test_etag_doesnt_match_local_md5(
     assert "Unable to conclusively process file - will retry later." in caplog.text
     assert not joint_fixture.central_api.submitted_reports
     assert "Encrypted content checksum did not match the expected value." in caplog.text
+
+    # Verify the file was released instead of waiting out its lease
+    assert joint_fixture.central_api.released_file_ids == [str(file_upload.id)]
 
     # Verify the interrogation bucket is empty after cleanup
     interrogation_files = await s3_client.list_files_in_interrogation_bucket()
@@ -736,10 +747,10 @@ async def test_inbox_check_s3_errors_are_translated(joint_fixture: JointFixture)
 async def test_inbox_check_retryable_s3_errors_do_not_stop_dhfs(
     joint_fixture: JointFixture,
 ):
-    """A non-critical S3 failure becomes InconclusiveError, so DHFS moves on to the
-    next file.
+    """A non-critical S3 failure becomes InconclusiveError, so DHFS releases the
+    file and moves on to the next one.
     """
-    await _stage_files(joint_fixture, count=2)
+    file_uploads = await _stage_files(joint_fixture, count=2)
     interrogator = cast(Interrogator, joint_fixture.interrogator)
     seen = 0
 
@@ -756,6 +767,11 @@ async def test_inbox_check_retryable_s3_errors_do_not_stop_dhfs(
 
     # Both files were attempted: the first failure did not stop DHFS
     assert seen == 2
+
+    # Both files were released, in the order they were claimed
+    assert joint_fixture.central_api.released_file_ids == [
+        str(file_upload.id) for file_upload in file_uploads
+    ]
 
 
 async def test_live_part_tasks_stay_within_the_budget(joint_fixture: JointFixture):
@@ -886,6 +902,9 @@ async def test_uncategorized_error_is_retried_not_reported(
     ]
     assert received_reports[0]["passed"] is True
 
+    # Only the failed file was released, and the reported one was not
+    assert joint_fixture.central_api.released_file_ids == [str(doomed_file_id)]
+
     # Nothing was said about the failed file, and it left no object behind
     s3_client: S3Client = interrogator._s3_client  # type: ignore
     interrogation_files = await s3_client.list_files_in_interrogation_bucket()
@@ -985,7 +1004,7 @@ async def test_refused_renewal_stops_the_interrogation(
     joint_fixture: JointFixture, short_renewal_interval: None, caplog
 ):
     """A 409 on renewal cancels the work on the file, which aborts the multipart
-    upload, and the file is then handled like an inconclusive one.
+    upload, and the file is then handled like an inconclusive one: it is released.
     """
     [file_upload] = await _stage_files(joint_fixture, count=1)
     interrogator = cast(Interrogator, joint_fixture.interrogator)
@@ -1009,6 +1028,9 @@ async def test_refused_renewal_stops_the_interrogation(
     assert not joint_fixture.central_api.submitted_reports
     assert f"File {file_upload.id}: Unable to conclusively process file" in caplog.text
     assert REFUSAL_REASON in caplog.text
+
+    # The file was released, as after any inconclusive attempt
+    assert joint_fixture.central_api.released_file_ids == [str(file_upload.id)]
 
 
 @pytest.mark.parametrize(
@@ -1088,3 +1110,92 @@ async def test_outdated_dhfs_stops_on_renewal(
     # The upload was aborted, and no report was sent
     assert len(aborted) == 1
     assert not joint_fixture.central_api.submitted_reports
+
+
+def _serve_one_file(
+    joint_fixture: JointFixture, monkeypatch: pytest.MonkeyPatch, *, error: Exception
+) -> FileUpload:
+    """Serve one file to the claim, whose interrogation ends with `error`."""
+    file_upload = make_file_upload(decrypted_size=1024, encrypted_size=1228)
+    joint_fixture.central_api.serve_claims([file_upload])
+    interrogator = joint_fixture.interrogator
+    monkeypatch.setattr(interrogator, "_check_file_is_in_inbox", AsyncMock())
+    monkeypatch.setattr(interrogator, "interrogate_file", AsyncMock(side_effect=error))
+    return file_upload
+
+
+@pytest.mark.parametrize(
+    "error, report_status, released",
+    [
+        (InterrogatorPort.InconclusiveError("transient"), None, True),
+        (InterrogatorPort.DecryptionError(), 201, False),
+        (InterrogatorPort.DecryptionError(), 500, True),
+    ],
+    ids=["inconclusive", "conclusive_reported", "conclusive_not_reported"],
+)
+async def test_release_after_an_unreported_end(
+    joint_fixture: JointFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    error: Exception,
+    report_status: int | None,
+    released: bool,
+):
+    """A file whose interrogation ends without a report reaching FIS is released, so
+    it can be claimed again after a backoff instead of waiting out its lease.
+
+    A report that reached FIS frees the file itself, so that file is not released.
+    """
+    # The interrogation ends with the error, and FIS answers any report as given
+    file_upload = _serve_one_file(joint_fixture, monkeypatch, error=error)
+    if report_status is not None:
+        joint_fixture.central_api.on_submit_report = respond(report_status)
+
+    assert await joint_fixture.interrogator.interrogate_new_files()
+
+    # Only a file without a report that reached FIS was released
+    expected_releases = [str(file_upload.id)] if released else []
+    assert joint_fixture.central_api.released_file_ids == expected_releases
+
+
+@pytest.mark.parametrize(
+    "release_handler",
+    [respond(500), respond(426), fail_to_connect()],
+    ids=["server_error", "outdated_dhfs", "unreachable"],
+)
+@pytest.mark.parametrize(
+    "error, expected_log",
+    [
+        (
+            InterrogatorPort.InconclusiveError("transient"),
+            "Unable to conclusively process file - will retry later. Reason: transient",
+        ),
+        (
+            InterrogatorPort.DecryptionError(),
+            "The GHGA Central API returned an error response while submitting",
+        ),
+    ],
+    ids=["inconclusive", "conclusive"],
+)
+async def test_failing_release_is_only_logged(
+    joint_fixture: JointFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    release_handler: ResponseHandler,
+    error: Exception,
+    expected_log: str,
+    caplog,
+):
+    """A release that fails neither replaces the error that ended the work on the
+    file nor stops DHFS: the file waits out its lease instead.
+    """
+    # The interrogation ends with the error, and FIS takes no report or release
+    file_upload = _serve_one_file(joint_fixture, monkeypatch, error=error)
+    joint_fixture.central_api.on_submit_report = respond(500)
+    joint_fixture.central_api.on_release_file = release_handler
+
+    # Nothing escapes the round
+    with caplog.at_level("WARNING"):
+        assert await joint_fixture.interrogator.interrogate_new_files()
+
+    # Both the original error and the failed release were logged
+    assert f"File {file_upload.id}: {expected_log}" in caplog.text
+    assert f"File {file_upload.id}: Unable to release the file" in caplog.text
