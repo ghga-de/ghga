@@ -62,7 +62,7 @@ Are you legally responsible for this project (responsible investigator)? \
 No, I work under a responsible investigator
 Responsible investigator: name: Prof. Jane Lead
 Responsible investigator: email: lead@example.org
-ORCID iD: 0000-0002-1825-0097
+ORCID: 0000-0002-1825-0097
 
 Project
 -------
@@ -211,7 +211,7 @@ def test_form_answers_minimal(note: str | None):
     for label in (
         "Department or group",
         "Responsible investigator",
-        "ORCID iD",
+        "ORCID",
         "Keywords",
         "Disease",
         "Ethics committee",
