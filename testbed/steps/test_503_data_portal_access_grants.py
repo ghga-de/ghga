@@ -64,7 +64,6 @@ FORM_TEXT_ANSWERS = {
     "City": "Teststadt",
     "Project title": "Test bed project",
     "Specific aims": "Check that the access request form works.",
-    "Data and cohort": "The test datasets.",
     "Analysis plan and use of results": "None, the data is only downloaded.",
     "Lay summary": "We test the data portal.",
     "Location and specification of the environment": "The test bed cluster.",
@@ -74,7 +73,6 @@ FORM_TEXT_ANSWERS = {
 }
 FORM_PARAGRAPHS = {
     "Specific aims",
-    "Data and cohort",
     "Analysis plan and use of results",
     "Lay summary",
     "Location and specification of the environment",

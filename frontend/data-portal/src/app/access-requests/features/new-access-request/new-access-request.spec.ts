@@ -176,7 +176,6 @@ describe('NewAccessRequest', () => {
     await fill('Postcode', '69120');
     await fill('Project title', 'Germline variants');
     await fill('Specific aims', 'Find germline variants.');
-    await fill('Data and cohort', 'Whole genomes.');
     await fill('Analysis plan and use of results', 'Association tests.');
     await fill('Lay summary', 'We look for inherited differences.');
     await choose('Primary purpose', 'Health, medical or biomedical research');
@@ -288,7 +287,7 @@ describe('NewAccessRequest', () => {
       iva_id: PHONE_IVA.id,
       dataset_id: DATASET_ID,
       email: 'doe@home.org',
-      note_to_dac: null,
+      request_text: '',
       access_starts: localDateToContractIsoUtc(daysFromToday(0)),
       access_ends: localDateToContractIsoUtc(daysFromToday(364, true), true),
       form: {
@@ -300,14 +299,13 @@ describe('NewAccessRequest', () => {
           postcode: '69120',
           city: 'Heidelberg',
           country: 'DE',
-          is_responsible: true,
+          is_responsible_investigator: true,
           responsible_investigator: null,
           orcid: null,
         },
         project: {
           title: 'Germline variants',
           aims: 'Find germline variants.',
-          cohort: 'Whole genomes.',
           analysis: 'Association tests.',
           keywords: [],
           lay_summary: 'We look for inherited differences.',
@@ -321,7 +319,7 @@ describe('NewAccessRequest', () => {
           committee: null,
           approval_date: null,
           reference: null,
-          reason: null,
+          reason_not_required: null,
         },
         data_handling: {
           location: 'hpc',
@@ -329,7 +327,7 @@ describe('NewAccessRequest', () => {
           cloud_region: null,
           environment: 'Our HPC cluster.',
           security_confirmed: true,
-          protection_concept: true,
+          has_data_protection_concept: true,
           dpo: { name: 'Dr. Data Protector', email: 'dpo@uni-example.de' },
           it_security: { name: null, email: 'it@uni-example.de' },
         },
@@ -373,12 +371,12 @@ describe('NewAccessRequest', () => {
     await user.click(screen.getByRole('button', { name: 'Send request' }));
 
     const data = accessRequestService.performAccessRequest.mock.calls[0][0];
-    expect(data.note_to_dac).toBe('Please hurry.');
+    expect(data.request_text).toBe('Please hurry.');
     expect(data.access_ends).toBe(
       localDateToContractIsoUtc(daysFromToday(729, true), true),
     );
     const form = data.form;
-    expect(form.requester.is_responsible).toBe(false);
+    expect(form.requester.is_responsible_investigator).toBe(false);
     expect(form.requester.responsible_investigator).toEqual({
       name: 'Prof. Dr. Erika Example',
       email: 'erika@uni-example.de',
@@ -391,7 +389,7 @@ describe('NewAccessRequest', () => {
       committee: 'Ethics Committee Heidelberg',
       approval_date: localDateToContractIsoUtc(new Date(2026, 2, 15)),
       reference: 'S-123/2026',
-      reason: null,
+      reason_not_required: null,
     });
     expect(form.data_handling.cloud_provider).toBe('de.NBI Cloud');
     expect(form.data_handling.cloud_region).toBe('Heidelberg');
@@ -405,7 +403,7 @@ describe('NewAccessRequest', () => {
     expect(accessRequestService.performAccessRequest).not.toHaveBeenCalled();
     const summary = screen.getByRole('region', { name: /attention/ });
     expect(summary).toHaveTextContent(
-      '21 answers need attention before you can send the request.',
+      '20 answers need attention before you can send the request.',
     );
     const problems = within(summary).getAllByRole('button');
     expect(problems.map((problem) => problem.textContent?.trim())).toContain(
