@@ -288,7 +288,7 @@ def form_answers(
                     "Responsible investigator: email",
                     investigator.email if investigator else None,
                 ),
-                ("ORCID iD", requester.orcid),
+                ("ORCID", requester.orcid),
             ],
         ),
         _section(
