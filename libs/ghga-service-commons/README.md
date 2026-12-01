@@ -36,18 +36,26 @@ Thereby, you may specify following extra(s):
 Open it once, where the service wires up its dependencies:
 
 ```python
+from opentelemetry.metrics import Observation
+
 from ghga_service_commons.metrics import refresh_gauge
+
+
+async def read_dead_letters() -> list[Observation]:
+    return [Observation(await dlq_manager.count_dead_letters())]
+
 
 async with refresh_gauge(
     name="dlqs.dead_letters",
     description="Events stored in the dead letter queue.",
     unit="{event}",
-    read=dlq_manager.count_dead_letters,
+    read=read_dead_letters,
 ):
     await run_server(app=app, config=config)
 ```
 
-To report one series per set of attributes, `read` returns an OpenTelemetry `Observation` for each instead of a number, e.g. `[Observation(3, {"messaging.destination.name": "downloads"})]`.
+`read` returns one OpenTelemetry `Observation` per series.
+To report one series per set of attributes, give each its attributes, e.g. `[Observation(3, {"messaging.destination.name": "downloads"})]`.
 A series missing from the latest read is no longer reported, so it goes absent rather than to 0.
 To keep a series visible, return an explicit 0 for it.
 

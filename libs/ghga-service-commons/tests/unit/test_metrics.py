@@ -17,8 +17,7 @@
 
 import asyncio
 import logging
-from collections.abc import Callable
-from decimal import Decimal
+from collections.abc import Callable, Iterable, Iterator
 from typing import Any, cast
 
 import pytest
@@ -66,8 +65,8 @@ def counting_read() -> Callable:
     """Return an async read that yields 0, 1, 2, ... on successive calls."""
     counter = iter(range(1000))
 
-    async def read() -> float:
-        return next(counter)
+    async def read() -> list[Observation]:
+        return [Observation(next(counter))]
 
     return read
 
@@ -102,10 +101,10 @@ async def test_nothing_before_first_read():
     fake, meter = new_meter()
     started = asyncio.Event()
 
-    async def read() -> float:
+    async def read() -> list[Observation]:
         started.set()
         await asyncio.sleep(60)
-        return 1
+        return [Observation(1)]
 
     async with refresh_gauge(
         name="test.items", description="Items.", read=read, meter=meter
@@ -119,11 +118,11 @@ async def test_failing_read_keeps_previous_value(caplog: pytest.LogCaptureFixtur
     fake, meter = new_meter()
     results: list[float | Exception] = [1, RuntimeError("database down")]
 
-    async def read() -> float:
+    async def read() -> list[Observation]:
         result = results.pop(0) if results else 3
         if isinstance(result, Exception):
             raise result
-        return result
+        return [Observation(result)]
 
     with caplog.at_level(logging.WARNING):
         async with refresh_gauge(
@@ -146,12 +145,12 @@ async def test_slow_read_times_out():
     fake, meter = new_meter()
     calls = 0
 
-    async def read() -> float:
+    async def read() -> list[Observation]:
         nonlocal calls
         calls += 1
         if calls == 1:
             await asyncio.sleep(60)
-        return calls
+        return [Observation(calls)]
 
     async with refresh_gauge(
         name="test.items",
@@ -306,23 +305,19 @@ async def test_reports_one_series_per_attribute_set():
         assert series(fake) == [(A, 3)]
 
 
-@pytest.mark.parametrize(
-    "bad_result",
-    [
-        pytest.param([1, 2], id="plain numbers"),
-        pytest.param({"a": 1}, id="dict of counts"),
-        pytest.param([Observation(1, {"topic": "a"}), 2], id="failing partway"),
-    ],
-)
-async def test_wrong_result_keeps_previous_series(
-    bad_result, caplog: pytest.LogCaptureFixture
+async def test_read_failing_partway_keeps_previous_series(
+    caplog: pytest.LogCaptureFixture,
 ):
-    """A read returning anything but observations warns and keeps the old series."""
+    """An iterable that fails while it is read warns and keeps the old series."""
     fake, meter = new_meter()
     results = [[Observation(2, {"topic": "a"}), Observation(5, {"topic": "b"})]]
 
-    async def read():
-        return results.pop(0) if results else bad_result
+    def failing_partway() -> Iterator[Observation]:
+        yield Observation(1, {"topic": "a"})
+        raise RuntimeError("cursor lost")
+
+    async def read() -> Iterable[Observation]:
+        return results.pop(0) if results else failing_partway()
 
     with caplog.at_level(logging.WARNING):
         async with refresh_gauge(
@@ -338,18 +333,4 @@ async def test_wrong_result_keeps_previous_series(
             await asyncio.sleep(INTERVAL * 5)
             assert series(fake) == [(A, 2), (B, 5)]
 
-    assert "read must return a number or Observation objects" in caplog.text
-
-
-async def test_number_without_attributes_of_any_type():
-    """A number that is neither int nor float, e.g. a Decimal, is still reported."""
-    fake, meter = new_meter()
-
-    async def read():
-        return Decimal(4)
-
-    async with refresh_gauge(
-        name="test.items", description="Items.", read=read, meter=meter
-    ):
-        await asyncio.sleep(0)
-        assert fake.observe() == [Decimal(4)]
+    assert "cursor lost" in caplog.text
