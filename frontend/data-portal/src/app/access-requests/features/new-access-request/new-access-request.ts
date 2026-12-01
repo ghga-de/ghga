@@ -1,0 +1,873 @@
+/**
+ * Page with the form for requesting access to a dataset
+ * @copyright The GHGA Authors
+ * @license Apache-2.0
+ */
+
+import { Location } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
+import {
+  afterNextRender,
+  Component,
+  computed,
+  effect,
+  ElementRef,
+  inject,
+  Injector,
+  input,
+  OnInit,
+  signal,
+  untracked,
+  viewChild,
+} from '@angular/core';
+import { email, form, FormField, hidden, validate } from '@angular/forms/signals';
+import { MatButtonModule } from '@angular/material/button';
+import { MatCardModule } from '@angular/material/card';
+import { MatCheckboxModule } from '@angular/material/checkbox';
+import { MatDatepickerModule } from '@angular/material/datepicker';
+import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatIcon } from '@angular/material/icon';
+import { MatInputModule } from '@angular/material/input';
+import { MatProgressSpinner } from '@angular/material/progress-spinner';
+import { MatRadioModule } from '@angular/material/radio';
+import { MatSelectModule } from '@angular/material/select';
+import { Router, RouterLink } from '@angular/router';
+import {
+  AccessRequestCreationData,
+  AccessRequestForm,
+  DataLocation,
+  DataLocationLabel,
+  EthicsStatus,
+  EthicsStatusLabel,
+  ResearchPurpose,
+  ResearchPurposeLabel,
+} from '@app/access-requests/models/access-requests';
+import { AccessRequestService } from '@app/access-requests/services/access-request';
+import {
+  accessDays,
+  earliestEnd,
+  endOfDayAfter,
+  latestEnd,
+} from '@app/access-requests/utils/access-period';
+import { AuthService } from '@app/auth/services/auth';
+import { IvaStatePipe } from '@app/ivas/pipes/iva-state-pipe';
+import { IvaTypePipe } from '@app/ivas/pipes/iva-type-pipe';
+import { IvaService } from '@app/ivas/services/iva';
+import { MetadataService } from '@app/metadata/services/metadata';
+import { describeDataAccessPolicy } from '@app/metadata/utils/data-access-policy';
+import { InstitutionPicker } from '@app/shared/features/institution-picker/institution-picker';
+import { HasPendingEdits } from '@app/shared/features/pending-edits';
+import { Institution, RorOrganization } from '@app/shared/models/ror';
+import { ConfigService } from '@app/shared/services/config';
+import { Notifier } from '@app/shared/services/notification';
+import { COUNTRIES } from '@app/shared/utils/countries';
+import {
+  DATE_INPUT_FORMAT_HINT,
+  localDateToContractIsoUtc,
+} from '@app/shared/utils/date-formats';
+import { ExternalLink } from '@app/shared/ui/external-link/external-link';
+import { Paragraphs } from '@app/shared/ui/paragraphs/paragraphs';
+import { plainEmail } from '@app/shared/utils/email';
+import { checkOrcid } from '@app/shared/utils/orcid';
+
+/** The version of the form that the access request service expects */
+const FORM_VERSION = 1;
+
+/** The length limit of answers that take a single line */
+const MAX_LINE = 150;
+
+/** The most keywords a project can have */
+const MAX_KEYWORDS = 5;
+
+/** The longest answer for each text field, as the access request service checks it */
+export const MAX_LENGTHS = {
+  department: MAX_LINE,
+  street: MAX_LINE,
+  postcode: MAX_LINE,
+  city: MAX_LINE,
+  riName: MAX_LINE,
+  title: MAX_LINE,
+  aims: 1000,
+  cohort: 1000,
+  analysis: 1500,
+  keywords: 200,
+  laySummary: 1000,
+  disease: MAX_LINE,
+  ethicsCommittee: MAX_LINE,
+  ethicsReference: MAX_LINE,
+  ethicsReason: 300,
+  cloudProvider: MAX_LINE,
+  cloudRegion: MAX_LINE,
+  environment: 500,
+  dpoName: MAX_LINE,
+  itName: MAX_LINE,
+  noteToDac: 1000,
+} as const;
+
+const REQUIRED_MESSAGE = 'This answer is required.';
+
+type YesNo = '' | 'yes' | 'no';
+
+/**
+ * The answers as the page holds them, one field per control
+ */
+interface RequestModel {
+  ivaId: string;
+  email: string;
+  institution: Institution;
+  department: string;
+  street: string;
+  postcode: string;
+  city: string;
+  country: string;
+  isResponsible: YesNo;
+  riName: string;
+  riEmail: string;
+  orcid: string;
+  title: string;
+  aims: string;
+  cohort: string;
+  analysis: string;
+  keywords: string;
+  laySummary: string;
+  publicationConsent: boolean;
+  purpose: ResearchPurpose | '';
+  disease: string;
+  commercial: YesNo;
+  ethicsStatus: EthicsStatus | '';
+  ethicsCommittee: string;
+  ethicsDate: Date | null;
+  ethicsReference: string;
+  ethicsReason: string;
+  location: DataLocation | '';
+  cloudProvider: string;
+  cloudRegion: string;
+  environment: string;
+  securityConfirmed: boolean;
+  protectionConcept: YesNo;
+  dpoName: string;
+  dpoEmail: string;
+  itName: string;
+  itEmail: string;
+  accessStarts: Date | null;
+  accessEnds: Date | null;
+  noteToDac: string;
+}
+
+type FieldName = keyof RequestModel;
+
+/** The labels of the fields, as the error summary names them */
+const FIELD_LABELS: Record<FieldName, string> = {
+  ivaId: 'Verification address',
+  email: 'Contact email',
+  institution: 'Institution',
+  department: 'Department or group',
+  street: 'Street and number',
+  postcode: 'Postcode',
+  city: 'City',
+  country: 'Country',
+  isResponsible: 'Responsible investigator',
+  riName: 'Responsible investigator: name',
+  riEmail: 'Responsible investigator: email',
+  orcid: 'ORCID',
+  title: 'Project title',
+  aims: 'Specific aims',
+  cohort: 'Data and cohort',
+  analysis: 'Analysis plan and use of results',
+  keywords: 'Keywords',
+  laySummary: 'Lay summary',
+  publicationConsent: 'Publication of the lay summary',
+  purpose: 'Primary purpose',
+  disease: 'Disease',
+  commercial: 'Commercial use',
+  ethicsStatus: 'Ethics approval',
+  ethicsCommittee: 'Ethics committee',
+  ethicsDate: 'Approval date',
+  ethicsReference: 'Reference number',
+  ethicsReason: 'Why ethics approval is not required',
+  location: 'Where the data is processed',
+  cloudProvider: 'Cloud provider',
+  cloudRegion: 'Cloud region',
+  environment: 'Location and specification of the environment',
+  securityConfirmed: 'Data security',
+  protectionConcept: 'Data protection concept',
+  dpoName: 'Data protection officer: name',
+  dpoEmail: 'Data protection officer: email',
+  itName: 'IT security officer: name',
+  itEmail: 'IT security officer: email',
+  accessStarts: 'Project start',
+  accessEnds: 'Project end',
+  noteToDac: 'Note to the DAC',
+};
+
+/** The elements holding the radio buttons or checkbox of a field, to focus them */
+const CHOICE_GROUP_IDS: Partial<Record<FieldName, string>> = {
+  ivaId: 'iva-group',
+  isResponsible: 'responsible-group',
+  commercial: 'commercial-group',
+  securityConfirmed: 'security-checkbox',
+  protectionConcept: 'protection-concept-group',
+};
+
+/**
+ * Make a validator for a text answer
+ * @param maxLength - the most characters the answer may have
+ * @param optional - whether the answer may be left empty
+ */
+function text(maxLength: number, optional = false) {
+  return ({ value }: { value: () => string }) => {
+    const answer = value();
+    if (!optional && !answer.trim())
+      return { kind: 'required', message: REQUIRED_MESSAGE };
+    if (answer.length > maxLength) {
+      return {
+        kind: 'maxLength',
+        message: `Please use at most ${maxLength} characters.`,
+      };
+    }
+    return null;
+  };
+}
+
+/**
+ * Validator for a choice that must be made
+ * @param context - the field context
+ * @param context.value - the chosen value
+ * @returns a required error if nothing has been chosen
+ */
+function chosen({ value }: { value: () => unknown }) {
+  return value() ? null : { kind: 'required', message: REQUIRED_MESSAGE };
+}
+
+/**
+ * Validator that requires a dot in the domain of an email address.
+ * Angular's email rule accepts a domain without one, but the email type of the
+ * access request service does not.
+ * @param context - the field context
+ * @param context.value - the email address
+ * @returns an email error if the domain has no dot
+ */
+function dottedDomain({ value }: { value: () => string }) {
+  const domain = value().split('@')[1];
+  return !domain || /^[^.]+(\.[^.]+)+$/.test(domain)
+    ? null
+    : { kind: 'email', message: 'Please enter a valid email address.' };
+}
+
+/**
+ * Get the answer as text, or null if it is empty
+ * @param answer - the answer as entered
+ */
+function optional(answer: string): string | null {
+  return answer.trim() || null;
+}
+
+/**
+ * Split the keywords as entered at their commas
+ * @param keywords - the keywords as entered
+ * @returns the non-empty keywords
+ */
+function splitKeywords(keywords: string): string[] {
+  return keywords
+    .split(',')
+    .map((keyword) => keyword.trim())
+    .filter(Boolean);
+}
+
+/**
+ * The page on which a user requests access to a dataset, by filling in the access request form.
+ * A user without an independent verification address (IVA) is asked to add one first.
+ */
+@Component({
+  selector: 'app-new-access-request',
+  imports: [
+    ExternalLink,
+    FormField,
+    InstitutionPicker,
+    IvaStatePipe,
+    IvaTypePipe,
+    MatButtonModule,
+    MatCardModule,
+    MatCheckboxModule,
+    MatDatepickerModule,
+    MatFormFieldModule,
+    MatIcon,
+    MatInputModule,
+    MatProgressSpinner,
+    MatRadioModule,
+    MatSelectModule,
+    Paragraphs,
+    RouterLink,
+  ],
+  providers: [MetadataService],
+  templateUrl: './new-access-request.html',
+  styleUrl: './new-access-request.scss',
+})
+export class NewAccessRequest implements OnInit, HasPendingEdits {
+  #auth = inject(AuthService);
+  #config = inject(ConfigService);
+  #ivaService = inject(IvaService);
+  #metadata = inject(MetadataService);
+  #accessRequestService = inject(AccessRequestService);
+  #notification = inject(Notifier);
+  #router = inject(Router);
+  #location = inject(Location);
+  #host = inject<ElementRef<HTMLElement>>(ElementRef);
+  #injector = inject(Injector);
+
+  /** Whether the user came from another page of the portal, to which leaving returns */
+  #cameFromPortal = !!this.#router.currentNavigation()?.previousNavigation;
+
+  /** Route parameter: the ID of the dataset */
+  id = input.required<string>();
+
+  private errorBox = viewChild<ElementRef<HTMLElement>>('errorBox');
+
+  protected readonly countries = COUNTRIES;
+  protected readonly purposes = Object.entries(ResearchPurposeLabel);
+  protected readonly ethicsStatuses = Object.entries(EthicsStatusLabel);
+  protected readonly locations = Object.entries(DataLocationLabel);
+  protected readonly maxLengths = MAX_LENGTHS;
+  protected readonly dateInputFormatHint = DATE_INPUT_FORMAT_HINT;
+  protected readonly ResearchPurpose = ResearchPurpose;
+  protected readonly EthicsStatus = EthicsStatus;
+  protected readonly DataLocation = DataLocation;
+
+  protected fullName = this.#auth.fullName;
+
+  /** The dataset that access is requested to, once it has been loaded */
+  protected dataset = computed(() => {
+    const details = this.#metadata.datasetDetails;
+    if (details.error() || details.isLoading()) return undefined;
+    const dataset = details.value();
+    return dataset?.accession === this.id() ? dataset : undefined;
+  });
+  protected datasetLoading = computed(() => this.#metadata.datasetDetails.isLoading());
+
+  /** The data access policy of the dataset, with its data use terms readable */
+  protected dap = computed(() => {
+    const dataset = this.dataset();
+    return dataset ? describeDataAccessPolicy(dataset.data_access_policy) : undefined;
+  });
+
+  /** The email address of the data access committee, usable as written */
+  protected dacEmail = computed(() => {
+    const dap = this.dap();
+    return dap ? plainEmail(dap.data_access_committee.email) : '';
+  });
+
+  /** The IVAs of the user, one of which must be chosen */
+  protected ivas = computed(() =>
+    this.#ivaService.userIvas.error() ? [] : this.#ivaService.userIvas.value(),
+  );
+  protected ivasLoading = computed(() => this.#ivaService.userIvas.isLoading());
+  protected ivasError = computed(() => !!this.#ivaService.userIvas.error());
+
+  /** Midnight at the start of today */
+  protected readonly today = (() => {
+    const date = new Date();
+    date.setHours(0, 0, 0, 0);
+    return date;
+  })();
+
+  /** The earliest start of the access */
+  protected minStart = this.today;
+
+  /** The latest start of the access */
+  protected maxStart = endOfDayAfter(this.today, this.#config.accessUpfrontMaxDays - 1);
+
+  protected model = signal<RequestModel>({
+    ivaId: '',
+    email: this.#auth.email() ?? '',
+    institution: { name: '', ror_id: null },
+    department: '',
+    street: '',
+    postcode: '',
+    city: '',
+    country: '',
+    isResponsible: 'yes',
+    riName: '',
+    riEmail: '',
+    orcid: '',
+    title: '',
+    aims: '',
+    cohort: '',
+    analysis: '',
+    keywords: '',
+    laySummary: '',
+    publicationConsent: false,
+    purpose: '',
+    disease: '',
+    commercial: '',
+    ethicsStatus: '',
+    ethicsCommittee: '',
+    ethicsDate: null,
+    ethicsReference: '',
+    ethicsReason: '',
+    location: '',
+    cloudProvider: '',
+    cloudRegion: '',
+    environment: '',
+    securityConfirmed: false,
+    protectionConcept: '',
+    dpoName: '',
+    dpoEmail: '',
+    itName: '',
+    itEmail: '',
+    accessStarts: this.today,
+    accessEnds: endOfDayAfter(this.today, this.#config.defaultAccessDurationDays - 1),
+    noteToDac: '',
+  });
+
+  /** The earliest end of the access, for the chosen start */
+  protected minEnd = computed(() => {
+    const start = this.model().accessStarts;
+    if (!start) return undefined;
+    return earliestEnd(start, this.#config.accessGrantMinDays);
+  });
+
+  /** The latest end of the access, for the chosen start */
+  protected maxEnd = computed(() => {
+    const start = this.model().accessStarts;
+    if (!start) return undefined;
+    return latestEnd(start, this.#config.accessGrantMaxDays);
+  });
+
+  /** The label of the button that sets the latest end */
+  protected maxEndLabel =
+    this.#config.accessGrantMaxDays === 730
+      ? '2 years'
+      : `${this.#config.accessGrantMaxDays} days`;
+
+  protected requestForm = form(this.model, (p) => {
+    validate(p.ivaId, chosen);
+    validate(p.email, text(MAX_LINE));
+    email(p.email, { message: 'Please enter a valid email address.' });
+    validate(p.email, dottedDomain);
+
+    validate(p.institution, ({ value }) =>
+      text(MAX_LINE)({ value: () => value().name }),
+    );
+    validate(p.department, text(MAX_LINE, true));
+    validate(p.street, text(MAX_LINE));
+    validate(p.postcode, text(MAX_LINE));
+    validate(p.city, text(MAX_LINE));
+    validate(p.country, chosen);
+    validate(p.isResponsible, chosen);
+    hidden(p.riName, { when: ({ valueOf }) => valueOf(p.isResponsible) !== 'no' });
+    hidden(p.riEmail, { when: ({ valueOf }) => valueOf(p.isResponsible) !== 'no' });
+    validate(p.riName, text(MAX_LINE));
+    validate(p.riEmail, text(MAX_LINE));
+    email(p.riEmail, { message: 'Please enter a valid email address.' });
+    validate(p.riEmail, dottedDomain);
+    validate(p.orcid, ({ value }) => {
+      if (!value().trim()) return null;
+      const check = checkOrcid(value());
+      if (check.error === 'format') {
+        return {
+          kind: 'orcid',
+          message: 'An ORCID has 16 digits, like 0000-0002-1825-0097.',
+        };
+      }
+      if (check.error === 'checksum') {
+        return {
+          kind: 'orcid',
+          message:
+            "This ORCID has a typo somewhere: the last character doesn't match the others.",
+        };
+      }
+      return null;
+    });
+
+    validate(p.title, text(MAX_LENGTHS.title));
+    validate(p.aims, text(MAX_LENGTHS.aims));
+    validate(p.cohort, text(MAX_LENGTHS.cohort));
+    validate(p.analysis, text(MAX_LENGTHS.analysis));
+    validate(p.keywords, ({ value }) => {
+      if (splitKeywords(value()).length > MAX_KEYWORDS) {
+        return {
+          kind: 'maxKeywords',
+          message: `Please give at most ${MAX_KEYWORDS} keywords.`,
+        };
+      }
+      // the access request service limits the keywords as joined with commas
+      return text(
+        MAX_LENGTHS.keywords,
+        true,
+      )({
+        value: () => splitKeywords(value()).join(', '),
+      });
+    });
+    validate(p.laySummary, text(MAX_LENGTHS.laySummary));
+    validate(p.purpose, chosen);
+    hidden(p.disease, {
+      when: ({ valueOf }) => valueOf(p.purpose) !== ResearchPurpose.DS,
+    });
+    validate(p.disease, text(MAX_LENGTHS.disease));
+    validate(p.commercial, chosen);
+
+    validate(p.ethicsStatus, chosen);
+    hidden(p.ethicsCommittee, {
+      when: ({ valueOf }) => valueOf(p.ethicsStatus) !== EthicsStatus.approved,
+    });
+    hidden(p.ethicsDate, {
+      when: ({ valueOf }) => valueOf(p.ethicsStatus) !== EthicsStatus.approved,
+    });
+    hidden(p.ethicsReference, {
+      when: ({ valueOf }) => valueOf(p.ethicsStatus) !== EthicsStatus.approved,
+    });
+    validate(p.ethicsCommittee, text(MAX_LENGTHS.ethicsCommittee));
+    validate(p.ethicsDate, ({ value }) => {
+      const date = value();
+      if (!date) return { kind: 'required', message: 'Please choose a valid date.' };
+      if (date > new Date()) {
+        return {
+          kind: 'maxDate',
+          message: 'The approval date cannot be in the future.',
+        };
+      }
+      return null;
+    });
+    validate(p.ethicsReference, text(MAX_LENGTHS.ethicsReference));
+    hidden(p.ethicsReason, {
+      when: ({ valueOf }) => valueOf(p.ethicsStatus) !== EthicsStatus.not_required,
+    });
+    validate(p.ethicsReason, text(MAX_LENGTHS.ethicsReason));
+
+    validate(p.location, chosen);
+    hidden(p.cloudProvider, {
+      when: ({ valueOf }) => valueOf(p.location) !== DataLocation.cloud,
+    });
+    hidden(p.cloudRegion, {
+      when: ({ valueOf }) => valueOf(p.location) !== DataLocation.cloud,
+    });
+    validate(p.cloudProvider, text(MAX_LENGTHS.cloudProvider));
+    validate(p.cloudRegion, text(MAX_LENGTHS.cloudRegion));
+    validate(p.environment, text(MAX_LENGTHS.environment));
+    validate(p.securityConfirmed, ({ value }) =>
+      value()
+        ? null
+        : { kind: 'required', message: 'Please confirm that the data is kept secure.' },
+    );
+    validate(p.protectionConcept, chosen);
+    validate(p.dpoName, text(MAX_LENGTHS.dpoName));
+    validate(p.dpoEmail, text(MAX_LINE));
+    email(p.dpoEmail, { message: 'Please enter a valid email address.' });
+    validate(p.dpoEmail, dottedDomain);
+    validate(p.itName, text(MAX_LENGTHS.itName, true));
+    validate(p.itEmail, text(MAX_LINE));
+    email(p.itEmail, { message: 'Please enter a valid email address.' });
+    validate(p.itEmail, dottedDomain);
+
+    validate(p.accessStarts, ({ value }) => {
+      const date = value();
+      if (!date)
+        return { kind: 'required', message: 'Please choose a valid start date.' };
+      if (date < this.minStart) {
+        return { kind: 'minDate', message: 'The access cannot start in the past.' };
+      }
+      if (date > this.maxStart) {
+        return { kind: 'maxDate', message: 'Please choose an earlier start date.' };
+      }
+      return null;
+    });
+    validate(p.accessEnds, ({ value, valueOf }) => {
+      const date = value();
+      const start = valueOf(p.accessStarts);
+      if (!date)
+        return { kind: 'required', message: 'Please choose a valid end date.' };
+      if (!start) return null;
+      const days = accessDays(start, date);
+      if (days < this.#config.accessGrantMinDays) {
+        return { kind: 'minDate', message: 'Please choose a later end date.' };
+      }
+      if (days > this.#config.accessGrantMaxDays) {
+        return {
+          kind: 'maxDate',
+          message: `Access can last at most ${this.maxEndLabel}. Please choose an earlier end date.`,
+        };
+      }
+      return null;
+    });
+
+    validate(p.noteToDac, text(MAX_LENGTHS.noteToDac, true));
+  });
+
+  /** Whether the page slides in or out, as detail pages do */
+  protected showTransition = signal(false);
+
+  /** Whether sending has been tried, after which the error summary is shown */
+  protected sendTried = signal(false);
+
+  /** Whether the request is being sent */
+  protected isSending = signal(false);
+
+  /** Whether the request has been sent */
+  #sent = false;
+
+  /**
+   * The first problem of each field that needs attention, in the order of the form.
+   * Errors without a message come from the controls themselves, such as the limits
+   * of a date picker, and are covered by the rules of the form with a message.
+   */
+  protected problems = computed(() => {
+    const seen = new Set<string>();
+    return this.requestForm()
+      .errorSummary()
+      .flatMap((error) => {
+        if (!error.message) return [];
+        const field = error.fieldTree();
+        const name = field.keyInParent() as FieldName;
+        if (seen.has(name)) return [];
+        seen.add(name);
+        const label = FIELD_LABELS[name] ?? name;
+        const summary =
+          error.kind === 'required' ? label : `${label}: ${error.message}`;
+        return [{ name, summary, message: error.message, field }];
+      });
+  });
+
+  /** The error message to show at each touched field */
+  protected errors = computed(() => {
+    const messages: Partial<Record<FieldName, string>> = {};
+    for (const { name, message, field } of this.problems()) {
+      if (field.touched()) messages[name] = message;
+    }
+    return messages;
+  });
+
+  /** The heading of the error summary */
+  protected problemsHeading = computed(() => {
+    const count = this.problems().length;
+    return `${count === 1 ? 'One answer needs' : `${count} answers need`} attention before you can send the request.`;
+  });
+
+  /** The ORCID in its canonical form, if it is valid */
+  protected orcid = computed(() => checkOrcid(this.model().orcid).orcid);
+
+  /** The planned length of the access in months, if both dates are valid */
+  protected durationMonths = computed(() => {
+    const { accessStarts, accessEnds } = this.model();
+    if (!accessStarts || !accessEnds || this.requestForm.accessEnds().invalid()) {
+      return undefined;
+    }
+    return Math.round((accessEnds.getTime() - accessStarts.getTime()) / 864e5 / 30.44);
+  });
+
+  /** An example of an ethics committee, based on the institution */
+  protected ethicsCommitteeExample = computed(() => {
+    const institution = this.model().institution.name.trim();
+    return institution ? `e.g. Ethics committee of ${institution}` : '';
+  });
+
+  /** City and country as last filled in from a ROR record, to be replaced by the next one */
+  #filledFromRor = { city: '', country: '' };
+
+  /** Choose the IVA if the user has only one */
+  #chooseOnlyIva = effect(() => {
+    const ivas = this.ivas();
+    if (ivas.length === 1 && !untracked(this.model).ivaId) {
+      this.model.update((m) => ({ ...m, ivaId: ivas[0].id }));
+    }
+  });
+
+  /** @inheritdoc */
+  ngOnInit(): void {
+    this.showTransition.set(true);
+    setTimeout(() => this.showTransition.set(false), 300);
+    this.#ivaService.loadUserIvas();
+    this.#metadata.loadDatasetDetails(this.id());
+  }
+
+  /** @inheritdoc */
+  hasPendingEdits(): boolean {
+    return !this.#sent && this.requestForm().dirty();
+  }
+
+  /**
+   * Fill in city and country from the ROR record of the picked institution,
+   * unless the user has entered other ones
+   * @param org - the picked organization
+   */
+  protected institutionPicked(org: RorOrganization): void {
+    const filled = this.#filledFromRor;
+    const country = this.countries.some((c) => c.code === org.country)
+      ? org.country
+      : '';
+    this.model.update((m) => ({
+      ...m,
+      city: org.city && (!m.city || m.city === filled.city) ? org.city : m.city,
+      country:
+        country && (!m.country || m.country === filled.country) ? country : m.country,
+    }));
+    this.#filledFromRor = { city: org.city, country };
+  }
+
+  /**
+   * Let the access end some time after it starts
+   * @param years - the number of years, or undefined for the longest access possible
+   */
+  protected setEnd(years?: number): void {
+    const start = this.model().accessStarts;
+    const maxEnd = this.maxEnd();
+    if (!start || !maxEnd) return;
+    let end = maxEnd;
+    if (years) {
+      end = new Date(start);
+      end.setHours(23, 59, 59, 999);
+      end.setFullYear(end.getFullYear() + years);
+      end.setDate(end.getDate() - 1);
+      if (end > maxEnd) end = maxEnd;
+    }
+    this.requestForm.accessEnds().value.set(end);
+    this.requestForm.accessEnds().markAsTouched();
+  }
+
+  /**
+   * Move the focus to a field named in the error summary
+   * @param name - the name of the field
+   */
+  protected focusField(name: FieldName): void {
+    const groupId = CHOICE_GROUP_IDS[name];
+    if (!groupId) {
+      this.requestForm[name]().focusBoundControl();
+      return;
+    }
+    // radio groups and checkboxes register no focus handler with the form
+    const host = this.#host.nativeElement;
+    const input =
+      host.querySelector<HTMLInputElement>(`#${groupId} input:checked`) ??
+      host.querySelector<HTMLInputElement>(`#${groupId} input`);
+    input?.focus();
+  }
+
+  /**
+   * Leave the page, back to where the user came from or else to the dataset
+   */
+  #leave(): void {
+    this.showTransition.set(true);
+    setTimeout(() => {
+      if (this.#cameFromPortal) {
+        this.#location.back();
+      } else {
+        this.#router.navigate(['/dataset', this.id()], { replaceUrl: true });
+      }
+    });
+  }
+
+  /**
+   * Send the request if every answer is valid, or else show what needs attention
+   * @param event - the submit event of the form, whose default is prevented
+   */
+  protected send(event: Event): void {
+    event.preventDefault();
+    if (this.isSending()) return;
+    this.sendTried.set(true);
+    this.requestForm().markAsTouched();
+    if (!this.requestForm().valid()) {
+      afterNextRender(() => this.errorBox()?.nativeElement.focus(), {
+        injector: this.#injector,
+      });
+      return;
+    }
+    const userId = this.#auth.user()?.id;
+    if (!userId) {
+      this.#notification.showError('Please log in again to send your request.');
+      return;
+    }
+    this.isSending.set(true);
+    this.#accessRequestService.performAccessRequest(this.#payload(userId)).subscribe({
+      next: () => {
+        this.#sent = true;
+        this.#notification.showSuccess(
+          'Your access request has been submitted successfully.',
+        );
+        this.#leave();
+      },
+      error: (err) => {
+        console.error(err);
+        this.isSending.set(false);
+        this.#notification.showError(
+          err instanceof HttpErrorResponse && err.status === 422
+            ? 'Some answers were not accepted. Please check them and try again.'
+            : 'Your access request could not be submitted. Please try again later.',
+        );
+      },
+    });
+  }
+
+  /**
+   * Leave the page without sending the request (the guard asks first if answers would be lost)
+   */
+  protected cancel(): void {
+    this.#leave();
+  }
+
+  /**
+   * Build the access request from the answers
+   * @param userId - the ID of the current user
+   */
+  #payload(userId: string): AccessRequestCreationData {
+    const m = this.model();
+    const responsible = m.isResponsible === 'yes';
+    const approved = m.ethicsStatus === EthicsStatus.approved;
+    const cloud = m.location === DataLocation.cloud;
+    const accessForm: AccessRequestForm = {
+      version: FORM_VERSION,
+      requester: {
+        institution: { name: m.institution.name.trim(), ror_id: m.institution.ror_id },
+        department: optional(m.department),
+        street: m.street.trim(),
+        postcode: m.postcode.trim(),
+        city: m.city.trim(),
+        country: m.country,
+        is_responsible: responsible,
+        responsible_investigator: responsible
+          ? null
+          : { name: m.riName.trim(), email: m.riEmail.trim() },
+        orcid: checkOrcid(m.orcid).orcid ?? null,
+      },
+      project: {
+        title: m.title.trim(),
+        aims: m.aims.trim(),
+        cohort: m.cohort.trim(),
+        analysis: m.analysis.trim(),
+        keywords: splitKeywords(m.keywords),
+        lay_summary: m.laySummary.trim(),
+        publication_consent: m.publicationConsent,
+        purpose: m.purpose as ResearchPurpose,
+        disease: m.purpose === ResearchPurpose.DS ? m.disease.trim() : null,
+        commercial: m.commercial === 'yes',
+      },
+      ethics: {
+        status: m.ethicsStatus as EthicsStatus,
+        committee: approved ? m.ethicsCommittee.trim() : null,
+        approval_date:
+          approved && m.ethicsDate ? localDateToContractIsoUtc(m.ethicsDate) : null,
+        reference: approved ? m.ethicsReference.trim() : null,
+        reason:
+          m.ethicsStatus === EthicsStatus.not_required ? m.ethicsReason.trim() : null,
+      },
+      data_handling: {
+        location: m.location as DataLocation,
+        cloud_provider: cloud ? m.cloudProvider.trim() : null,
+        cloud_region: cloud ? m.cloudRegion.trim() : null,
+        environment: m.environment.trim(),
+        security_confirmed: m.securityConfirmed,
+        protection_concept: m.protectionConcept === 'yes',
+        dpo: { name: m.dpoName.trim(), email: m.dpoEmail.trim() },
+        it_security: { name: optional(m.itName), email: m.itEmail.trim() },
+      },
+    };
+    return {
+      user_id: userId,
+      iva_id: m.ivaId,
+      dataset_id: this.id(),
+      email: m.email.trim(),
+      note_to_dac: optional(m.noteToDac),
+      access_starts: localDateToContractIsoUtc(m.accessStarts!),
+      access_ends: localDateToContractIsoUtc(m.accessEnds!, true),
+      form: accessForm,
+    };
+  }
+}

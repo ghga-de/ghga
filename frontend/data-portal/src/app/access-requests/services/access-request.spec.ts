@@ -11,6 +11,7 @@ import {
   provideHttpClientTesting,
 } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { accessRequestForm } from '@app/../mocks/data';
 import { ConfigService } from '@app/shared/services/config';
 import { AccessGrant, AccessGrantStatus } from '../models/access-requests';
 import { AccessRequestService } from './access-request';
@@ -131,6 +132,34 @@ describe('AccessRequestService', () => {
         AccessGrantStatus.expired,
         AccessGrantStatus.active,
       ]);
+    });
+  });
+
+  describe('sending an access request', () => {
+    it('posts the request and reloads the requests of the user', () => {
+      const httpMock = TestBed.inject(HttpTestingController);
+      const reload = vitest.spyOn(service, 'reloadUserAccessRequests');
+      const data = {
+        user_id: 'doe@test.dev',
+        iva_id: 'iva-1',
+        dataset_id: 'DS-1',
+        email: 'doe@home.org',
+        note_to_dac: null,
+        access_starts: '2026-01-01T00:00:00.000Z',
+        access_ends: '2026-12-31T22:59:59.999Z',
+        form: accessRequestForm,
+      };
+      let done = false;
+      service.performAccessRequest(data).subscribe({ complete: () => (done = true) });
+
+      const post = httpMock.expectOne('http://mock.dev/ars/access-requests');
+      expect(post.request.method).toBe('POST');
+      expect(post.request.body).toEqual(data);
+      expect(reload).not.toHaveBeenCalled();
+      post.flush(null, { status: 201, statusText: 'Created' });
+
+      expect(done).toBe(true);
+      expect(reload).toHaveBeenCalled();
     });
   });
 

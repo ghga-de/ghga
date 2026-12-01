@@ -17,6 +17,8 @@ interface Config {
   rts_url: string;
   wps_url: string;
   wkvs_url: string | null;
+  ror_url: string;
+  ror_client_id: string | null;
   ribbon_text: string;
   max_facet_options: number;
   access_upfront_max_days: number;
@@ -158,6 +160,22 @@ export class ConfigService {
    */
   get wkvsUrl(): string {
     return this.#config.wkvs_url || '/.well-known';
+  }
+
+  /**
+   * Gets the URL of the ROR API, which suggests institutions
+   * @returns the ROR API URL sans end slash
+   */
+  get rorUrl(): string {
+    return sansEndSlash(this.#config.ror_url);
+  }
+
+  /**
+   * Gets the client ID sent to the ROR API, if one is configured
+   * @returns the client ID, or undefined
+   */
+  get rorClientId(): string | undefined {
+    return this.#config.ror_client_id || undefined;
   }
 
   /**

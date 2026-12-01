@@ -8,10 +8,10 @@ import { Component, computed, inject, input } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
+import { Router } from '@angular/router';
 import {
   AccessGrant,
   AccessRequest,
-  AccessRequestDetailData,
   AccessRequestStatus,
 } from '@app/access-requests/models/access-requests';
 import { AccessRequestService } from '@app/access-requests/services/access-request';
@@ -19,10 +19,9 @@ import { AuthService } from '@app/auth/services/auth';
 import { Notifier } from '@app/shared/services/notification';
 // eslint-disable-next-line boundaries/dependencies
 import { DownloadWorkPackageDialog } from '@app/work-packages/features/download-work-package-dialog/download-work-package-dialog';
-import { AccessRequestDialog } from '../access-request-dialog/access-request-dialog';
 
 /**
- * This component wraps some logic about access requests by only showing and controlling the dialog to create one if none exists so far.
+ * This component wraps some logic about access requests by only offering to create one if none exists so far.
  */
 @Component({
   selector: 'app-dynamic-access-request-button',
@@ -36,7 +35,7 @@ export class DynamicAccessRequestButton {
   #auth = inject(AuthService);
   #notification = inject(Notifier);
   #dialog = inject(MatDialog);
-  #userId = computed<string | undefined>(() => this.#auth.user()?.id || undefined);
+  #router = inject(Router);
   #pendingAccessRequests = computed(() =>
     this.#accessRequestService
       .pendingUserAccessRequests()
@@ -72,38 +71,11 @@ export class DynamicAccessRequestButton {
     });
   };
 
-  showNewAccessRequestDialog = () => {
+  requestAccess = () => {
     if (!this.#auth.isAuthenticated()) {
       this.#notification.showError('You must be logged in to perform this action');
       return;
     }
-
-    const data: AccessRequestDetailData = {
-      datasetID: this.datasetID(),
-      email: this.#auth.email() || '',
-      description: '',
-      fromDate: undefined,
-      untilDate: undefined,
-      userId: this.#userId() || '',
-    };
-
-    this.#dialog
-      .open(AccessRequestDialog, {
-        data,
-      })
-      .afterClosed()
-      .subscribe((componentData) => {
-        if (componentData) {
-          this.#processAccessRequest(componentData);
-        }
-      });
-  };
-
-  #processAccessRequest = (data: AccessRequestDetailData) => {
-    const userid = this.#auth.user()?.id;
-    if (!this.#auth.isAuthenticated() || !userid) {
-      return;
-    }
-    this.#accessRequestService.performAccessRequest(data);
+    this.#router.navigate(['/dataset', this.datasetID(), 'request-access']);
   };
 }
