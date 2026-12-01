@@ -15,12 +15,27 @@
 
 """Entrypoint of the package"""
 
+import sys
+
 from ghga_validator.cli import cli
 
 
 def run():
     """Run the application (used in setup.cfg)."""
     cli()
+
+
+def run_deprecated_alias():
+    """Run the application under its old command name, warning that it goes away.
+
+    The warning goes to stderr, so scripts that read the output keep working.
+    """
+    print(
+        "Warning: 'ghga_validator' is deprecated and will be removed;"
+        + " use 'ghga-validator' instead.",
+        file=sys.stderr,
+    )
+    run()
 
 
 if __name__ == "__main__":
