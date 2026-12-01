@@ -22,7 +22,7 @@ from nos.config import Config
 from nos.inject import prepare_event_subscriber
 from nos.migrations import MIGRATION_MAP
 
-DB_VERSION = 2
+DB_VERSION = 3
 
 
 async def consume_events(run_forever: bool = True):
