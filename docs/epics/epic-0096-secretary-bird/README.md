@@ -10,7 +10,7 @@ Epic planning and implementation follow the Epic Planning and Marathon SOP.
 
 ### Outline
 
-A data access request (DAR) in the Data Portal collects a free text, an access period and a contact email.
+A data access request (DAR) in the Data Portal currently collects only a free text, an access period and a contact email.
 NOS sends these to the data stewards by email, which creates a ticket in the Zammad helpdesk.
 A data steward then looks up the email address of the Data Access Committee (DAC) and an independent verification address (IVA) of the requester, for example a phone number.
 The steward forwards the request and the IVA to the DAC by hand, so the DAC can verify the requester through it, and copies the ticket ID into the request in the Data Portal.
