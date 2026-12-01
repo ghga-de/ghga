@@ -8,6 +8,7 @@ Feature: 503 Data Portal Requests
       And no access requests have been made yet
       And the user has logged out of the Data Portal
       And the session store is empty
+      And no notification has been sent yet
 
 
     Scenario: Requesting access via dataset detail page
@@ -19,6 +20,10 @@ Feature: 503 Data Portal Requests
       When I select the "DS_A" dataset
       And I open the details of "DS_A" dataset
       And I request access to the "DS_A" dataset
+      Then "Access Request Created" email was sent to "Central Data Steward"
+      And the email lists the answers given in the browser for "DS_A"
+      And "Access Request Registered" email was sent to "Dr. John Doe"
+      And the email lists the answers given in the browser for "DS_A"
 
 
     Scenario: Requesting access via dataset browsing page
