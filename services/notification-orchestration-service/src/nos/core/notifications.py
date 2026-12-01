@@ -16,7 +16,17 @@
 """The content of all notification and confirmation emails."""
 
 import logging
+from datetime import datetime
 from typing import NamedTuple
+from zoneinfo import ZoneInfo
+
+from ghga_event_schemas.pydantic_ import (
+    AccessRequestDetails,
+    AccessRequestForm,
+    DataLocation,
+    EthicsStatus,
+    ResearchPurpose,
+)
 
 log = logging.getLogger(__name__)
 
@@ -67,6 +77,20 @@ You should be contacted by one of our Data Stewards within the next three workin
 """,
 )
 
+# Requests made with the extended form get a copy of all their answers instead
+ACCESS_REQUEST_WITH_FORM_CREATED_TO_USER = Notification(
+    ACCESS_REQUEST_CREATED_TO_USER.subject,
+    """
+Your request to download the dataset {dataset_id} has been registered.
+
+You should be contacted by one of our Data Stewards within the next three working days.
+
+This is a copy of your request:
+
+{form_answers}
+""",
+)
+
 EMAIL_LINE = "Email address of the user: {email}"
 
 CONTACT_EMAIL_LINE = "Contact email for this request: {contact_email}"
@@ -114,6 +138,237 @@ Link to the Access Request in the Data Portal:
 {request_url}
 """,
 )
+
+ACCESS_REQUEST_WITH_FORM_CREATED_TO_DS = Notification(
+    ACCESS_REQUEST_CREATED_TO_DS.subject,
+    """
+{full_user_name} requested to download the following dataset:
+
+Dataset ID: {dataset_id}
+Title: {dataset_title}
+DAC: {dac_alias} ({dac_email})
+
+{form_answers}
+
+{requester_emails}
+
+Link to the Access Request in the Data Portal:
+{request_url}
+""",
+)
+
+# Services store a day without a time as the start of that day in this time zone
+LOCAL_TIME_ZONE = ZoneInfo("Europe/Berlin")
+
+# The labels and choices follow the wording of the access request form in the portal
+PURPOSES = {
+    ResearchPurpose.DS: "Research on a specific disease",
+    ResearchPurpose.HMB: "Health, medical or biomedical research",
+    ResearchPurpose.POA: "Population or ancestry research",
+    ResearchPurpose.MDS: "Methods or tool development",
+    ResearchPurpose.OTHER: "Other",
+}
+
+ETHICS_STATUSES = {
+    EthicsStatus.APPROVED: "Approved",
+    EthicsStatus.APPLIED: "Applied for",
+    EthicsStatus.NOT_REQUIRED: "Not required in my jurisdiction",
+}
+
+DATA_LOCATIONS = {
+    DataLocation.HPC: "Institutional HPC or server",
+    DataLocation.WORKSTATION: "Workstation",
+    DataLocation.CLOUD: "Cloud",
+    DataLocation.OTHER: "Other",
+}
+
+SECURITY_STATEMENT = (
+    "The data stays encrypted at rest, is processed only on systems under"
+    " my institution's IT security policy, and is accessible only to me."
+)
+
+
+def local_day(timestamp: datetime) -> str:
+    """Format a stored day as an ISO date in the local time zone.
+
+    A start of day in Europe/Berlin falls on the day before in UTC, so the UTC date
+    would be off by one.
+    """
+    return timestamp.astimezone(LOCAL_TIME_ZONE).date().isoformat()
+
+
+def yes_no(value: bool) -> str:
+    """Show a yes/no answer."""
+    return "Yes" if value else "No"
+
+
+class Paragraph(str):
+    """A free text answer, shown below its label even when it is short."""
+
+
+def _section(title: str, answers: list[tuple[str, str | None]]) -> str:
+    """Render a section with a title and one answer per label.
+
+    Answers without a value are left out, and so is a section without answers.
+    A paragraph starts on the line after its label and is set apart by blank lines.
+    A label that is a question or a sentence gets no colon.
+    """
+    lines = [title, "-" * len(title)]
+    for label, value in answers:
+        if not value or not value.strip():
+            continue
+        lead = label if label.endswith(("?", ".")) else f"{label}:"
+        if isinstance(value, Paragraph):
+            if len(lines) > 2 and lines[-1]:
+                lines.append("")
+            lines.extend([lead, value.strip(), ""])
+        else:
+            lines.append(f"{lead} {value}")
+    if len(lines) == 2:
+        return ""
+    return "\n".join(lines).rstrip()
+
+
+def _optional_paragraph(text: str | None) -> Paragraph | None:
+    """Mark a free text answer as a paragraph, if it was given."""
+    return Paragraph(text) if text else None
+
+
+def form_answers(
+    *,
+    access_request: AccessRequestDetails,
+    form: AccessRequestForm,
+    full_user_name: str,
+    email: str,
+) -> str:
+    """List the answers to the access request form in plain text, section by section.
+
+    The sections and labels are the ones the requester saw in the form. The IVA and
+    the access period are not part of the form object but are answers in the form.
+    """
+    requester = form.requester
+    project = form.project
+    ethics = form.ethics
+    handling = form.data_handling
+    institution = requester.institution
+    investigator = requester.responsible_investigator
+    sections = [
+        _section(
+            "You",
+            [
+                ("Name", full_user_name),
+                ("Email", email),
+                (
+                    "IVA ID",
+                    str(access_request.iva_id) if access_request.iva_id else None,
+                ),
+                (
+                    "Institution",
+                    f"{institution.name} ({institution.ror_id})"
+                    if institution.ror_id
+                    else institution.name,
+                ),
+                ("Department or group", requester.department),
+                ("Street and number", requester.street),
+                ("Postcode", requester.postcode),
+                ("City", requester.city),
+                ("Country", requester.country),
+                (
+                    "Are you legally responsible for this project"
+                    " (responsible investigator)?",
+                    "Yes"
+                    if requester.is_responsible
+                    else "No, I work under a responsible investigator",
+                ),
+                (
+                    "Responsible investigator: name",
+                    investigator.name if investigator else None,
+                ),
+                (
+                    "Responsible investigator: email",
+                    investigator.email if investigator else None,
+                ),
+                ("ORCID iD", requester.orcid),
+            ],
+        ),
+        _section(
+            "Project",
+            [
+                ("Project title", project.title),
+                ("Specific aims", _optional_paragraph(project.aims)),
+                ("Data and cohort", _optional_paragraph(project.cohort)),
+                (
+                    "Analysis plan and use of results",
+                    _optional_paragraph(project.analysis),
+                ),
+                ("Keywords", ", ".join(project.keywords)),
+                ("Lay summary", _optional_paragraph(project.lay_summary)),
+                (
+                    "GHGA may publish the title, my institution and the lay summary",
+                    yes_no(project.publication_consent),
+                ),
+                (
+                    "Primary purpose",
+                    f"{PURPOSES[project.purpose]} ({project.purpose})",
+                ),
+                ("Disease", project.disease),
+                (
+                    "Is the project for-profit, or funded or carried out"
+                    " with a commercial partner?",
+                    yes_no(project.commercial),
+                ),
+            ],
+        ),
+        _section(
+            "Ethics",
+            [
+                ("Ethics approval for this project", ETHICS_STATUSES[ethics.status]),
+                ("Ethics committee", ethics.committee),
+                (
+                    "Approval date",
+                    local_day(ethics.approval_date) if ethics.approval_date else None,
+                ),
+                ("Reference number", ethics.reference),
+                ("Why not required?", _optional_paragraph(ethics.reason)),
+            ],
+        ),
+        _section(
+            "Data handling and data protection",
+            [
+                (
+                    "Where will the data be stored, decrypted and analysed?",
+                    DATA_LOCATIONS[handling.location],
+                ),
+                ("Cloud provider", handling.cloud_provider),
+                ("Region", handling.cloud_region),
+                (
+                    "Location and specification of the environment",
+                    _optional_paragraph(handling.environment),
+                ),
+                (
+                    SECURITY_STATEMENT,
+                    "Confirmed" if handling.security_confirmed else "Not confirmed",
+                ),
+                (
+                    "Is there a data protection concept for this processing"
+                    " at your institution?",
+                    yes_no(handling.protection_concept),
+                ),
+                ("Data protection officer: name", handling.dpo.name),
+                ("Data protection officer: email", handling.dpo.email),
+                ("IT security officer: name", handling.it_security.name),
+                ("IT security officer: email", handling.it_security.email),
+                ("Project start", local_day(access_request.access_starts)),
+                ("Project end", local_day(access_request.access_ends)),
+            ],
+        ),
+        _section(
+            "Additional information",
+            [("Note to the DAC", _optional_paragraph(access_request.note_to_dac))],
+        ),
+    ]
+    return "\n\n".join(section for section in sections if section)
+
 
 ACCESS_REQUEST_ALLOWED_TO_USER = Notification(
     "Your data download access request has been accepted",

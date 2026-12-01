@@ -112,18 +112,40 @@ class Orchestrator(OrchestratorPort):
 
         Another notification is sent to the data steward to inform them of the request.
 
+        Both list the answers to the access request form, if the request has one.
+
         Raises:
             - NotificationInterpolationError:
                 When there is a problem with the values used to perform the notification
                 text interpolation.
         """
+        form = access_request.form
+        # Requests made before the form existed keep the short emails
+        form_answers = (
+            notifications.form_answers(
+                access_request=access_request,
+                form=form,
+                full_user_name=user.name,
+                email=access_request.contact_email or user.email,
+            )
+            if form
+            else None
+        )
+
         # Send a confirmation email notification to the Data Requester
+        user_notification = (
+            notifications.ACCESS_REQUEST_WITH_FORM_CREATED_TO_USER.formatted(
+                dataset_id=access_request.dataset_id, form_answers=form_answers
+            )
+            if form_answers
+            else notifications.ACCESS_REQUEST_CREATED_TO_USER.formatted(
+                dataset_id=access_request.dataset_id
+            )
+        )
         await self._notification_emitter.email_notify(
             email=user.email,
             full_name=user.name,
-            notification=notifications.ACCESS_REQUEST_CREATED_TO_USER.formatted(
-                dataset_id=access_request.dataset_id
-            ),
+            notification=user_notification,
         )
         log.info(
             "Created Access Request Created notification to user. Email address: %s",
@@ -134,23 +156,33 @@ class Orchestrator(OrchestratorPort):
             f"{self._config.portal_url}access-request-manager/{access_request.id}"
         )
 
+        ds_kwargs = {
+            "full_user_name": user.name,
+            "requester_emails": notifications.requester_emails(
+                contact_email=access_request.contact_email,
+                ls_login_email=user.email,
+            ),
+            "dataset_id": access_request.dataset_id,
+            "dataset_title": access_request.dataset_title,
+            "dac_alias": access_request.dac_alias,
+            "dac_email": access_request.dac_email,
+            "request_url": request_url,
+        }
+        ds_notification = (
+            notifications.ACCESS_REQUEST_WITH_FORM_CREATED_TO_DS.formatted(
+                **ds_kwargs, form_answers=form_answers
+            )
+            if form_answers
+            else notifications.ACCESS_REQUEST_CREATED_TO_DS.formatted(
+                **ds_kwargs, request_text=access_request.note_to_dac or ""
+            )
+        )
+
         # Send a notification to the data steward
         await self._notification_emitter.email_notify(
             email=self._config.central_data_stewardship_email,
             full_name=DATA_STEWARD_NAME,
-            notification=notifications.ACCESS_REQUEST_CREATED_TO_DS.formatted(
-                full_user_name=user.name,
-                requester_emails=notifications.requester_emails(
-                    contact_email=access_request.contact_email,
-                    ls_login_email=user.email,
-                ),
-                dataset_id=access_request.dataset_id,
-                dataset_title=access_request.dataset_title,
-                dac_alias=access_request.dac_alias,
-                dac_email=access_request.dac_email,
-                request_text=access_request.request_text,
-                request_url=request_url,
-            ),
+            notification=ds_notification,
         )
         log.info(
             "Sent Access Request Created notification to data steward. Email address: %s",
