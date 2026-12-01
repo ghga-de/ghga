@@ -55,6 +55,7 @@ from hexkit.protocols.dao import (
 from hexkit.utils import now_utc_ms_prec
 
 from .fixtures.datasets import DATASET
+from .fixtures.forms import FULL_FORM
 
 pytestmark = pytest.mark.asyncio()
 
@@ -497,6 +498,42 @@ async def test_can_create_request():
 
     assert access_request_dao.last_upsert == request
     assert access_grants.last_grant == "nothing granted so far"
+
+
+async def test_creation_logs_no_form_answers(caplog: pytest.LogCaptureFixture):
+    """Creating a request logs its ID and dataset, but none of the form answers."""
+    access_starts = now_utc_ms_prec()
+    creation_data = AccessRequestCreationData(
+        user_id=ID_OF_JOHN_DOE,
+        iva_id=uuid4(),
+        dataset_id="DS001",
+        email="me@john-doe.name",
+        request_text="Can I access some dataset?",
+        access_starts=access_starts,
+        access_ends=access_starts + ONE_YEAR,
+        form=FULL_FORM,
+    )
+    await repository.register_dataset(
+        Dataset(
+            id="DS001",
+            title="A Great Dataset",
+            description="This is a good dataset",
+            dac_alias="Some DAC",
+            dac_email="dac@org.dev",
+        )
+    )
+    caplog.set_level("DEBUG")
+    request = await repository.create(creation_data, auth_context=auth_context_doe)
+
+    created = [r for r in caplog.records if r.getMessage() == "Access request created"]
+    assert len(created) == 1
+    assert created[0].access_request_id == request.id  # type: ignore[attr-defined]
+    assert created[0].dataset_id == "DS001"  # type: ignore[attr-defined]
+    logged = " ".join(
+        f"{record.getMessage()} {vars(record)}" for record in caplog.records
+    )
+    for answer in ("Erika Example", "erika.example@uni-example.de", "dpo@"):
+        assert answer not in logged
 
 
 async def test_can_create_request_with_an_iva():

@@ -176,6 +176,14 @@ class AccessRequestRepository(AccessRequestRepositoryPort):
         )
 
         await self._request_dao.insert(access_request)
+        # The answers to the form hold personal data, so only the IDs are logged
+        log.info(
+            "Access request created",
+            extra={
+                "access_request_id": access_request.id,
+                "dataset_id": access_request.dataset_id,
+            },
+        )
 
         return access_request
 
