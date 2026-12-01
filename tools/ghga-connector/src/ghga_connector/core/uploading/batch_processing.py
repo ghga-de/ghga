@@ -814,11 +814,14 @@ def _report_batch_outcome(  # noqa: PLR0913
 
     if left_unfinished:
         CLIMessageDisplay.failure(
-            f"{len(left_unfinished)} file(s) were not uploaded because their upload in"
-            + " the box is unfinished: "
+            f"{len(left_unfinished)} file(s) were skipped because the box already held"
+            + " an ongoing upload for them when this run started, e.g. from an"
+            + " interrupted run: "
             + _summarize_aliases(
                 [_display_name(fi.alias, shorten=shorten) for fi in left_unfinished]
             )
+            + ". Unless another Connector instance is uploading them, run the command"
+            + " again with --overwrite to delete progress and restart them."
         )
 
     if not pending:

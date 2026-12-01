@@ -725,8 +725,8 @@ async def test_run_batch_upload_names_the_unfinished_files_it_left():
     failures = " ".join(
         str(call.args[0]) for call in mock_display.failure.call_args_list
     )
-    assert "were not uploaded because their upload in the box is unfinished" in failures
-    assert "interrupted" in failures
+    assert "were skipped because the box already held an ongoing upload" in failures
+    assert "interrupted run: interrupted." in failures
     mock_display.success.assert_not_called()
 
 
