@@ -59,7 +59,7 @@ async with refresh_gauge(
     await run_server(app=app, config=config)
 ```
 
-`read` returns one `GaugeReading` per series, or a single one without attributes for a plain number.
+`read` returns an iterable of `GaugeReading`s, one per series, such as a list with a single reading without attributes for a plain number.
 A series missing from the latest read is no longer reported, so it goes absent rather than to 0.
 To keep a series visible, return an explicit 0 for it.
 
