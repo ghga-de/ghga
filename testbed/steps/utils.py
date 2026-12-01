@@ -20,6 +20,7 @@ import re
 import subprocess
 from collections.abc import Mapping
 from datetime import UTC, datetime
+from email import message_from_string, policy
 from pathlib import Path
 from typing import Any
 
@@ -282,6 +283,14 @@ def get_dataset_search_summary(content: dict) -> dict:
     }
 
 
+def plain_text_body(raw_message: str) -> str:
+    """Get the decoded plain text part of a raw email message."""
+    message = message_from_string(raw_message, policy=policy.default)
+    body = message.get_body(preferencelist=("plain",))
+    # SMTP sends CRLF line endings, which the parser keeps
+    return body.get_content().replace("\r\n", "\n").strip() if body else ""
+
+
 def parse_notifications(raw_data: dict) -> list[Notification]:
     """Parse Email data from Mailhog into a sorted list of Notification instances."""
     return [
@@ -291,7 +300,7 @@ def parse_notifications(raw_data: dict) -> list[Notification]:
             receiver=item["Raw"]["To"][0],
             created_time=datetime.fromisoformat(item["Created"]),
             subject=item["Content"]["Headers"]["Subject"][0],
-            body_text=item["Content"]["Body"].split("--", 1)[0].strip(),
+            body_text=plain_text_body(item["Raw"]["Data"]),
         )
         for item in sorted(raw_data["items"], key=lambda x: x["Created"], reverse=True)
     ]
