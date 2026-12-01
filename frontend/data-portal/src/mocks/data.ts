@@ -960,6 +960,7 @@ export const accessRequests = [
     internal_note: 'We need to ask X about this.',
     note_to_requester: 'Please wait for the approval. Additional steps were required.',
     ticket_id: '1582',
+    form: accessRequestForm,
   },
 
   {

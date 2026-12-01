@@ -8,7 +8,8 @@ import { TestBed } from '@angular/core/testing';
 import { accessRequests } from '@app/../mocks/data';
 import { AccessRequestService } from '@app/access-requests/services/access-request';
 import { MockAccessRequestService } from '@app/access-requests/services/access-request.mock-service';
-import { render, RenderResult, screen } from '@testing-library/angular';
+import { render, RenderResult, screen, within } from '@testing-library/angular';
+import userEvent from '@testing-library/user-event';
 import { PendingAccessRequestsList } from './pending-access-requests-list';
 
 describe('PendingAccessRequestsList', () => {
@@ -32,6 +33,23 @@ describe('PendingAccessRequestsList', () => {
     expect(
       screen.getAllByRole('link', { name: pending[0].dataset_id })[0],
     ).toHaveAttribute('href', `/dataset/${pending[0].dataset_id}`);
+  });
+
+  it('should show the answers to the form of a request that has them', async () => {
+    const pending = accessRequests.filter((ar) => ar.status === 'pending');
+    const withForm = pending.filter((ar) => 'form' in ar && ar.form);
+    expect(withForm.length).toBeGreaterThan(0);
+    const toggles = screen.getAllByText('Your answers in the request form');
+    expect(toggles).toHaveLength(withForm.length);
+
+    const details = toggles[0].closest('details') as HTMLElement;
+    expect(within(details).getByText('Project title')).not.toBeVisible();
+    await userEvent.click(toggles[0]);
+    expect(within(details).getByText('Project title')).toBeVisible();
+    expect(
+      within(details).getByRole('heading', { name: 'Additional information' }),
+    ).toBeVisible();
+    expect(within(details).getByText(withForm[0].request_text)).toBeVisible();
   });
 
   it('should fetch the access requests again when refreshed', () => {
