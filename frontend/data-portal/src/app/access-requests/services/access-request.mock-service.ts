@@ -61,7 +61,7 @@ export class MockAccessRequestService {
     fromDate: undefined,
     toDate: undefined,
     status: AccessRequestStatus.pending,
-    noteToDac: '',
+    requestText: '',
     noteToRequester: '',
     internalNote: '',
   });

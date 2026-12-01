@@ -86,9 +86,10 @@ class AccessRequestData(BaseDto):
     email: EmailStr = Field(
         default=..., description="Contact e-mail address of the requester"
     )
-    note_to_dac: str | None = Field(
-        default=None,
-        description="Note from the requester to the Data Access Committee",
+    request_text: str = Field(
+        default="",
+        description="Note from the requester to the Data Access Committee,"
+        " empty if the requester left none",
     )
     access_starts: UTCDatetime = Field(
         default=..., description="Requested start date of access"
@@ -109,10 +110,11 @@ class AccessRequestCreationData(AccessRequestData):
     The rules checked here apply to new requests only, not to stored ones.
     """
 
-    note_to_dac: str | None = Field(
-        default=None,
+    request_text: str = Field(
+        default="",
         max_length=MAX_NOTE_LENGTH,
-        description="Note from the requester to the Data Access Committee",
+        description="Note from the requester to the Data Access Committee,"
+        " empty if the requester left none",
     )
 
     @field_validator("form")

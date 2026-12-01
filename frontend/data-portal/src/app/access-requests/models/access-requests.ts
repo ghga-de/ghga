@@ -70,7 +70,7 @@ export interface AccessRequest {
   dac_email: string;
   full_user_name: string;
   email: string;
-  note_to_dac: null | string;
+  request_text: string;
   access_starts: string;
   access_ends: string;
   request_created: string;
@@ -100,7 +100,7 @@ export interface AccessRequestFilter {
   fromDate: Date | undefined;
   toDate: Date | undefined;
   status: AccessRequestStatus | undefined;
-  noteToDac: string | undefined;
+  requestText: string | undefined;
   noteToRequester: string | undefined;
   internalNote: string | undefined;
 }
