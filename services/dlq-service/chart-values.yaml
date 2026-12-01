@@ -21,6 +21,7 @@ config:
   service_instance_id: 'dlqs_1'
   service_name: dlqs
   kafka_enable_dlq: false
+  enable_opentelemetry: false
   db_version_collection: "dlqsDbVersions"
   migration_wait_sec: 10
   # replicas waiting on another one's migration fail after this, so a stuck lock shows
