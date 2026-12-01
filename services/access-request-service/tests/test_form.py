@@ -138,8 +138,6 @@ def test_request_text_is_optional_and_limited():
         ("project", {"title": ""}, "project.title is required"),
         ("project", {"title": "x" * 151}, "project.title must have at most 150"),
         ("project", {"aims": "x" * 1001}, "project.aims must have at most 1000"),
-        ("project", {"cohort": " "}, "project.cohort is required"),
-        ("project", {"cohort": "x" * 1001}, "project.cohort must have at most 1000"),
         (
             "project",
             {"analysis": "x" * 1501},

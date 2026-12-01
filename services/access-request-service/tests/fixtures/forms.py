@@ -43,7 +43,6 @@ FULL_FORM: dict[str, Any] = {
     "project": {
         "title": "Germline variants and response to neoadjuvant chemotherapy",
         "aims": "Find germline variants associated with complete response.",
-        "cohort": "Whole genomes of 500 patients with breast cancer.",
         "analysis": "Association tests and a polygenic score, results published.",
         "keywords": ["breast cancer", "germline variants", "polygenic score"],
         "lay_summary": "We look for inherited differences that change how tumours"
@@ -84,7 +83,6 @@ MINIMAL_FORM: dict[str, Any] = {
     "project": {
         "title": "A project",
         "aims": "Some aims.",
-        "cohort": "Some cohort.",
         "analysis": "Some analysis.",
         "lay_summary": "Some summary.",
         "publication_consent": False,
