@@ -164,7 +164,7 @@ kafkaUser:
 mongodb:
   dbName: dlqs
 apiBasePath: /dlqs/
-serviceName: dlqs-consumer
+serviceName: dlqs
 serviceInstanceId:
   fromPodName: false
 otelExcludedUrls: /health$
