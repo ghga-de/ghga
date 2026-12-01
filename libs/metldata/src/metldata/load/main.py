@@ -32,8 +32,7 @@ from metldata.load.config import ArtifactLoaderAPIConfig
 @asynccontextmanager
 async def get_app(config: ArtifactLoaderAPIConfig) -> AsyncGenerator[FastAPI]:
     """Get the FastAPI app for loading artifacts. Performs dependency injection."""
-    # The OpenTelemetry setup replaces `fastapi.FastAPI` after this module bound
-    # `FastAPI`, so look the class up here to get the instrumented one.
+    # Look up FastAPI directly from its module, so this creates an instance instrumented by OpenTelemetry.```
     app = fastapi.FastAPI(
         title="Artifacts Loader",
         description="Load artifacts into services for querying via user-accessible API.",
