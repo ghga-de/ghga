@@ -196,11 +196,20 @@ class V4Migration(MigrationDefinition, Reversible):
         """Apply the migration"""
 
         async def _convert_doc(doc: Document) -> Document:
-            """Rename the request text and add an empty form"""
+            """Rename the request text and add an empty form.
+
+            A document that is already in the new shape is left as it is.
+            """
             if doc.get("__metadata__", {}).get("deleted"):
                 return doc
-            doc["note_to_dac"] = doc.pop("request_text")
-            doc["form"] = None
+            if ("request_text" in doc) == ("note_to_dac" in doc):
+                raise ValueError(
+                    f"Access request {doc['_id']} must have either 'request_text',"
+                    " as stored before this migration, or 'note_to_dac'."
+                )
+            if "request_text" in doc:
+                doc["note_to_dac"] = doc.pop("request_text")
+            doc.setdefault("form", None)
             return doc
 
         async with self.auto_finalize(coll_names=ACCESS_REQUESTS, copy_indexes=True):
@@ -216,8 +225,9 @@ class V4Migration(MigrationDefinition, Reversible):
             """Restore the request text, which was required, and drop the form"""
             if doc.get("__metadata__", {}).get("deleted"):
                 return doc
-            doc["request_text"] = doc.pop("note_to_dac") or ""
-            del doc["form"]
+            if "note_to_dac" in doc:
+                doc["request_text"] = doc.pop("note_to_dac") or ""
+            doc.pop("form", None)
             return doc
 
         async with self.auto_finalize(coll_names=ACCESS_REQUESTS, copy_indexes=True):
