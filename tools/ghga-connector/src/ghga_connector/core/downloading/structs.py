@@ -28,6 +28,22 @@ class RetryResponse:
     retry_after: int
 
 
+def completed_file_name(file_id: str, file_extension: str) -> str:
+    """Return the name a downloaded file has once complete, e.g. 'GHGAF1.bam.c4gh'."""
+    return f"{file_id}{file_extension}{C4GH}"
+
+
+def is_plain_file_name(name: str) -> bool:
+    """Tell whether `name` names a file directly inside a directory.
+
+    Download file names are built from the file ID and extension GHGA sends, and the
+    extension comes from the name a submitter gave the file. A path separator or an
+    absolute path would put the file outside the output directory, and a NUL byte
+    cannot be part of a file name.
+    """
+    return "\0" not in name and Path(name).name == name
+
+
 @dataclass
 class FileInfo:
     """Information about a file to be downloaded"""
@@ -36,14 +52,6 @@ class FileInfo:
     file_extension: str
     file_size: int
     output_dir: Path
-
-    @property
-    def file_name(self) -> str:
-        """Construct file name with suffix, if given"""
-        file_name = f"{self.file_id}"
-        if self.file_extension:
-            file_name = f"{self.file_id}{self.file_extension}"
-        return file_name
 
     @property
     def path_during_download(self) -> Path:
@@ -55,4 +63,4 @@ class FileInfo:
     @property
     def path_once_complete(self) -> Path:
         """The file path once the download is complete"""
-        return self.output_dir / f"{self.file_name}{C4GH}"
+        return self.output_dir / completed_file_name(self.file_id, self.file_extension)
