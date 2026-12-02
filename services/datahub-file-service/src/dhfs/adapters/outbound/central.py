@@ -264,7 +264,7 @@ class CentralClient(CentralClientPort):
             response = retry_error.last_attempt.result()
 
         if (status_code := response.status_code) != 204:
-            if status_code == 409:
+            if status_code in (409, 404):
                 raise self.RenewalRefusedError(file_id=file_id)
             if status_code == 426:
                 raise self.UpgradeRequiredError()

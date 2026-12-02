@@ -269,13 +269,18 @@ async def test_claim_file(central_client: CentralClient, central_api: CentralApi
     assert await central_client.claim_file() is None
 
 
-async def test_409_renewal_handling(
-    central_client: CentralClient, central_api: CentralApiMock
+@pytest.mark.parametrize(
+    "status_code", [404, 409], ids=["file_unknown", "renewal_refused"]
+)
+async def test_refused_renewal_handling(
+    central_client: CentralClient, central_api: CentralApiMock, status_code: int
 ):
-    """Test that a 409 on renewal raises a RenewalRefusedError, so the caller can
-    stop working on the file
+    """Test that a 404 or 409 on renewal raises a RenewalRefusedError, so the caller
+    stops working on the file: FIS no longer knows the file, or won't renew its lease
     """
-    central_api.on_renew_lease = respond(409)
+    # FIS refuses the renewal
+    central_api.on_renew_lease = respond(status_code)
+
     with pytest.raises(CentralClient.RenewalRefusedError):
         await central_client.renew_lease(file_id=uuid4())
 
