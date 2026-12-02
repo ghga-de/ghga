@@ -340,6 +340,11 @@ class EmailNotification(BaseModel):
     plaintext_body: str = Field(
         ..., description="The basic text for the notification body"
     )
+    # Optional, so that events without it and older notification services still work
+    reply_to: EmailStr | None = Field(
+        default=None,
+        description="The address that replies should go to, if not the sender",
+    )
     model_config = ConfigDict(title="email_notification")
 
 

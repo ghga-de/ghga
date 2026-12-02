@@ -20,9 +20,9 @@ Feature: 503 Data Portal Requests
       When I select the "DS_A" dataset
       And I open the details of "DS_A" dataset
       And I request access to the "DS_A" dataset
-      Then "Access Request Created" email was sent to "Central Data Steward"
+      Then "Access Request To DAC" email was sent to "Data Access Committee"
+      And the email has "Dr. John Doe" in copy and the helpdesk in blind copy and as reply address
       And the email lists the answers given in the browser for "DS_A"
-      And "Access Request Registered" email was sent to "Dr. John Doe"
 
 
     Scenario: Requesting access via dataset browsing page

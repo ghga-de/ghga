@@ -29,6 +29,7 @@ from ghga_event_schemas.pydantic_ import (
     ResearchPurpose,
 )
 from nos.core.notifications import (
+    ACCESS_REQUEST_CREATED_TO_DAC,
     ACCESS_REQUEST_WITH_FORM_CREATED_TO_DS,
     CONTACT_EMAIL_LINE,
     DATA_LOCATIONS,
@@ -40,6 +41,7 @@ from nos.core.notifications import (
     PURPOSES,
     form_answers,
     local_day,
+    name_with_title,
     requester_emails,
 )
 from tests.fixtures.utils import FULL_FORM, MINIMAL_FORM, make_access_request
@@ -190,6 +192,37 @@ def test_form_answers_full():
         ls_login_id="john.doe@lifescience-ri.eu",
     )
     assert text == FULL_FORM_ANSWERS
+
+
+def test_form_answers_requester_heading():
+    """Test that the first section can take another heading for the DAC."""
+    access_request = make_request_with_form(FULL_FORM)
+    text = form_answers(
+        access_request=access_request,
+        form=FULL_FORM,
+        full_user_name="Dr. John Doe",
+        email="doe@institute.org",
+        requester_heading="Requester",
+    )
+    assert text.startswith("Requester\n---------\nName: Dr. John Doe\nEmail:")
+    assert text.removeprefix("Requester\n---------\n") == FULL_FORM_ANSWERS.replace(
+        "LS Login ID: john.doe@lifescience-ri.eu\n", ""
+    ).removeprefix("You\n---\n")
+
+
+@pytest.mark.parametrize(
+    "title, expected",
+    [("Dr.", "Dr. John Doe"), ("Prof.", "Prof. John Doe"), (None, "John Doe")],
+)
+def test_name_with_title(title: str | None, expected: str):
+    """Test that the academic title, if any, goes in front of the name."""
+    assert name_with_title(name="John Doe", title=title) == expected
+
+
+def test_dac_email_keeps_the_ticket_hidden():
+    """Test that the email to the DAC and the requester does not mention a ticket."""
+    dac_email = ACCESS_REQUEST_CREATED_TO_DAC
+    assert "ticket" not in f"{dac_email.subject}\n{dac_email.text}".lower()
 
 
 @pytest.mark.parametrize("note", ["", " \n"], ids=["no-note", "blank-note"])
