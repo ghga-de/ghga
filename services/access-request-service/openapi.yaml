@@ -162,6 +162,19 @@ components:
           description: ID of the IVA to be used for this request, but this can also
             be specified later
           title: Iva Id
+        iva_type:
+          anyOf:
+          - $ref: '#/components/schemas/IvaType'
+          - type: 'null'
+          description: Type of the IVA, as it was when the request was made or the
+            IVA was changed
+        iva_value:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Value of the IVA, as it was when the request was made or the
+            IVA was changed
+          title: Iva Value
         note_to_requester:
           anyOf:
           - type: string
@@ -637,6 +650,15 @@ components:
       - email
       title: ItSecurityContact
       type: object
+    IvaType:
+      description: The type of IVA
+      enum:
+      - Phone
+      - Fax
+      - PostalAddress
+      - InPerson
+      title: IvaType
+      type: string
     ResearchPurpose:
       description: The primary purpose of the research, as a Data Use Ontology (DUO)
         code.

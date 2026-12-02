@@ -110,7 +110,10 @@ async def create_access_request(
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except repository.DatasetNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except repository.AccessRequestInvalidDuration as exc:
+    except (
+        repository.AccessRequestInvalidDuration,
+        repository.AccessRequestInvalidIva,
+    ) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception as exc:
         log_unexpected_error("Could not create access request", exc)
@@ -266,6 +269,7 @@ async def patch_access_request(
     except (
         repository.AccessRequestClosed,
         repository.AccessRequestMissingIva,
+        repository.AccessRequestInvalidIva,
         repository.AccessRequestInvalidDuration,
     ) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc

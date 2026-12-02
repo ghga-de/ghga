@@ -28,7 +28,7 @@ from hexkit.custom_types import JsonObject
 from hexkit.providers.mongodb.testutils import MongoDbFixture
 from hexkit.utils import now_utc_ms_prec
 from tests.fixtures import RestFixture
-from tests.fixtures.access_grants import AccessGrantsMock
+from tests.fixtures.access_grants import IVA, AccessGrantsMock
 from tests.fixtures.forms import FULL_FORM, form_with
 
 pytestmark = pytest.mark.asyncio()
@@ -163,7 +163,26 @@ async def test_create_access_request(
     assert payload["dataset_description"] == DATASET_DESCRIPTION
     assert payload["dac_alias"] == DAC_ALIAS
     assert payload["dac_email"] == DAC_EMAIL
+    assert payload["iva_type"] == IVA["type"]
+    assert payload["iva_value"] == IVA["value"]
     assert recorded_event.type_ == "upserted"
+
+
+async def test_create_access_request_with_iva_of_somebody_else(
+    rest: RestFixture, auth_headers_doe: dict[str, str], access_grants: AccessGrantsMock
+):
+    """Test that a request naming an IVA of another user is rejected."""
+    access_grants.on_get_iva = respond(404, json={"detail": "The IVA was not found."})
+    kafka = rest.kafka
+    topic = rest.config.access_request_topic
+    async with kafka.record_events(in_topic=topic) as recorder:
+        response = await rest.rest_client.post(
+            "/access-requests", json=CREATION_DATA, headers=auth_headers_doe
+        )
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == "The IVA does not belong to the requester"
+    assert not recorder.recorded_events
 
 
 async def test_get_access_request(
@@ -193,6 +212,8 @@ async def test_get_access_request(
     assert request["id"] == access_request_id
     assert request["user_id"] == ID_OF_JOHN_DOE
     assert request["iva_id"] == SOME_IVA_ID
+    assert request["iva_type"] == IVA["type"]
+    assert request["iva_value"] == IVA["value"]
     assert request["dataset_id"] == "DS001"
     assert request["status"] == "pending"
 
@@ -968,7 +989,9 @@ async def test_patch_request_whose_access_period_has_passed(
     assert response.json()["detail"] == (
         "The access period has ended; set a new end date before allowing"
     )
-    assert access_grants.last_request is None
+    # no grant was requested, the last call was the IVA lookup at creation
+    assert access_grants.last_request
+    assert access_grants.last_request.method == "GET"
 
     response = await client.patch(
         f"/access-requests/{access_request_id}",

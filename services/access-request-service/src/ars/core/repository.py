@@ -34,6 +34,7 @@ from ars.core.models import (
     AccessRequestPatchData,
     AccessRequestStatus,
     Dataset,
+    IvaBasicData,
     VerificationSmsData,
 )
 from ars.core.phone import mask_phone_number
@@ -128,6 +129,8 @@ class AccessRequestRepository(AccessRequestRepositoryPort):
         - `AccessRequestAuthorizationError` if the user is not authorized.
         - `AccessRequestInvalidDuration` error if the dates are invalid.
         - `DatasetNotFoundError` if no dataset with given ID is found.
+        - `AccessRequestInvalidIva` if the IVA does not belong to the requester.
+        - `AccessRequestServerError` if the IVA could not be looked up.
         """
         user_id = auth_context.id
         if not user_id or str(creation_data.user_id) != user_id:
@@ -165,8 +168,17 @@ class AccessRequestRepository(AccessRequestRepositoryPort):
         # Retrieve the dataset by ID to populate title, description, and DAC alias
         dataset = await self.get_dataset(creation_data.dataset_id)
 
+        # a copy of the IVA, since the requester may change or delete it later
+        iva = (
+            await self._get_iva(creation_data.user_id, creation_data.iva_id)
+            if creation_data.iva_id
+            else None
+        )
+
         access_request = AccessRequest(
             **creation_data.model_dump(),
+            iva_type=iva.type if iva else None,
+            iva_value=iva.value if iva else None,
             full_user_name=full_user_name,
             request_created=request_created,
             dataset_title=dataset.title,
@@ -186,6 +198,27 @@ class AccessRequestRepository(AccessRequestRepositoryPort):
         )
 
         return access_request
+
+    async def _get_iva(self, user_id: UUID4, iva_id: UUID4) -> IvaBasicData:
+        """Get the type and value of an IVA that must belong to the given user.
+
+        Raises:
+        - `AccessRequestInvalidIva` if the user has no IVA with this ID.
+        - `AccessRequestServerError` if the IVA could not be looked up.
+        """
+        extra = {"user_id": user_id, "iva_id": iva_id}
+        try:
+            return await self._access_grants.get_iva(user_id, iva_id)
+        except self._access_grants.IvaNotFoundError as error:
+            invalid_iva_error = self.AccessRequestInvalidIva()
+            log.error(invalid_iva_error, extra=extra)
+            raise invalid_iva_error from error
+        except self._access_grants.AccessGrantsError as error:
+            server_error = self.AccessRequestServerError(
+                f"Could not look up the IVA: {error}"
+            )
+            log.error(server_error, extra=extra)
+            raise server_error from error
 
     async def get(
         self,
@@ -286,10 +319,11 @@ class AccessRequestRepository(AccessRequestRepositoryPort):
         - `AccessRequestAuthorizationError` if the user is not authorized
         - `AccessRequestClosed` if the access request was already processed
         - `AccessRequestMissingIva` if an IVA is needed but not provided
+        - `AccessRequestInvalidIva` if a new IVA does not belong to the requester
         - `AccessRequestInvalidDuration` if the end date isn't later than the start date
           or the access period has ended
         - `AccessRequestServerError` if the access grant could not be registered,
-          or the request kept changing concurrently
+          a new IVA could not be looked up, or the request kept changing concurrently
         """
         async for attempt in race_condition_retries(
             description=f"update access request {access_request_id}",
@@ -344,6 +378,10 @@ class AccessRequestRepository(AccessRequestRepositoryPort):
         access_ends = patch_data.access_ends or request.access_ends
 
         update: dict[str, Any] = {"iva_id": iva_id}
+        if patch_data.iva_id and patch_data.iva_id != request.iva_id:
+            # keep the copy of the IVA in line with the IVA ID
+            iva = await self._get_iva(request.user_id, patch_data.iva_id)
+            update.update(iva_type=iva.type, iva_value=iva.value)
 
         # check the period only when it changes or access is granted,
         # so that a request whose period has passed can still be denied

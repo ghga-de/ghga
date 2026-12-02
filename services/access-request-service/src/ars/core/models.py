@@ -31,7 +31,11 @@ from pydantic import (
 
 from ars.core.form import MAX_NOTE_LENGTH, form_errors, normalize_form
 from ars.core.phone import validate_phone_number
-from ghga_event_schemas.pydantic_ import AccessRequestForm, AccessRequestStatus
+from ghga_event_schemas.pydantic_ import (
+    AccessRequestForm,
+    AccessRequestStatus,
+    IvaType,
+)
 from ghga_service_commons.utils.accessions import DatasetAccession
 from ghga_service_commons.utils.utc_dates import UTCDatetime
 
@@ -42,6 +46,7 @@ __all__ = [
     "AccessRequestPatchData",
     "AccessRequestStatus",
     "Dataset",
+    "IvaBasicData",
     "VerificationSmsData",
     "VerificationSmsResult",
 ]
@@ -135,6 +140,16 @@ class AccessRequest(AccessRequestData):
     """All data that describes an access request."""
 
     id: UUID4 = Field(default_factory=uuid4, description="ID of the access request")
+    iva_type: IvaType | None = Field(
+        default=None,
+        description="Type of the IVA, as it was when the request was made"
+        " or the IVA was changed",
+    )
+    iva_value: str | None = Field(
+        default=None,
+        description="Value of the IVA, as it was when the request was made"
+        " or the IVA was changed",
+    )
     dataset_title: str = Field(default=..., description="Title of the dataset")
     dataset_description: str | None = Field(
         default=None, description="Description of the dataset"
@@ -206,6 +221,13 @@ class AccessRequestPatchData(BaseDto):
         default=None,
         description="A note about the access request that is visible to the requester",
     )
+
+
+class IvaBasicData(BaseDto):
+    """The type and value of an IVA, as the auth service reports them."""
+
+    type: IvaType = Field(default=..., description="The type of the IVA")
+    value: str = Field(default=..., description="The value of the IVA")
 
 
 class BaseAccessGrant(BaseDto):
