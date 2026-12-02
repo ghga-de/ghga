@@ -51,6 +51,8 @@ Stage 2, the notifications:
 - NOS must send one email to the DAC and the requester when a request is created, as described under [Notifications](#notifications).
   It replaces today's confirmation to the requester.
 - The email must carry the IVA the requester chose, so the DAC can verify the requester without a data steward looking the IVA up.
+- The email must name the requester's LS Login ID.
+  The auth service must add it to the `User` event, which NOS already stores (see [Payload Schemas for Events](#payload-schemas-for-events)).
 - NOS must send the helpdesk a blind copy (`email_bcc`), so Zammad still opens a ticket for each request.
   The DAC and the requester must not see from the email that GHGA tracks the request in a ticket.
 - A reply to the email must reach the helpdesk.
@@ -199,11 +201,14 @@ Name and account email still come from the auth context.
 
 ### Payload Schemas for Events
 
-`AccessRequestDetails` in `ghga-event-schemas` gains three optional fields, all `None` by default, so existing consumers and stored events stay valid:
+`AccessRequestDetails` in `ghga-event-schemas` gains optional fields, all `None` by default, so existing consumers and stored events stay valid:
 
 - `form`: the form data, with the schema of the REST API.
   The model moves to `ghga-event-schemas`, and ARS imports it from there.
 - `iva_type` (`IvaType`) and `iva_value` (`str`): the IVA the requester chose.
+
+In stage 2, `User` gains the optional field `ext_id` (`str`), the LS Login ID, under the name the auth service uses.
+Users that NOS stored before stay valid and have no `ext_id` until the auth service publishes them again.
 
 If the reply address has to be set per email, `EmailNotification` gains an optional `reply_to` field (see [Notifications](#notifications)).
 
@@ -310,7 +315,7 @@ Information for the DAC
   approval, name of the approved requester, and confirmation of the IVA given below)
 
 Access Request Details
-  (dataset, requester, contact email, IVA, access period, all form answers)
+  (dataset, requester, LS Login ID, contact email, IVA, access period, all form answers)
 ```
 
 - The data stewards own the final wording.
@@ -350,7 +355,7 @@ Creating the ticket:
     "customer_id": "guess:anna.beispiel@uni-musterstadt.de",
     "article": {
       "subject": "Access request details",
-      "body": "<dataset, DAC, requester, IVA, access period, all form answers, link to the request>",
+      "body": "<dataset, DAC, requester, LS Login ID, IVA, access period, all form answers, link to the request>",
       "content_type": "text/plain",
       "type": "note",
       "internal": true,
@@ -381,15 +386,14 @@ To check on the instance:
 
 1. Release the changes to ghga-event-schemas, ARS, NOS and the Data Portal of stage 1 together, in one GHGA release.
    ARS and NOS still read stored requests without form data.
-2. Enable `notify_dac_on_access_request` in production, once the data stewards have agreed on the email text.
+2. Release stage 2, then let the auth service publish all users again (`publish-events --all`), so NOS has the LS Login ID of existing users.
+   Enable `notify_dac_on_access_request` in production once the data stewards have agreed on the email text.
 3. With stage 3: configure the Zammad access in ARS, then turn off `bcc_helpdesk_on_access_request` in NOS.
 
 Regenerate the ARS and NOS service docs with `just service-docs`, and add the changed cascade to `docs/architecture/kafka-cascades.yaml`.
 
 ## Open Questions
 
-- Does the email to the DAC name the requester's LS Login ID?
-  The `User` event does not carry it, so ARS would have to store it at submission.
 - Does Zammad open a ticket from an email that reaches it in blind copy, and which customer does it assign?
 - With stage 3, who is the customer of the ticket: the requester, or a technical user?
 - With stage 3, does the email subject carry the ticket number, so Zammad files the DAC's reply with the ticket?
