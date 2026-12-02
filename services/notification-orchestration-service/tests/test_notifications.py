@@ -82,7 +82,7 @@ Keywords: rare disease, WGS
 Lay summary:
 We look for rare changes in the genome.
 
-GHGA may publish the title, my institution and the lay summary: Yes
+GHGA may use the title, my institution and the lay summary for reporting purposes: Yes
 Primary purpose: Research on a specific disease (DS)
 Disease: Early-onset epilepsy
 
@@ -203,7 +203,7 @@ def test_form_answers_minimal(note: str):
     assert "Institution: Example University\n" in text
     assert "Are you legally responsible for this project" in text
     assert "(responsible investigator)? Yes\n" in text
-    assert "lay summary: No\n" in text
+    assert "for reporting purposes: No\n" in text
     assert "Primary purpose: Health, medical or biomedical research (HMB)" in text
     assert "commercial partner? Yes\n" in text
     assert "Ethics approval for this project: Applied for\n" in text

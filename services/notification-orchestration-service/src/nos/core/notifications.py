@@ -306,8 +306,9 @@ def form_answers(
                 ("Keywords", ", ".join(project.keywords)),
                 ("Lay summary", _optional_paragraph(project.lay_summary)),
                 (
-                    "GHGA may publish the title, my institution and the lay summary",
-                    yes_no(project.publication_consent),
+                    "GHGA may use the title, my institution and the lay summary"
+                    " for reporting purposes",
+                    yes_no(project.reporting_consent),
                 ),
                 (
                     "Primary purpose",
