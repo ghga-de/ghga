@@ -832,6 +832,32 @@ async def test_remove_file_upload_when_upload_missing(rig: JointRig):
         )
 
 
+async def test_cross_box_deletion(rig: JointRig):
+    """Test that deleting a FileUpload through a box it doesn't belong to raises
+    FileUploadNotFound and leaves the FileUpload untouched.
+    """
+    # Create two boxes and put a FileUpload in the first one
+    owning_box_id = await rig.create_default_box()
+    other_box_id = await rig.create_default_box()
+    file_id, _ = await rig.controller.initiate_file_upload(
+        box_id=owning_box_id,
+        alias="test_file",
+        decrypted_size=DECRYPTED_SIZE,
+        encrypted_size=ENCRYPTED_SIZE,
+        part_size=PART_SIZE,
+    )
+
+    # Try to delete the FileUpload through the other box
+    with pytest.raises(UploadControllerPort.FileUploadNotFound):
+        await rig.controller.remove_file_upload(
+            box_id=other_box_id, file_id=file_id, require_unlocked=True
+        )
+
+    # Verify the FileUpload was not cancelled
+    file_upload = await rig.file_upload_dao.get_by_id(file_id)
+    assert file_upload.state == "init"
+
+
 async def test_delete_file_upload_with_s3_error(rig: JointRig):
     """Test for error handling when the user tries to delete a FileUpload
     but gets an S3 error in the process of aborting an ongoing upload.
