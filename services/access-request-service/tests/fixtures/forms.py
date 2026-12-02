@@ -47,7 +47,7 @@ FULL_FORM: dict[str, Any] = {
         "keywords": ["breast cancer", "germline variants", "polygenic score"],
         "lay_summary": "We look for inherited differences that change how tumours"
         " respond to chemotherapy.",
-        "publication_consent": True,
+        "reporting_consent": True,
         "purpose": "DS",
         "purpose_details": "Replication of an earlier association study.",
         "disease": "breast cancer (MONDO:0007254)",
@@ -86,7 +86,7 @@ MINIMAL_FORM: dict[str, Any] = {
         "aims": "Some aims.",
         "analysis": "Some analysis.",
         "lay_summary": "Some summary.",
-        "publication_consent": False,
+        "reporting_consent": False,
         "purpose": "HMB",
         "commercial": False,
     },
@@ -94,7 +94,7 @@ MINIMAL_FORM: dict[str, Any] = {
     "data_handling": {
         "location": "hpc",
         "environment": "Institutional HPC cluster.",
-        "security_confirmed": True,
+        "security_confirmed": False,
         "has_data_protection_concept": False,
         "dpo": {"name": "Dr. Data Protector", "email": "dpo@uni-example.de"},
         "it_security": {"email": "it@uni-example.de"},

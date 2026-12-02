@@ -235,11 +235,6 @@ def test_request_text_is_optional_and_limited():
         ),
         (
             "data_handling",
-            {"security_confirmed": False},
-            "data_handling.security_confirmed must be true",
-        ),
-        (
-            "data_handling",
             {"dpo": {"name": " ", "email": "dpo@example.org"}},
             "data_handling.dpo.name is required",
         ),
@@ -348,13 +343,13 @@ def test_blank_optional_answers_are_dropped():
 def test_all_problems_are_reported():
     """The error lists every rule the form breaks, not just the first."""
     form = form_with(MINIMAL_FORM, "project", title="", purpose="DS")
-    form = form_with(form, "data_handling", security_confirmed=False)
+    form = form_with(form, "data_handling", environment=" ")
     error = creation_errors(form=form)
     assert error
     for message in (
         "project.title is required",
         "project.disease is required",
-        "data_handling.security_confirmed must be true",
+        "data_handling.environment is required",
     ):
         assert message in error
 

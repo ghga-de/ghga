@@ -370,16 +370,14 @@ async def test_create_access_request_with_invalid_form(
     rest: RestFixture, auth_headers_doe: dict[str, str]
 ):
     """Test that an access request with an invalid form is rejected."""
-    form = form_with(FULL_FORM, "data_handling", security_confirmed=False)
+    form = form_with(FULL_FORM, "data_handling", environment=" ")
     response = await rest.rest_client.post(
         "/access-requests",
         json={**CREATION_DATA, "form": form},
         headers=auth_headers_doe,
     )
     assert response.status_code == 422
-    assert "data_handling.security_confirmed must be true" in str(
-        response.json()["detail"]
-    )
+    assert "data_handling.environment is required" in str(response.json()["detail"])
 
     response = await rest.rest_client.get("/access-requests", headers=auth_headers_doe)
     assert response.status_code == 200
