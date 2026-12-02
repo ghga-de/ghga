@@ -165,10 +165,6 @@ def form_errors(form: AccessRequestForm) -> list[str]:
         require_line("data_handling.cloud_provider", handling.cloud_provider)
         require_line("data_handling.cloud_region", handling.cloud_region)
     require_text("data_handling.environment", handling.environment, 500)
-    check(
-        handling.security_confirmed,
-        "data_handling.security_confirmed must be true",
-    )
     require_line("data_handling.dpo.name", handling.dpo.name)
     limit_line("data_handling.it_security.name", handling.it_security.name)
 

@@ -321,7 +321,8 @@ components:
           $ref: '#/components/schemas/DataLocation'
           description: Where the data will be stored and analysed
         security_confirmed:
-          description: Whether the requester confirmed the required security measures
+          description: Whether the requester confirmed encryption at rest and the
+            access limits
           title: Security Confirmed
           type: boolean
       required:
@@ -484,10 +485,6 @@ components:
           description: Summary of the project for laypersons
           title: Lay Summary
           type: string
-        publication_consent:
-          description: Whether the requester consents to publishing the lay summary
-          title: Publication Consent
-          type: boolean
         purpose:
           $ref: '#/components/schemas/ResearchPurpose'
           description: Primary purpose of the research as a DUO code
@@ -497,6 +494,11 @@ components:
           - type: 'null'
           description: Details on the purpose, required if the purpose is OTHER
           title: Purpose Details
+        reporting_consent:
+          description: Whether GHGA may use the title, institution and lay summary
+            in reports about GHGA
+          title: Reporting Consent
+          type: boolean
         title:
           description: Title of the project
           title: Title
@@ -506,7 +508,7 @@ components:
       - aims
       - analysis
       - lay_summary
-      - publication_consent
+      - reporting_consent
       - purpose
       - commercial
       title: AccessRequestProject
