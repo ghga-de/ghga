@@ -12,6 +12,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 import create_charts
 from create_charts import (
     MONO_IMAGE,
+    _parameter_rows,
+    chart_readme_text,
     chart_values_schema,
     compose_member_values,
     deployed_config,
@@ -193,21 +195,45 @@ def test_deployed_config_leaves_out_what_a_deployment_sets():
     }
 
 
-def test_deploy_time_fields_get_a_note():
-    """The README tells which fields a deployment's prefix or kafkaUser changes."""
-    config_fields = {
-        "db_name": {"type": "string", "description": "The database"},
-        "kafka_ssl_cafile": {"type": "string"},
-    }
+def test_readme_hides_the_overridden_config_fields():
+    """config.db_name and the like are left out of the README, but not the schema."""
+    values = {"config": {"db_name": None, "timeout": 5}, "mongodb": {"dbName": "x"}}
+    config_fields = {"db_name": {"type": "string"}, "timeout": {"type": "integer"}}
+
+    schema = chart_values_schema(values, {}, config_fields)
+    names = [name for name, _, _ in _parameter_rows(schema)]
+
+    assert "db_name" in schema["properties"]["config"]["properties"]
+    assert names == ["config.timeout", "mongodb.dbName"]
+
+
+def test_overridden_fields_name_the_prefix():
+    """The schema tells which prefix a deployment puts in front of db_name."""
+    config_fields = {"db_name": {"type": "string", "description": "The database"}}
 
     schema = chart_values_schema({"config": {}}, {}, config_fields)
-    fields = schema["properties"]["config"]["properties"]
+    description = schema["properties"]["config"]["properties"]["db_name"]["description"]
 
-    assert fields["db_name"]["description"].startswith("The database. NOTE:")
-    assert "`dbNamePrefix`" in fields["db_name"]["description"]
-    assert fields["kafka_ssl_cafile"]["description"] == (
-        "NOTE: with `kafkaUser.enabled`, this chart sets config.kafka_ssl_cafile"
-        ' to `"/cluster-ca-cert/ca.crt"` unless it is set here.'
+    assert description.startswith("The database. NOTE:")
+    assert "`dbNamePrefix`" in description
+
+
+def test_readme_groups_the_kafka_user_fields():
+    """The fields kafkaUser.enabled sets get their own section, with its values."""
+    config_fields = {
+        "kafka_ssl_cafile": {"type": "string", "description": "The CA file"},
+        "timeout": {"type": "integer"},
+    }
+    schema = chart_values_schema({"config": {"timeout": 5}}, {}, config_fields)
+
+    readme = chart_readme_text("svc", "Svc", "services/svc", "reg/svc", schema)
+    config_section, rest = readme.split("## Kafka TLS")
+
+    assert "`config.timeout`" in config_section
+    assert "kafka_ssl_cafile" not in config_section
+    assert (
+        '| `config.kafka_ssl_cafile` | The CA file | `null` | `"/cluster-ca-cert/ca.crt"` |'
+        in rest
     )
 
 

@@ -1045,7 +1045,7 @@
         },
         "kafka_security_protocol": {
           "default": "PLAINTEXT",
-          "description": "Protocol used to communicate with brokers. Valid values are: PLAINTEXT, SSL. NOTE: with `kafkaUser.enabled`, this chart sets config.kafka_security_protocol to `\"SSL\"` unless it is set here.",
+          "description": "Protocol used to communicate with brokers. Valid values are: PLAINTEXT, SSL.",
           "enum": [
             "PLAINTEXT",
             "SSL"
@@ -1058,7 +1058,7 @@
         },
         "kafka_ssl_cafile": {
           "default": "",
-          "description": "Certificate Authority file path containing certificates used to sign broker certificates. If a CA is not specified, the default system CA will be used if found by OpenSSL. NOTE: with `kafkaUser.enabled`, this chart sets config.kafka_ssl_cafile to `\"/cluster-ca-cert/ca.crt\"` unless it is set here.",
+          "description": "Certificate Authority file path containing certificates used to sign broker certificates. If a CA is not specified, the default system CA will be used if found by OpenSSL.",
           "title": "Kafka Ssl Cafile",
           "type": [
             "string",
@@ -1067,7 +1067,7 @@
         },
         "kafka_ssl_certfile": {
           "default": "",
-          "description": "Optional filename of client certificate, as well as any CA certificates needed to establish the certificate's authenticity. NOTE: with `kafkaUser.enabled`, this chart sets config.kafka_ssl_certfile to `\"/kafka-secrets/user.crt\"` unless it is set here.",
+          "description": "Optional filename of client certificate, as well as any CA certificates needed to establish the certificate's authenticity.",
           "title": "Kafka Ssl Certfile",
           "type": [
             "string",
@@ -1076,7 +1076,7 @@
         },
         "kafka_ssl_keyfile": {
           "default": "",
-          "description": "Optional filename containing the client private key. NOTE: with `kafkaUser.enabled`, this chart sets config.kafka_ssl_keyfile to `\"/kafka-secrets/user.key\"` unless it is set here.",
+          "description": "Optional filename containing the client private key.",
           "title": "Kafka Ssl Keyfile",
           "type": [
             "string",
@@ -1085,7 +1085,7 @@
         },
         "kafka_ssl_password": {
           "default": "",
-          "description": "Optional password to be used for the client private key. NOTE: with `kafkaUser.enabled`, this chart sets config.kafka_ssl_password to `\"\"` unless it is set here.",
+          "description": "Optional password to be used for the client private key.",
           "format": "password",
           "title": "Kafka Ssl Password",
           "type": [

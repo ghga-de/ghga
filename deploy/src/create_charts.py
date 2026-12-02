@@ -412,14 +412,6 @@ def chart_values_schema(
                         f" discarded. Set `{real_source}` instead. A deployment's"
                         f" `{prefix}` is put in front of it.",
                     )
-            for field, value in CONFIG_FIELDS_SET_BY_KAFKA_USER.items():
-                if (prop := properties.get(field)) is not None:
-                    _add_note(
-                        prop,
-                        f"NOTE: with `kafkaUser.enabled`, this chart sets"
-                        f" config.{field} to `{json.dumps(value)}` unless it is set"
-                        f" here.",
-                    )
             config_schema["properties"] = properties
     return {
         "$schema": "http://json-schema.org/draft-07/schema#",
@@ -597,14 +589,20 @@ def _parameter_rows(schema: dict, prefix: str = "") -> list[tuple[str, str, obje
     convention for an internal/plumbing value, not something meant to be set
     directly - skipped here (and everything under it), though it still stays
     documented in the schema itself for whoever needs the full picture.
+
+    The config fields in CONFIG_FIELDS_OVERRIDDEN_BY are skipped too: a value set
+    there is discarded, and the rows of their real sources document them. The
+    schema keeps them, so an editor still warns about setting them.
     """
     properties = schema.get("properties")
     if properties:
         rows = []
         for key, prop in properties.items():
-            if key.startswith("_"):
-                continue
             path = f"{prefix}.{key}" if prefix else key
+            if key.startswith("_") or (
+                prefix == "config" and key in CONFIG_FIELDS_OVERRIDDEN_BY
+            ):
+                continue
             rows.extend(_parameter_rows(prop, path))
         return rows
     if not prefix:
@@ -673,8 +671,12 @@ for the full set of configurable values.
     def is_config(row: tuple[str, str, object]) -> bool:
         return row[0] == "config" or row[0].startswith("config.")
 
+    kafka_user_fields = {f"config.{key}" for key in CONFIG_FIELDS_SET_BY_KAFKA_USER}
     rows = _parameter_rows(schema)
-    config_rows = [row for row in rows if is_config(row)]
+    kafka_rows = [row for row in rows if row[0] in kafka_user_fields]
+    config_rows = [
+        row for row in rows if is_config(row) and row[0] not in kafka_user_fields
+    ]
     other_rows = [row for row in rows if not is_config(row)]
 
     body = ""
@@ -683,6 +685,26 @@ for the full set of configurable values.
         # value) is what a deployer actually came here for - broken out ahead of
         # the generic Helm chart knobs below instead of buried among them.
         body += f"## Service Configuration\n\n{_parameters_table(config_rows)}\n\n"
+    if kafka_rows:
+        # set as a group by a switch outside config, so documented as one
+        lines = [
+            "| Name | Description | Value | With `kafkaUser.enabled` |",
+            "|------|-------------|-------|--------------------------|",
+        ]
+        lines += [
+            f"| `{name}` | {desc} | `{json.dumps(default)}` |"
+            f" `{json.dumps(CONFIG_FIELDS_SET_BY_KAFKA_USER[name[len('config.') :]])}` |"
+            for name, desc, default in kafka_rows
+        ]
+        table = "\n".join(lines)
+        body += (
+            "## Kafka TLS\n\n"
+            "With `kafkaUser.enabled`, the chart sets these fields to the values in"
+            " the last column, which point at the certificates of the Kafka user it"
+            " creates. Otherwise, set them under `config`; a value set there always"
+            " wins.\n\n"
+            f"{table}\n\n"
+        )
     body += f"## Parameters\n\n{_parameters_table(other_rows)}\n"
     return header + body
 
