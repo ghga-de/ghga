@@ -524,9 +524,12 @@ class AccessRequestProject(BaseModel):
         default_factory=list, description="Keywords describing the project"
     )
     lay_summary: str = Field(..., description="Summary of the project for laypersons")
-    publication_consent: bool = Field(
+    reporting_consent: bool = Field(
         ...,
-        description="Whether the requester consents to publishing the lay summary",
+        description=(
+            "Whether GHGA may use the title, institution and lay summary"
+            " in reports about GHGA"
+        ),
     )
     purpose: ResearchPurpose = Field(
         ..., description="Primary purpose of the research as a DUO code"
@@ -580,7 +583,9 @@ class AccessRequestDataHandling(BaseModel):
     )
     security_confirmed: bool = Field(
         ...,
-        description="Whether the requester confirmed the required security measures",
+        description=(
+            "Whether the requester confirmed encryption at rest and the access limits"
+        ),
     )
     has_data_protection_concept: bool = Field(
         ..., description="Whether a data protection concept exists"

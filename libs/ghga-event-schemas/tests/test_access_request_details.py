@@ -71,7 +71,7 @@ FORM: dict[str, Any] = {
         "analysis": "Some analysis",
         "keywords": ["genomics", "cancer"],
         "lay_summary": "A summary",
-        "publication_consent": True,
+        "reporting_consent": True,
         "purpose": "DS",
         "disease": "Breast cancer",
         "commercial": False,
