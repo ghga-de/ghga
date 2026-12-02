@@ -118,8 +118,8 @@ With stage 3, ARS creates the ticket itself: the blind copy and the manual entry
 
 ARS, changed:
 
-- `POST /access-requests`: accepts the new optional property `form`, and requires `form` and `iva_id` together.
-  A request without `form` stays valid until the Data Portal release that contains the new form is deployed; after that, ARS must require it.
+- `POST /access-requests`: requires the new property `form` and `iva_id`.
+  ARS and the Data Portal are released together, so ARS needs no phase in which it accepts new requests without `form`.
 - `GET /access-requests` and `GET /access-requests/{access_request_id}`: return `form`, `iva_type` and `iva_value`; all three are `null` for older requests.
 
 `PATCH /access-requests/{access_request_id}` keeps its schema, and `form` cannot be patched.
@@ -137,17 +137,21 @@ Example body for `POST /access-requests`:
   "request_text": "An earlier request came from my personal account.",
   "form": {
     "version": 1,
-    "applicant": {
-      "institution": "Musterstadt University Hospital",
-      "institution_ror": "https://ror.org/00example0",
+    "requester": {
+      "institution": {
+        "name": "Musterstadt University Hospital",
+        "ror_id": "https://ror.org/0abcdef12"
+      },
       "department": "Department of Gynaecology and Obstetrics",
       "street": "Musterstraße 1",
       "postcode": "12345",
       "city": "Musterstadt",
       "country": "DE",
       "is_responsible_investigator": false,
-      "responsible_investigator_name": "Prof. Dr. Max Mustermann",
-      "responsible_investigator_email": "max.mustermann@uni-musterstadt.de",
+      "responsible_investigator": {
+        "name": "Prof. Dr. Max Mustermann",
+        "email": "max.mustermann@uni-musterstadt.de"
+      },
       "orcid": "0000-0002-1825-0097"
     },
     "project": {
@@ -157,15 +161,15 @@ Example body for `POST /access-requests`:
       "keywords": ["breast cancer", "polygenic score"],
       "lay_summary": "...",
       "publication_consent": true,
-      "purposes": ["DS"],
+      "purpose": "DS",
+      "purpose_details": null,
       "disease": "breast cancer (MONDO:0007254)",
-      "other_purpose": null,
       "commercial": false
     },
     "ethics": {
       "status": "approved",
       "committee": "Ethics Committee, University of Musterstadt",
-      "approval_date": "2026-03-12",
+      "approval_date": "2026-03-11T23:00:00Z",
       "reference": "123/2026BO2",
       "reason_not_required": null
     },
@@ -176,10 +180,14 @@ Example body for `POST /access-requests`:
       "environment": "Institute HPC cluster, ISO 27001, Crypt4GH at rest, 2FA.",
       "security_confirmed": true,
       "has_data_protection_concept": true,
-      "dpo_name": "Dr. Petra Datenschutz",
-      "dpo_email": "datenschutz@uni-musterstadt.de",
-      "it_security_name": "Tom Sicherheit",
-      "it_security_email": "it-security@uni-musterstadt.de"
+      "dpo": {
+        "name": "Dr. Petra Datenschutz",
+        "email": "datenschutz@uni-musterstadt.de"
+      },
+      "it_security": {
+        "name": "Tom Sicherheit",
+        "email": "it-security@uni-musterstadt.de"
+      }
     }
   }
 }
@@ -205,15 +213,18 @@ If the reply address has to be set per email, `EmailNotification` gains an optio
 
 The field IDs are those of the prototype.
 "Changed" marks where this epic departs from it, following the review of the prototype.
+A property in the table is relative to the section of `form` its ID letter maps to: `requester` (A), `project` (B), `ethics` (C) and `data_handling` (D).
+The contact email, the project start and end and the note to the DAC are properties of the request itself.
 
 | ID | Field | Property | Rule |
 |---|---|---|---|
-| A1, A2 | Name, email | from the account | read-only |
-| A3 | Institution | `institution`, `institution_ror` | required; ROR ID only if picked from the list |
+| A1 | Name | from the account | read-only |
+| A2 | Contact email | `email` | required; changed: filled in from the account, but editable |
+| A3 | Institution | `institution.name`, `institution.ror_id` | required; ROR ID only if picked from the list |
 | A4 | Department or group | `department` | optional |
 | A5–A8 | Street, postcode, city, country | `street`, `postcode`, `city`, `country` | required; country as ISO 3166-1 alpha-2 code |
 | A9 | Responsible investigator | `is_responsible_investigator` | required |
-| A9a, A9b | Their name and email | `responsible_investigator_name`, `responsible_investigator_email` | required if A9 is "no" |
+| A9a, A9b | Their name and email | `responsible_investigator.name`, `responsible_investigator.email` | required if A9 is "no" |
 | A10 | ORCID iD | `orcid` | optional; check digit validated |
 | new | IVA | `iva_id` | required; one of the requester's IVAs |
 | B1 | Project title | `title` | required; 150 characters |
@@ -223,20 +234,20 @@ The field IDs are those of the prototype.
 | B5 | Keywords | `keywords` | optional; up to 5 |
 | B6 | Lay summary | `lay_summary` | required; 1000 characters |
 | B7 | Publication of title, institution and lay summary | `publication_consent` | see [Open questions](#open-questions) |
-| B8 | Purpose | `purposes` | changed: one or more of `DS`, `HMB`, `POA`, `MDS`, `OTHER` |
-| B8a | Disease | `disease` | shown if B8 holds `DS` |
-| new | Other purpose | `other_purpose` | changed: required if B8 holds `OTHER` |
+| B8 | Primary purpose | `purpose` | required; one of `DS`, `HMB`, `POA`, `MDS`, `OTHER` |
+| B8a | Disease | `disease` | shown if B8 is `DS` |
+| new | Details on the purpose | `purpose_details` | changed: required if B8 is `OTHER`, optional otherwise; 300 characters |
 | B9 | Commercial involvement | `commercial` | required |
 | C1 | Ethics approval | `status` | required; `approved`, `applied` or `not_required` |
-| C1a–C1c | Committee, approval date, reference | `committee`, `approval_date`, `reference` | shown if C1 is `approved` |
+| C1a–C1c | Committee, approval date, reference | `committee`, `approval_date`, `reference` | shown if C1 is `approved`; the date as a UTC datetime at the start of that day in Europe/Berlin |
 | C1d | Why not required | `reason_not_required` | shown if C1 is `not_required`; 300 characters |
 | D1 | Where the data is stored and analysed | `location` | required; `hpc`, `workstation`, `cloud` or `other` |
 | D1a, D1b | Cloud provider, region | `cloud_provider`, `cloud_region` | shown if D1 is `cloud` |
 | D2 | Environment | `environment` | required; 500 characters |
 | D3 | Confirmation of encryption and access limits | `security_confirmed` | required; must be `true` |
 | D4 | Data protection concept exists | `has_data_protection_concept` | required |
-| D5, D6 | Data protection officer, name and email | `dpo_name`, `dpo_email` | required |
-| D7, D8 | IT security officer, name and email | `it_security_name`, `it_security_email` | optional |
+| D5, D6 | Data protection officer, name and email | `dpo.name`, `dpo.email` | required |
+| D7, D8 | IT security officer, name and email | `it_security.name`, `it_security.email` | changed: name optional, since a team address often has none; email required |
 | D9, D10 | Project start and end | `access_starts`, `access_ends` | required |
 | E1 | Note to the DAC | `request_text` | optional; 1000 characters |
 
@@ -261,6 +272,7 @@ The access period keeps its limits from the ARS config (`access_upfront_max_days
 - The help texts, examples, error summary and conditional fields follow the prototype.
   The prototype's controls at the top, its demo institutions and its JSON preview are not part of the form.
 - The IVA field lists the requester's IVAs with type, value and state, using the IVA service that the account page uses.
+- The contact email field tells the requester to give an institutional address, since the DAC receives the request directly and judges the requester by it.
 - Cover the form with Vitest unit tests and a mocked Playwright test, and add the new properties to the mock data.
 
 ### Institution search
@@ -368,18 +380,15 @@ To check on the instance:
 
 ### Rollout
 
-1. Release ghga-event-schemas, then ARS and NOS; both accept requests with and without form data.
-2. Release the Data Portal with the new form.
-3. Make `form` required in ARS.
-4. Enable `notify_dac_on_access_request` in production, once the data stewards have agreed on the email text.
-5. With stage 3: configure the Zammad access in ARS, then turn off `bcc_helpdesk_on_access_request` in NOS.
+1. Release the changes to ghga-event-schemas, ARS, NOS and the Data Portal of stage 1 together, in one GHGA release.
+   ARS and NOS still read stored requests without form data.
+2. Enable `notify_dac_on_access_request` in production, once the data stewards have agreed on the email text.
+3. With stage 3: configure the Zammad access in ARS, then turn off `bcc_helpdesk_on_access_request` in NOS.
 
 Regenerate the ARS and NOS service docs with `just service-docs`, and add the changed cascade to `docs/architecture/kafka-cascades.yaml`.
 
 ## Open Questions
 
-- Is the IVA mandatory at submission, as specified here, or may the requester add it later?
-- Is the contact email read-only, as in the prototype, or editable, as in today's dialog?
 - B7: does the requester choose whether title, institution and lay summary are published, or is agreeing a condition of the request?
   B5: are the keywords published with them?
 - Does the email to the DAC name the requester's LS Login ID?
