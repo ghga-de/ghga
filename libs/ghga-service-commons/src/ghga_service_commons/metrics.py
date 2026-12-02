@@ -30,9 +30,13 @@ from weakref import WeakKeyDictionary
 from opentelemetry.metrics import CallbackOptions, Meter, Observation, get_meter
 from pydantic import BaseModel, ConfigDict, Field
 
-__all__ = ["AttributeValue", "GaugeReading", "refresh_gauge"]
+__all__ = ["METRIC_NAMESPACE", "AttributeValue", "GaugeReading", "refresh_gauge"]
 
 log = logging.getLogger(__name__)
+
+# Put in front of the name of every metric GHGA defines, to tell them apart from the
+# metrics of libraries and auto-instrumentation, which keep their standard names
+METRIC_NAMESPACE = "ghga"
 
 AttributeValue = str | bool | int | float
 
@@ -98,13 +102,18 @@ async def refresh_gauge(  # noqa: PLR0913
     `max_age` seconds, the gauge reports nothing, so the series goes absent instead
     of showing an outdated value. After the context closes it reports nothing either.
 
+    The gauge is created as `name` behind the `METRIC_NAMESPACE` prefix:
+    `dlqs.dead_letters` becomes `ghga.dlqs.dead_letters`, which Prometheus shows as
+    `ghga_dlqs_dead_letters`. A name that already starts with the prefix raises a
+    `ValueError`, so each gauge has one way to be written.
+
     Each name can be used once per meter and process, ignoring case: OpenTelemetry
     cannot remove a gauge, so a second gauge with the same name would never report,
     and raises a `ValueError` instead. A meter passed as `meter` should come from the
     MeterProvider the service uses, so set that provider up first.
 
     Args:
-        name: The metric name, e.g. `dlqs.dead_letters`.
+        name: The metric name without the prefix, e.g. `dlqs.dead_letters`.
         description: What the gauge measures.
         read: Returns the current values as `GaugeReading`s.
         unit: The unit of the value, following the UCUM codes OpenTelemetry uses.
@@ -115,6 +124,12 @@ async def refresh_gauge(  # noqa: PLR0913
         meter: The meter to create the gauge with; defaults to one from the global
             MeterProvider.
     """
+    if name.lower().startswith(f"{METRIC_NAMESPACE}."):
+        raise ValueError(
+            f"The gauge name {name!r} must not start with {METRIC_NAMESPACE!r},"
+            + " which is added to it"
+        )
+    name = f"{METRIC_NAMESPACE}.{name}"
     names = _names_by_meter.setdefault(meter or _DEFAULT_METER, set())
     if name.lower() in names:
         raise ValueError(f"A gauge named {name!r} was already created on this meter")
