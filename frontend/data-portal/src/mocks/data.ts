@@ -832,7 +832,7 @@ export const accessRequestForm: AccessRequestForm = {
       'We look for inherited differences that change how tumours respond to chemotherapy.',
     reporting_consent: true,
     purpose: ResearchPurpose.DS,
-    purpose_details: null,
+    purpose_details: 'Also a replication of an earlier association study.',
     disease: 'breast cancer (MONDO:0007254)',
     commercial: false,
   },

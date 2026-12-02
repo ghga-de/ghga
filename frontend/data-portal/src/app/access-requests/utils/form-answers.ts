@@ -143,6 +143,11 @@ export function formAnswerSections(
       },
       { label: 'Disease', value: project.disease },
       {
+        label: 'Details on the purpose',
+        value: project.purpose_details,
+        paragraph: true,
+      },
+      {
         label:
           'Is the project for-profit, or funded or carried out with a commercial partner?',
         value: yesNo(project.commercial),

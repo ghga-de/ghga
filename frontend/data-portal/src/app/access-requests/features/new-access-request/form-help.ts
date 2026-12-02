@@ -86,7 +86,12 @@ export function fieldHelp(maxAccess: string) {
       `- Health, medical or biomedical research: broader health research, not limited to one disease.`,
       `- Population or ancestry research: population history or genetic ancestry.`,
       `- Methods or tool development: building or testing methods, software or pipelines.`,
+      `- Other: none of these fits. Describe the purpose in the details below.`,
       `The DAC checks this against the conditions under which the data was collected.`,
+    ],
+    purposeDetails: [
+      `What the purpose is, if you chose Other, in a sentence or two.`,
+      `For any other purpose you can add what the choice leaves out, for example a second purpose of the project.`,
     ],
     disease: [
       `The disease or group of diseases the project is about.`,
