@@ -159,7 +159,7 @@ export interface AccessRequestProject {
   analysis: string;
   keywords: string[];
   lay_summary: string;
-  publication_consent: boolean;
+  reporting_consent: boolean;
   purpose: ResearchPurpose;
   purpose_details: string | null;
   disease: string | null;
