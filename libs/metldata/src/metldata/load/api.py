@@ -38,13 +38,12 @@ from metldata.load.file_governance import (
     resolve_governance_records,
 )
 from metldata.load.load import (
-    ArtifactResourcesInvalid,
-    check_artifact_resources,
     load_artifact_resources_using_dao,
     load_whole_artifacts_using_dao,
 )
 from metldata.load.models import ArtifactResourceDict
 from metldata.load.stats import create_stats_using_aggregator
+from metldata.load.validate import ArtifactResourcesInvalid, validate_artifacts
 
 
 class LoaderTokenAuthContext(BaseModel):
@@ -121,10 +120,11 @@ async def rest_api_factory(  # noqa: PLR0913
     ):
         """Load artifacts into services for querying via user-accessible API."""
         try:
-            check_artifact_resources(
+            validate_artifacts(
                 artifact_resources=artifact_resources,
                 artifact_infos=artifact_info_dict,
                 publishable_artifacts=config.publishable_artifacts,
+                governance_artifact_name=config.governance_artifact_name,
             )
             # resolved before anything is written, so that a failure leaves the
             # database untouched:

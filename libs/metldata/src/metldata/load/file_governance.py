@@ -25,8 +25,8 @@ from metldata.governance import (
     GovernanceResolutionError,
     resolve_files_governance,
 )
-from metldata.load.load import ArtifactResourcesInvalid
 from metldata.load.models import ArtifactResourceDict, FileGovernanceRecord
+from metldata.load.validate import ArtifactResourcesInvalid
 from metldata.metadata_utils import SelfIdLookUpError, lookup_self_id
 from metldata.model_utils.anchors import AnchorPointNotFoundError
 from metldata.model_utils.essentials import is_file_class
@@ -56,15 +56,14 @@ def resolve_governance_records(
     """Resolve the governance of every file in the governance artifacts.
 
     Each artifact is resolved on its own, querying its own file accessions. If no
-    governance artifact is present, there are no files to govern.
-    `artifact_info_dict` must hold `governance_artifact_name`, which the loader
-    checks at startup.
+    governance artifact is present, there are no files to govern. Call this after
+    `validate_artifacts`, which ensures that each file accession resolves to exactly
+    one governance and occurs in one study only.
 
     Raises:
         ArtifactResourcesInvalid: If the artifact info does not anchor a class on the
-            governance chain, a resource on the chain has no identifier, a reference
-            on it is dangling, a file does not resolve to exactly one dataset, or a
-            file accession occurs in more than one artifact.
+            governance chain, a resource on the chain has no identifier, or a
+            reference on it is dangling.
     """
     artifacts = artifact_resources.get(governance_artifact_name, [])
     anchor_points_by_target = {
@@ -73,7 +72,7 @@ def resolve_governance_records(
             governance_artifact_name
         ].resource_classes.items()
     }
-    records_by_file_accession: dict[str, FileGovernanceRecord] = {}
+    records: list[FileGovernanceRecord] = []
 
     for artifact in artifacts:
         content = artifact["content"]
@@ -102,28 +101,14 @@ def resolve_governance_records(
                 + f" '{artifact['study_accession']}': {error}"
             ) from error
 
-        for file_accession, governance in governance_by_file_accession.items():
-            # The submit path keeps file accessions unique. The guards below catch a
-            # repeated accession anyway, because storing one of its governances
-            # would show the file under another dataset's policy, with no error.
-            # An accession repeated in two datasets of one study:
-            if len(governance) != 1:
-                raise ArtifactResourcesInvalid(
-                    f"File '{file_accession}' of study"
-                    + f" '{artifact['study_accession']}' resolves to"
-                    + f" {len(governance)} datasets instead of exactly one."
-                )
-            # An accession repeated in two studies:
-            if file_accession in records_by_file_accession:
-                raise ArtifactResourcesInvalid(
-                    f"File '{file_accession}' occurs in more than one artifact"
-                    + f" '{governance_artifact_name}'."
-                )
-            records_by_file_accession[file_accession] = FileGovernanceRecord(
+        records.extend(
+            FileGovernanceRecord(
                 file_accession=file_accession, **governance[0].model_dump()
             )
+            for file_accession, governance in governance_by_file_accession.items()
+        )
 
-    return list(records_by_file_accession.values())
+    return records
 
 
 async def load_governance_records_using_dao(

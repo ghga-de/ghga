@@ -16,14 +16,12 @@
 
 """Test the governance the loader resolves for every loaded file."""
 
-import json
 from collections.abc import Callable
 from copy import deepcopy
 
 import pytest
 
 from hexkit.providers.testing import new_mock_dao_class
-from metldata.artifacts_rest.artifact_info import load_artifact_info
 from metldata.governance import (
     FileGovernance,
     GovernanceMetadata,
@@ -33,36 +31,30 @@ from metldata.load.file_governance import (
     load_governance_records_using_dao,
     resolve_governance_records,
 )
-from metldata.load.load import ArtifactResourcesInvalid
 from metldata.load.models import (
     ArtifactJson,
     ArtifactResourceDict,
     FileGovernanceRecord,
 )
+from metldata.load.validate import ArtifactResourcesInvalid
 from metldata.model_utils.essentials import (
     ALIAS_SLOT,
     DATA_ACCESS_COMMITTEE_CLASS,
-    MetadataModel,
 )
 from metldata.submission_registry.models import Submission
-from tests.fixtures.load.joint import (
-    ADDED_ACCESSIONS_MODEL_PATH,
-    ADDED_ACCESSIONS_PATH,
+from tests.fixtures.load.governance import (
+    ARTIFACT_INFO,
+    GOVERNANCE_ARTIFACT_NAME,
+    load_artifact,
 )
 from tests.fixtures.load.utils import copy_as_other_study
 from tests.fixtures.utils import BASE_DIR
 
-GOVERNANCE_ARTIFACT_NAME = "added_accessions"
 # The submission from which the GHGA archive workflow produces the added_accessions
 # artifact the loader tests send:
 SUBMISSION_PATH = BASE_DIR / "governance" / "submission.json"
 STUDY_CLASS_NAME = "Study"
 
-ARTIFACT_INFO = load_artifact_info(
-    name=GOVERNANCE_ARTIFACT_NAME,
-    description=GOVERNANCE_ARTIFACT_NAME,
-    model=MetadataModel.init_from_path(ADDED_ACCESSIONS_MODEL_PATH),
-)
 # The submission model anchors the same classes under the same root slots, but
 # identifies them by alias instead of by accession.
 SUBMISSION_ANCHOR_POINTS = {
@@ -71,16 +63,6 @@ SUBMISSION_ANCHOR_POINTS = {
     )
     for class_name, resource_class in ARTIFACT_INFO.resource_classes.items()
 }
-
-
-def load_artifact() -> ArtifactJson:
-    """Load the added_accessions artifact as the loader receives it."""
-    content = json.loads(ADDED_ACCESSIONS_PATH.read_text())["payload"]["content"]
-    return ArtifactJson(
-        artifact_name=GOVERNANCE_ARTIFACT_NAME,
-        study_accession=content["studies"][0]["accession"],
-        content=content,
-    )
 
 
 def resolve_at_load(artifacts: list[ArtifactJson]):
@@ -186,47 +168,17 @@ def _drop_file_accession(artifacts: list[ArtifactJson]) -> None:
     del artifacts[0]["content"]["research_data_files"][0]["accession"]
 
 
-def _share_file_accession_across_studies(artifacts: list[ArtifactJson]) -> None:
-    """Add a second study whose first file has the accession of a first-study file."""
-    first_study = artifacts[0]
-    second_study = copy_as_other_study(first_study, prefix="SECOND_")
-    second_study["content"]["research_data_files"][0]["accession"] = first_study[
-        "content"
-    ]["research_data_files"][0]["accession"]
-    artifacts.append(second_study)
-
-
-def _repeat_file_accession_in_other_dataset(artifacts: list[ArtifactJson]) -> None:
-    """Give a file of another dataset in the same study the accession of the first
-    research data file, so the accession matches files in two datasets.
-    """
-    content = artifacts[0]["content"]
-    first_file = content["research_data_files"][0]
-    file_of_other_dataset = next(
-        file
-        for root_slot, resources in content.items()
-        if root_slot.endswith("_files")
-        for file in resources
-        if file["dataset"] != first_file["dataset"]
-    )
-    file_of_other_dataset["accession"] = first_file["accession"]
-
-
 @pytest.mark.parametrize(
     "break_artifacts, expected_message",
     [
         (_dangle_data_access_policies, "DANGLING"),
         (_drop_file_accession, "'accession' is not present"),
-        (_share_file_accession_across_studies, "occurs in more than one artifact"),
-        (_repeat_file_accession_in_other_dataset, "resolves to 2 datasets"),
     ],
 )
 def test_invalid_governance_rejected(
     break_artifacts: Callable[[list[ArtifactJson]], None], expected_message: str
 ):
-    """Test that artifacts whose governance cannot be stored unambiguously are
-    rejected.
-    """
+    """Test that artifacts whose governance cannot be resolved are rejected."""
     artifacts = [deepcopy(load_artifact())]
     break_artifacts(artifacts)
 
