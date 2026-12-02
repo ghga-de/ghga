@@ -50,6 +50,7 @@ FULL_FORM_ANSWERS = """\
 You
 ---
 Name: Dr. John Doe
+LS Login ID: john.doe@lifescience-ri.eu
 Email: doe@institute.org
 IVA ID: 8b4f6bd5-5b2b-4c57-8d8a-1f6e46b8b4a1
 IVA type: SMS
@@ -186,6 +187,7 @@ def test_form_answers_full():
         form=FULL_FORM,
         full_user_name="Dr. John Doe",
         email="doe@institute.org",
+        ls_login_id="john.doe@lifescience-ri.eu",
     )
     assert text == FULL_FORM_ANSWERS
 
@@ -214,6 +216,7 @@ def test_form_answers_minimal(note: str):
     assert "at your institution? No\n" in text
     assert "IT security officer: email: it@example.org\n" in text
     for label in (
+        "LS Login ID",
         "Department or group",
         "Responsible investigator",
         "ORCID",

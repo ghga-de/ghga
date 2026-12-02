@@ -236,11 +236,14 @@ def form_answers(
     form: AccessRequestForm,
     full_user_name: str,
     email: str,
+    ls_login_id: str | None = None,
 ) -> str:
     """List the answers to the access request form in plain text, section by section.
 
     The sections and labels are the ones the requester saw in the form. The IVA and
     the access period are not part of the form object but are answers in the form.
+    The LS Login ID is not an answer; it is shown when NOS knows it, and users stored
+    before the user event carried it have none.
     """
     requester = form.requester
     project = form.project
@@ -253,6 +256,7 @@ def form_answers(
             "You",
             [
                 ("Name", full_user_name),
+                ("LS Login ID", ls_login_id),
                 ("Email", email),
                 (
                     "IVA ID",
