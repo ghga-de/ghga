@@ -27,7 +27,7 @@ const MINIMAL_FORM: AccessRequestForm = {
   project: {
     ...accessRequestForm.project,
     keywords: [],
-    publication_consent: false,
+    reporting_consent: false,
     purpose: ResearchPurpose.HMB,
     purpose_details: null,
     disease: null,

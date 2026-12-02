@@ -56,7 +56,7 @@ export function fieldHelp(maxAccess: string) {
     ],
     title: [
       `A short, descriptive title for the project, up to 150 characters.`,
-      `If you agree to publication further down, GHGA may publish this title, so leave out confidential details.`,
+      `If you agree to reporting further down, GHGA may name this title in its reports, so leave out confidential details.`,
     ],
     aims: [
       `What the project wants to find out, as concrete research questions or hypotheses. Numbered aims work well.`,
@@ -74,10 +74,10 @@ export function fieldHelp(maxAccess: string) {
     ],
     laySummary: [
       `A short description that someone without a scientific background can follow: what you want to find out, why it matters, and how this data helps.`,
-      `Avoid jargon and abbreviations. Three to six sentences are usually enough. If you agree to publication below, GHGA may publish this summary.`,
+      `Avoid jargon and abbreviations. Three to six sentences are usually enough. If you agree to reporting below, GHGA may use this summary in its reports.`,
     ],
     reportingConsent: [
-      `GHGA may publish the project title, your institution and the lay summary so the public can see how the data is used. Your name and the rest of the request aren't part of this.`,
+      `GHGA may list the project in reports about GHGA, with its title, your institution and the lay summary, to show how the data is used. Your name and the rest of the request aren't part of this.`,
       `Agreeing is voluntary and doesn't affect the DAC's decision.`,
     ],
     purpose: [
@@ -140,7 +140,7 @@ export function fieldHelp(maxAccess: string) {
     ],
     securityConfirmed: [
       `By ticking this, you confirm that the data is encrypted whenever it's stored, is only processed on systems covered by your institution's IT security policy, and can't be accessed by anyone but you.`,
-      `If you can't confirm all of this, talk to your IT department before sending the request.`,
+      `If you can't confirm all of this, leave the box unticked and describe your setup in the field above. Your IT department can help.`,
     ],
     protectionConcept: [
       `A data protection concept describes how personal data is handled: which data, for what purpose, who has access, and which technical and organisational measures protect it.`,

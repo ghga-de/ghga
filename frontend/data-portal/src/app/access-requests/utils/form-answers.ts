@@ -134,8 +134,9 @@ export function formAnswerSections(
       { label: 'Keywords', value: project.keywords.join(', ') },
       { label: 'Lay summary', value: project.lay_summary, paragraph: true },
       {
-        label: 'GHGA may publish the title, my institution and the lay summary.',
-        value: yesNo(project.publication_consent),
+        label:
+          'GHGA may use the title, my institution and the lay summary for reporting purposes.',
+        value: yesNo(project.reporting_consent),
       },
       {
         label: 'Primary purpose',
