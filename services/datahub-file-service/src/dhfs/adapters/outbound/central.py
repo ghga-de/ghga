@@ -105,8 +105,8 @@ class CentralClient(CentralClientPort):
         Pass `file_id` for the paths that name a file. With base URL
         `https://central.example` and storage alias `HD01`:
 
-            _url_for(RENEW_PATH, file_id="1234")
-            -> "https://central.example/rpc/storages/HD01/uploads/1234/renew"
+            _make_url_for(RENEW_PATH, file_id=<some_uuid4>)
+            -> "https://central.example/rpc/storages/HD01/uploads/<that_uuid4>/renew"
         """
         return self._base_url + path.format(
             storage_alias=self._storage_alias, file_id=file_id
