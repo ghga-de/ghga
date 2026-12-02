@@ -38,15 +38,16 @@ AttributeValue = str | bool | int | float
 
 
 class GaugeReading(BaseModel):
-    """One value of a gauge, for the series that its attributes identify."""
+    """A value for the gauge to report, with the attributes that label it."""
 
     model_config = ConfigDict(frozen=True)
 
     value: int | float = Field(..., description="The measured value.")
     attributes: dict[str, AttributeValue] = Field(
         default_factory=dict,
-        description="The attributes that identify the series, e.g. a topic name;"
-        + " empty for a gauge with a single series.",
+        description="Labels for the value, e.g. the topic it counts. Readings with"
+        + " different attributes are reported as separate values; leave it empty"
+        + " when the gauge reports only one value.",
     )
 
 
@@ -87,9 +88,10 @@ async def refresh_gauge(  # noqa: PLR0913
     `read` returns the gauge's current values as `GaugeReading`s. For a single value,
     it returns one reading without attributes. To report several values side by
     side, e.g. one per topic, it returns one reading for each, with the attributes
-    that tell them apart. A value that is missing from the latest call is no longer
-    reported: it goes absent rather than to 0. To keep it visible, return an
-    explicit 0 for it.
+    that tell them apart. Each set of attributes may appear once per call, since
+    OpenTelemetry keeps only the last value for a set. A value that is missing from
+    the latest call is no longer reported: it goes absent rather than to 0. To keep
+    it visible, return an explicit 0 for it.
 
     A call that fails or takes longer than `timeout` seconds is logged as a warning
     and keeps the previous value. Once the last successful read is older than
@@ -138,8 +140,6 @@ async def refresh_gauge(  # noqa: PLR0913
         while True:
             try:
                 async with asyncio.timeout(timeout):
-                    # converted here, so the exporter thread runs no generator and
-                    # gets a copy of each attributes dict rather than the caller's
                     observations = tuple(
                         Observation(r.value, dict(r.attributes)) for r in await read()
                     )

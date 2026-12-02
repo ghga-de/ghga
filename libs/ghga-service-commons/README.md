@@ -40,7 +40,7 @@ from ghga_service_commons.metrics import GaugeReading, refresh_gauge
 
 
 async def read_dead_letters() -> list[GaugeReading]:
-    """Count the stored events per topic, one series each."""
+    """Count the stored events per topic."""
     by_topic = [{"$group": {"_id": "$topic", "n": {"$sum": 1}}}]
     return [
         GaugeReading(
