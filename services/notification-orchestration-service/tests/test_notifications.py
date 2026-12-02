@@ -25,6 +25,7 @@ from ghga_event_schemas.pydantic_ import (
     AccessRequestEthics,
     DataLocation,
     EthicsStatus,
+    IvaType,
     ResearchPurpose,
 )
 from nos.core.notifications import (
@@ -34,6 +35,7 @@ from nos.core.notifications import (
     DIFFERENT_EMAILS_NOTE,
     EMAIL_LINE,
     ETHICS_STATUSES,
+    IVA_TYPES,
     LS_LOGIN_EMAIL_LINE,
     PURPOSES,
     form_answers,
@@ -50,6 +52,8 @@ You
 Name: Dr. John Doe
 Email: doe@institute.org
 IVA ID: 8b4f6bd5-5b2b-4c57-8d8a-1f6e46b8b4a1
+IVA type: SMS
+IVA value: +49 6221 123456
 Institution: Example University (https://ror.org/04cdgtt98)
 Department or group: Department of Genomics
 Street and number: Example Street 1
@@ -164,6 +168,8 @@ def make_request_with_form(form, **update):
         update={
             "form": form,
             "iva_id": IVA_ID,
+            "iva_type": IvaType.PHONE,
+            "iva_value": "+49 6221 123456",
             # 1 April 2026 to 31 March 2028 in Europe/Berlin
             "access_starts": datetime(2026, 3, 31, 22, tzinfo=UTC),
             "access_ends": datetime(2028, 3, 31, 21, 59, 59, 999000, tzinfo=UTC),
@@ -252,8 +258,9 @@ def test_form_answers_ethics_not_required():
         (PURPOSES, ResearchPurpose),
         (ETHICS_STATUSES, EthicsStatus),
         (DATA_LOCATIONS, DataLocation),
+        (IVA_TYPES, IvaType),
     ],
-    ids=["purposes", "ethics-statuses", "data-locations"],
+    ids=["purposes", "ethics-statuses", "data-locations", "iva-types"],
 )
 def test_every_choice_has_a_text(texts: dict, choices: type[StrEnum]):
     """Test that the emails have a text for every choice the form offers."""
