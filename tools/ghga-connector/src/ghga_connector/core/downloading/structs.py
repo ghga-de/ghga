@@ -28,20 +28,18 @@ class RetryResponse:
     retry_after: int
 
 
+# Path separators of any system and NUL, which no file system accepts in a name
+_NAME_SUBSTITUTIONS = str.maketrans(dict.fromkeys("/\\\0", "_"))
+
+
 def completed_file_name(file_id: str, file_extension: str) -> str:
-    """Return the name a downloaded file has once complete, e.g. 'GHGAF1.bam.c4gh'."""
-    return f"{file_id}{file_extension}{C4GH}"
+    """Return the name a downloaded file has once complete, e.g. 'GHGAF1.bam.c4gh'.
 
-
-def is_plain_file_name(name: str) -> bool:
-    """Tell whether `name` names a file directly inside a directory.
-
-    Download file names are built from the file ID and extension GHGA sends, and the
-    extension comes from the name a submitter gave the file. A path separator or an
-    absolute path would put the file outside the output directory, and a NUL byte
-    cannot be part of a file name.
+    The extension comes from the name a submitter gave the file. Path separators and
+    NUL bytes in it are replaced with '_', so that the name always stays one file
+    directly inside the output directory.
     """
-    return "\0" not in name and Path(name).name == name
+    return f"{file_id}{file_extension}{C4GH}".translate(_NAME_SUBSTITUTIONS)
 
 
 @dataclass

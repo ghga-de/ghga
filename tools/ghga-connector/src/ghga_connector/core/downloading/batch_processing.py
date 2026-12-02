@@ -24,7 +24,7 @@ from ghga_connector.core import CLIMessageDisplay, utils
 from ghga_connector.core.api_calls import is_service_healthy
 
 from .api_calls import DownloadClient
-from .structs import FileInfo, RetryResponse, completed_file_name, is_plain_file_name
+from .structs import FileInfo, RetryResponse, completed_file_name
 
 
 class CliIoHandler:
@@ -78,31 +78,21 @@ class FileStager:
     def _select_files(
         self, wanted_files: dict[str, str], *, overwrite: bool
     ) -> dict[str, str]:
-        """Return the files to stage, telling the user which ones are left out and why.
+        """Return the files to stage, telling the user which ones are left out.
 
-        A file whose name is not a plain file name is never downloaded. A file already
-        in the output directory is downloaded again only with `overwrite`, so that it
-        is not staged for nothing.
+        A file already in the output directory is downloaded again only with
+        `overwrite`, so that it is not staged for nothing.
         """
         selected: dict[str, str] = {}
-        unsafe: list[str] = []
         existing: list[str] = []
         for file_id, file_extension in wanted_files.items():
             name = completed_file_name(file_id, file_extension)
-            if not is_plain_file_name(name):
-                unsafe.append(repr(name))
-                continue
             if (self._output_dir / name).exists():
                 existing.append(name)
                 if not overwrite:
                     continue
             selected[file_id] = file_extension
 
-        if unsafe:
-            CLIMessageDisplay.failure(
-                f"Not downloading {len(unsafe)} file(s) whose names are not plain"
-                + f" file names: {utils.summarize_names(unsafe)}"
-            )
         if existing and overwrite:
             CLIMessageDisplay.display(
                 f"Replacing {len(existing)} file(s) already in '{self._output_dir}':"

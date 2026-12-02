@@ -22,7 +22,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from ghga_connector.core.downloading.batch_processing import FileStager
-from ghga_connector.core.downloading.structs import is_plain_file_name
+from ghga_connector.core.downloading.structs import completed_file_name
 
 MODULE = "ghga_connector.core.downloading.batch_processing"
 OLD_CONTENT = b"already downloaded"
@@ -111,29 +111,44 @@ async def test_existing_file_is_replaced_with_overwrite(
 
 
 @pytest.mark.asyncio
-async def test_name_that_is_not_plain_is_never_staged(
+async def test_extension_with_path_separators_stays_in_output_dir(tmp_path: Path):
+    """A file whose extension holds path separators downloads into the output dir."""
+    output_dir = tmp_path / "out"
+    output_dir.mkdir()
+    stager, _ = make_stager(output_dir, {"GHGAF1": "/../../outside"})
+
+    assert await download_all(stager) == ["GHGAF1"]
+    assert sorted(tmp_path.rglob("*")) == [
+        output_dir,
+        output_dir / "GHGAF1_.._.._outside.c4gh",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_existing_file_with_replaced_name_is_skipped_without_overwrite(
     tmp_path: Path, display: MagicMock
 ):
-    """A file whose name is not a plain file name is left out; the others download."""
-    stager, download_client = make_stager(
-        tmp_path, {"GHGAF1": "/../../outside", "GHGAF2": ".bam"}
-    )
+    """The overwrite rule applies to the name the file is saved under."""
+    existing = tmp_path / "GHGAF1_.._outside.c4gh"
+    existing.write_bytes(OLD_CONTENT)
+    stager, download_client = make_stager(tmp_path, {"GHGAF1": "/../outside"})
 
-    assert await download_all(stager) == ["GHGAF2"]
-    download_client.get_drs_object.assert_awaited_once_with("GHGAF2")
-    assert "Not downloading 1 file(s)" in shown(display)
+    assert await download_all(stager) == []
+    assert existing.read_bytes() == OLD_CONTENT
+    download_client.get_drs_object.assert_not_awaited()
+    assert "Skipping 1 file(s)" in shown(display)
 
 
 @pytest.mark.parametrize(
-    "name, expected",
+    "file_extension, expected",
     [
-        ("GHGAF1.c4gh", True),
-        ("GHGAF1.fastq.gz.c4gh", True),
-        ("GHGAF1/../../outside.c4gh", False),
-        ("/tmp/GHGAF1.c4gh", False),
-        ("GHGAF1.\0.c4gh", False),
+        (".bam", "GHGAF1.bam.c4gh"),
+        ("", "GHGAF1.c4gh"),
+        ("/../../outside", "GHGAF1_.._.._outside.c4gh"),
+        (".\\..\\outside", "GHGAF1._.._outside.c4gh"),
+        (".\0.bam", "GHGAF1._.bam.c4gh"),
     ],
 )
-def test_is_plain_file_name(name: str, expected: bool):
-    """Only a name for a file directly inside a directory counts as plain."""
-    assert is_plain_file_name(name) is expected
+def test_completed_file_name(file_extension: str, expected: str):
+    """Path separators and NUL bytes in the extension are replaced with '_'."""
+    assert completed_file_name("GHGAF1", file_extension) == expected
