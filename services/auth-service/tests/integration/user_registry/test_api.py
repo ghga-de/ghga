@@ -148,6 +148,7 @@ async def test_post_user(full_client: FullClient, new_user_headers: dict[str, st
         "name": "Max Headroom",
         "email": "max@example.org",
         "title": "Dr.",
+        "ext_id": "max@ls.org",
     }
     assert event.type_ == "upserted"
     assert event.key == id_
@@ -197,6 +198,7 @@ async def test_post_user_with_minimal_data(
         "name": "Max Headroom",
         "email": "max@example.org",
         "title": None,
+        "ext_id": "max@ls.org",
     }
     assert event.type_ == "upserted"
     assert event.key == id_
@@ -328,6 +330,7 @@ async def test_put_user(full_client: FullClient, new_user_headers: dict[str, str
         "name": "Max Headhall",
         "email": "head@example.org",
         "title": "Prof.",
+        "ext_id": "max@ls.org",
     }
     assert event.type_ == "upserted"
     assert event.key == id_
