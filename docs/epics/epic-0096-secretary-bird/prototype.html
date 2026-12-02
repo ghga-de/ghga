@@ -158,7 +158,7 @@
       <label for="lay_summary">Lay summary <span class="hint">For non-specialists.</span></label>
       <textarea id="lay_summary" name="lay_summary" rows="4" maxlength="1000" required></textarea>
       <details class="ex" data-for="lay_summary"><summary>See an example</summary><p></p></details>
-      <label class="check"><input type="checkbox" id="publish_ok" name="publish_ok"> GHGA may publish the title, my institution and the lay summary.</label>
+      <label class="check"><input type="checkbox" id="reporting_ok" name="reporting_ok"> GHGA may use the title, my institution and the lay summary for reporting purposes.</label>
 
       <label for="purpose">Primary purpose</label>
       <select id="purpose" name="purpose" required>
@@ -215,7 +215,7 @@
       </div>
       <label for="env_spec">Location and specification of the environment</label>
       <textarea id="env_spec" name="env_spec" rows="2" maxlength="500" required></textarea>
-      <label class="check"><input type="checkbox" id="security_ok" name="security_ok" required> The data stays encrypted at rest, is processed only on systems under my institution's IT security policy, and is accessible only to me.</label>
+      <label class="check"><input type="checkbox" id="security_ok" name="security_ok"> The data stays encrypted at rest, is processed only on systems under my institution's IT security policy, and is accessible only to me.</label>
       <label for="dp_concept">Is there a data protection concept for this processing at your institution?</label>
       <select id="dp_concept" name="dp_concept" required>
         <option value="">Choose…</option><option value="yes">Yes</option><option value="no">No</option>
@@ -274,7 +274,7 @@ const PREV = { date:'12 March 2026', dataset:'GHGAD00000000003', values: {
 const FID = {
   name:'A1', email:'A2', institution:'A3', department:'A4', street:'A5', postcode:'A6', city:'A7', country:'A8',
   responsible:'A9', ri_name:'A9a', ri_email:'A9b', orcid:'A10',
-  title:'B1', aims:'B2', analysis:'B3', keywords:'B4', lay_summary:'B5', publish_ok:'B6',
+  title:'B1', aims:'B2', analysis:'B3', keywords:'B4', lay_summary:'B5', reporting_ok:'B6',
   purpose:'B7', disease:'B7a', commercial:'B8',
   ethics:'C1', ethics_committee:'C1a', ethics_date:'C1b', ethics_ref:'C1c', ethics_reason:'C1d',
   location:'D1', cloud_provider:'D1a', cloud_region:'D1b', env_spec:'D2', security_ok:'D3', dp_concept:'D4',
@@ -290,7 +290,7 @@ const EX = {
   analysis:'Gene-based rare-variant burden tests (SKAT-O), polygenic score with cross-validation, eQTL-style analysis of candidate variants against tumour expression (needs GHGAD00000000005). No linkage with other external data. Timeline: months 1–6 analysis, 7–12 replication and manuscript. Results are shared with the study PI for interpretation before submission and published in aggregate only.',
   keywords:'breast cancer, neoadjuvant chemotherapy, germline variants, polygenic score, pCR',
   lay_summary:'Chemotherapy before surgery shrinks the tumour completely in some women with early breast cancer, but not in others. We want to find out whether inherited differences in the genome help explain this. Knowing this could help doctors choose the right treatment earlier and spare patients treatments that are unlikely to work.',
-  publish_ok:true, purpose:'DS', disease:'breast cancer (MONDO:0007254)', commercial:'no',
+  reporting_ok:true, purpose:'DS', disease:'breast cancer (MONDO:0007254)', commercial:'no',
   ethics:'approved', ethics_committee:'Ethics Committee, University of Musterstadt', ethics_date:'2026-03-12', ethics_ref:'123/2026BO2',
   location:'hpc', security_ok:true,
   env_spec:'Institute HPC cluster in the university data centre, Musterstadt (ISO 27001); data stored Crypt4GH-encrypted; access via named accounts and 2FA only.',
@@ -523,7 +523,7 @@ const HELP = {
   orcid: [`An ORCID iD is a free, permanent identifier for researchers, with 16 characters like 0000-0002-1825-0097. It helps the DAC find your publications and tell you apart from people with similar names.`,
     `The form checks the last character, which catches most typos. If you don't have an ORCID iD, you can register at orcid.org or leave this empty.`],
   title: [`A short, descriptive title for the project, up to 150 characters.`,
-    `If you agree to publication further down, GHGA may publish this title, so leave out confidential details.`],
+    `If you agree to reporting further down, GHGA may name this title in its reports, so leave out confidential details.`],
   aims: [`What the project wants to find out, as concrete research questions or hypotheses. Numbered aims work well.`,
     `The DAC checks your aims against the conditions under which the data was collected. Vague aims such as "study genetic variation" make that hard and often lead to follow-up questions.`],
   analysis: [`How you'll work with the data. Include:`,
@@ -533,8 +533,8 @@ const HELP = {
     `- how you'll share results, for example publications or talks, and whether only aggregate results leave your environment`],
   keywords: [`Up to five terms that describe the project, separated by commas, for example a disease, a method or a data type.`],
   lay_summary: [`A short description that someone without a scientific background can follow: what you want to find out, why it matters, and how this data helps.`,
-    `Avoid jargon and abbreviations. Three to six sentences are usually enough. If you agree to publication below, GHGA may publish this summary.`],
-  publish_ok: [`GHGA may publish the project title, your institution and the lay summary so the public can see how the data is used. Your name and the rest of the request aren't part of this.`,
+    `Avoid jargon and abbreviations. Three to six sentences are usually enough. If you agree to reporting below, GHGA may use this summary in its reports.`],
+  reporting_ok: [`GHGA may list the project in reports about GHGA, with its title, your institution and the lay summary, to show how the data is used. Your name and the rest of the request aren't part of this.`,
     `Agreeing is voluntary and doesn't affect the DAC's decision.`],
   purpose: [`The main reason you need the data. Pick the option that fits best:`,
     `- Research on a specific disease: the project is about one disease or group of diseases.`,
@@ -568,7 +568,7 @@ const HELP = {
     `- how the data is protected, for example Crypt4GH encryption at rest, or certifications such as ISO 27001`,
     `A few sentences are enough. Your IT department can help.`],
   security_ok: [`By ticking this, you confirm that the data is encrypted whenever it's stored, is only processed on systems covered by your institution's IT security policy, and can't be accessed by anyone but you.`,
-    `If you can't confirm all of this, talk to your IT department before sending the request.`],
+    `If you can't confirm all of this, leave the box unticked and describe your setup in the field above. Your IT department can help.`],
   dp_concept: [`A data protection concept describes how personal data is handled: which data, for what purpose, who has access, and which technical and organisational measures protect it.`,
     `Many institutions have one for research computing. Your data protection officer can tell you whether it covers this project.`],
   dpo_name: [`The data protection officer at your institution. You'll usually find them on your institution's website under data protection (Datenschutz).`,

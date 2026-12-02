@@ -78,7 +78,7 @@ Stage 3, the helpdesk ticket:
 - Requests for several datasets, and requests on behalf of several requesters.
 - Reminders, and closing requests that see no activity.
 - Messages between data stewards and DACs inside the Data Portal.
-- Publishing the project title, institution and lay summary of granted requests.
+- Listing granted requests in reports about GHGA, with their project title, institution and lay summary.
   The form only records the consent.
 - Uploading documents, such as the ethics approval letter.
 - Changing the form answers after submission.
@@ -160,7 +160,7 @@ Example body for `POST /access-requests`:
       "analysis": "...",
       "keywords": ["breast cancer", "polygenic score"],
       "lay_summary": "...",
-      "publication_consent": true,
+      "reporting_consent": true,
       "purpose": "DS",
       "purpose_details": null,
       "disease": "breast cancer (MONDO:0007254)",
@@ -232,7 +232,7 @@ The contact email, the project start and end and the note to the DAC are propert
 | B3 | Analysis plan and use of results | `analysis` | required; 1500 characters |
 | B4 | Keywords | `keywords` | optional; up to 5 |
 | B5 | Lay summary | `lay_summary` | required; 1000 characters |
-| B6 | Publication of title, institution and lay summary | `publication_consent` | see [Open questions](#open-questions) |
+| B6 | Use of title, institution and lay summary for reporting | `reporting_consent` | optional |
 | B7 | Primary purpose | `purpose` | required; one of `DS`, `HMB`, `POA`, `MDS`, `OTHER` |
 | B7a | Disease | `disease` | shown if B7 is `DS` |
 | new | Details on the purpose | `purpose_details` | changed: required if B7 is `OTHER`, optional otherwise; 300 characters |
@@ -243,7 +243,7 @@ The contact email, the project start and end and the note to the DAC are propert
 | D1 | Where the data is stored and analysed | `location` | required; `hpc`, `workstation`, `cloud` or `other` |
 | D1a, D1b | Cloud provider, region | `cloud_provider`, `cloud_region` | shown if D1 is `cloud` |
 | D2 | Environment | `environment` | required; 500 characters |
-| D3 | Confirmation of encryption and access limits | `security_confirmed` | required; must be `true` |
+| D3 | Confirmation of encryption and access limits | `security_confirmed` | optional |
 | D4 | Data protection concept exists | `has_data_protection_concept` | required |
 | D5, D6 | Data protection officer, name and email | `dpo.name`, `dpo.email` | required |
 | D7, D8 | IT security officer, name and email | `it_security.name`, `it_security.email` | changed: name optional, since a team address often has none; email required |
@@ -388,8 +388,6 @@ Regenerate the ARS and NOS service docs with `just service-docs`, and add the ch
 
 ## Open Questions
 
-- B6: does the requester choose whether title, institution and lay summary are published, or is agreeing a condition of the request?
-  B4: are the keywords published with them?
 - Does the email to the DAC name the requester's LS Login ID?
   The `User` event does not carry it, so ARS would have to store it at submission.
 - Does Zammad open a ticket from an email that reaches it in blind copy, and which customer does it assign?
