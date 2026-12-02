@@ -229,15 +229,14 @@ The contact email, the project start and end and the note to the DAC are propert
 | new | IVA | `iva_id` | required; one of the requester's IVAs |
 | B1 | Project title | `title` | required; 150 characters |
 | B2 | Specific aims | `aims` | required; 1000 characters |
-| B3 | Data and cohort | none | changed: left out, because a request always covers the whole dataset |
-| B4 | Analysis plan and use of results | `analysis` | required; 1500 characters |
-| B5 | Keywords | `keywords` | optional; up to 5 |
-| B6 | Lay summary | `lay_summary` | required; 1000 characters |
-| B7 | Publication of title, institution and lay summary | `publication_consent` | see [Open questions](#open-questions) |
-| B8 | Primary purpose | `purpose` | required; one of `DS`, `HMB`, `POA`, `MDS`, `OTHER` |
-| B8a | Disease | `disease` | shown if B8 is `DS` |
-| new | Details on the purpose | `purpose_details` | changed: required if B8 is `OTHER`, optional otherwise; 300 characters |
-| B9 | Commercial involvement | `commercial` | required |
+| B3 | Analysis plan and use of results | `analysis` | required; 1500 characters |
+| B4 | Keywords | `keywords` | optional; up to 5 |
+| B5 | Lay summary | `lay_summary` | required; 1000 characters |
+| B6 | Publication of title, institution and lay summary | `publication_consent` | see [Open questions](#open-questions) |
+| B7 | Primary purpose | `purpose` | required; one of `DS`, `HMB`, `POA`, `MDS`, `OTHER` |
+| B7a | Disease | `disease` | shown if B7 is `DS` |
+| new | Details on the purpose | `purpose_details` | changed: required if B7 is `OTHER`, optional otherwise; 300 characters |
+| B8 | Commercial involvement | `commercial` | required |
 | C1 | Ethics approval | `status` | required; `approved`, `applied` or `not_required` |
 | C1a–C1c | Committee, approval date, reference | `committee`, `approval_date`, `reference` | shown if C1 is `approved`; the date as a UTC datetime at the start of that day in Europe/Berlin |
 | C1d | Why not required | `reason_not_required` | shown if C1 is `not_required`; 300 characters |
@@ -389,8 +388,8 @@ Regenerate the ARS and NOS service docs with `just service-docs`, and add the ch
 
 ## Open Questions
 
-- B7: does the requester choose whether title, institution and lay summary are published, or is agreeing a condition of the request?
-  B5: are the keywords published with them?
+- B6: does the requester choose whether title, institution and lay summary are published, or is agreeing a condition of the request?
+  B4: are the keywords published with them?
 - Does the email to the DAC name the requester's LS Login ID?
   The `User` event does not carry it, so ARS would have to store it at submission.
 - Does Zammad open a ticket from an email that reaches it in blind copy, and which customer does it assign?

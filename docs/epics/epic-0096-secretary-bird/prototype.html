@@ -91,7 +91,7 @@
     <span>Prototype controls, not part of the form.</span>
     <label><input type="checkbox" id="demoPrev"> Applicant has an earlier request</label>
     <label><input type="checkbox" id="demoFid" checked> Field IDs</label>
-    <span id="fidKey">Every field has its own ID. <span class="fid">B8</span>question, <span class="fid sub">B8a</span>follow-up that only appears after a certain answer to B8.</span>
+    <span id="fidKey">Every field has its own ID. <span class="fid">B7</span>question, <span class="fid sub">B7a</span>follow-up that only appears after a certain answer to B7.</span>
   </div>
 
   <h1>Request access to <span id="dsTitle">a dataset</span></h1>
@@ -150,9 +150,6 @@
       <label for="aims">Specific aims</label>
       <textarea id="aims" name="aims" rows="4" maxlength="1000" required></textarea>
       <details class="ex" data-for="aims"><summary>See an example</summary><p></p></details>
-      <label for="cohort">Data and cohort</label>
-      <textarea id="cohort" name="cohort" rows="4" maxlength="1000" required></textarea>
-      <details class="ex" data-for="cohort"><summary>See an example</summary><p></p></details>
       <label for="analysis">Analysis plan and use of results</label>
       <textarea id="analysis" name="analysis" rows="5" maxlength="1500" required></textarea>
       <details class="ex" data-for="analysis"><summary>See an example</summary><p></p></details>
@@ -277,8 +274,8 @@ const PREV = { date:'12 March 2026', dataset:'GHGAD00000000003', values: {
 const FID = {
   name:'A1', email:'A2', institution:'A3', department:'A4', street:'A5', postcode:'A6', city:'A7', country:'A8',
   responsible:'A9', ri_name:'A9a', ri_email:'A9b', orcid:'A10',
-  title:'B1', aims:'B2', cohort:'B3', analysis:'B4', keywords:'B5', lay_summary:'B6', publish_ok:'B7',
-  purpose:'B8', disease:'B8a', commercial:'B9',
+  title:'B1', aims:'B2', analysis:'B3', keywords:'B4', lay_summary:'B5', publish_ok:'B6',
+  purpose:'B7', disease:'B7a', commercial:'B8',
   ethics:'C1', ethics_committee:'C1a', ethics_date:'C1b', ethics_ref:'C1c', ethics_reason:'C1d',
   location:'D1', cloud_provider:'D1a', cloud_region:'D1b', env_spec:'D2', security_ok:'D3', dp_concept:'D4',
   dpo_name:'D5', dpo_email:'D6', it_name:'D7', it_email:'D8', start:'D9', end:'D10',
@@ -290,7 +287,6 @@ const EX = {
   responsible:'no', ri_name:'Prof. Dr. Max Mustermann', ri_email:'max.mustermann@uni-musterstadt.de', orcid:'0000-0002-1825-0097',
   title:'Germline modifiers of response to neoadjuvant chemotherapy in early breast cancer',
   aims:'(1) Test whether rare germline variants in DNA-repair and drug-metabolism genes are associated with pathological complete response (pCR) to neoadjuvant chemotherapy. (2) Build and validate a polygenic score for pCR. (3) Test whether candidate variants act through tumour expression of drug-response pathways.',
-  cohort:'Women with early breast cancer treated with neoadjuvant chemotherapy and known pCR status: germline WGS from this dataset (GHGAD00000000004, approx. 1,800 cases). Tumour RNA-seq from the same cohort (GHGAD00000000005) is requested separately for aim 3. Inclusion: ICD-10 C50, neoadjuvant chemotherapy, pCR documented. Replication in our in-house cohort (n = 412, same consent scope).',
   analysis:'Gene-based rare-variant burden tests (SKAT-O), polygenic score with cross-validation, eQTL-style analysis of candidate variants against tumour expression (needs GHGAD00000000005). No linkage with other external data. Timeline: months 1–6 analysis, 7–12 replication and manuscript. Results are shared with the study PI for interpretation before submission and published in aggregate only.',
   keywords:'breast cancer, neoadjuvant chemotherapy, germline variants, polygenic score, pCR',
   lay_summary:'Chemotherapy before surgery shrinks the tumour completely in some women with early breast cancer, but not in others. We want to find out whether inherited differences in the genome help explain this. Knowing this could help doctors choose the right treatment earlier and spare patients treatments that are unlikely to work.',
@@ -530,11 +526,6 @@ const HELP = {
     `If you agree to publication further down, GHGA may publish this title, so leave out confidential details.`],
   aims: [`What the project wants to find out, as concrete research questions or hypotheses. Numbered aims work well.`,
     `The DAC checks your aims against the conditions under which the data was collected. Vague aims such as "study genetic variation" make that hard and often lead to follow-up questions.`],
-  cohort: [`Which data from this dataset you'll analyse and why you need it. Include:`,
-    `- inclusion and exclusion criteria`,
-    `- roughly how many individuals or samples you'll use`,
-    `- any other data you'll combine it with`,
-    `Define the cohort by clinical criteria, for example HPO, ORPHA or ERN codes, not by a data freeze.`],
   analysis: [`How you'll work with the data. Include:`,
     `- the methods and tools you'll use`,
     `- whether you'll link the data with other data`,
@@ -736,7 +727,7 @@ badges();
 if (new URLSearchParams(location.search).has('example')) {
   setDataset('example');
   document.querySelector('h1').textContent = 'Appendix A: Example request (filled in)';
-  document.querySelector('.lead').textContent = 'Fictitious example. Orange badges give the field IDs used in Section 3 and Appendix B. Every field has its own ID. Outlined badges mark follow-up fields, which only appear after a certain answer and carry the number of that question plus a letter (B8a follows B8). They are shown as they appear for this request.';
+  document.querySelector('.lead').textContent = 'Fictitious example. Orange badges give the field IDs used in Section 3 and Appendix B. Every field has its own ID. Outlined badges mark follow-up fields, which only appear after a certain answer and carry the number of that question plus a letter (B7a follows B7). They are shown as they appear for this request.';
   $('#demoFid').checked = true;
   fill(EX);
   document.querySelectorAll('details.ex').forEach(d => d.classList.add('hidden'));
