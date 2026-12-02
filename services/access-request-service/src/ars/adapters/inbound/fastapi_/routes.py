@@ -34,6 +34,7 @@ from ars.core.models import (
     VerificationSmsData,
     VerificationSmsResult,
 )
+from hexkit.protocols.dao import PreconditionFailedError
 
 __all__ = ["router"]
 
@@ -46,10 +47,14 @@ def log_unexpected_error(message: str, exc: Exception) -> None:
     A pydantic ValidationError prints the values it rejected, which can be
     answers to the access request form about third persons. For such an error,
     also as the cause of another one, log only where the data was invalid and
-    no traceback, which would print the error.
+    no traceback, which would print the error. The same holds for a failed
+    precondition, which prints the whole stored request it expected.
     """
     error: BaseException | None = exc
     while error is not None:
+        if isinstance(error, PreconditionFailedError):
+            log.error("%s: the access request kept changing concurrently", message)
+            return
         if isinstance(error, ValidationError):
             locations = sorted(
                 {
@@ -325,7 +330,7 @@ async def send_verification_sms(
     except repository.AccessRequestClosed as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception as exc:
-        log.error("Could not send verification SMS: %s", exc, exc_info=True)
+        log_unexpected_error("Could not send verification SMS", exc)
         raise HTTPException(
             status_code=500, detail="Verification SMS could not be sent."
         ) from exc

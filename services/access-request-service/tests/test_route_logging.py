@@ -19,6 +19,7 @@ import pytest
 from pydantic import BaseModel, EmailStr, ValidationError
 
 from ars.adapters.inbound.fastapi_.routes import log_unexpected_error
+from hexkit.protocols.dao import PreconditionFailedError
 
 
 class Contact(BaseModel):
@@ -68,6 +69,24 @@ def test_validation_error_as_cause_is_logged_without_input(
     text = logged_text(caplog)
     assert "invalid data at email" in text
     assert "erika@invalid" not in text
+
+
+def test_failed_precondition_is_logged_without_the_request(
+    caplog: pytest.LogCaptureFixture,
+):
+    """A concurrent change is logged without the stored request it expected."""
+    precondition = {"email": "erika@example.org", "iva_value": "+49 6221 123456"}
+    try:
+        try:
+            raise PreconditionFailedError(id_="some-id", precondition=precondition)
+        except PreconditionFailedError as error:
+            raise RuntimeError("The access request is being changed") from error
+    except RuntimeError as error:
+        log_unexpected_error("Could not send verification SMS", error)
+    text = logged_text(caplog)
+    assert "Could not send verification SMS: the access request kept changing" in text
+    assert "erika@example.org" not in text
+    assert "123456" not in text
 
 
 def test_other_errors_are_logged_with_traceback(caplog: pytest.LogCaptureFixture):
