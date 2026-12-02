@@ -55,10 +55,6 @@ _CANCELLED_STATE = "cancelled"
 _FAILED_STATE = "failed"
 _UNFINISHED_STATE = "init"
 
-# When listing skipped or failed aliases in a message, show at most this many before
-#  eliding the rest, so a large resume doesn't print a wall of text.
-_MAX_LISTED_ALIASES = 10
-
 # Aliases longer than this are middle-elided (keeping the start and end) when name
 #  shortening is enabled, so very long aliases don't blow out the output.
 _MAX_NAME_WIDTH = 60
@@ -91,14 +87,6 @@ def _elide_middle(text: str) -> str:
 def _display_name(name: str, *, shorten: bool) -> str:
     """Return ``name`` middle-elided if ``shorten`` is set, otherwise unchanged."""
     return _elide_middle(name) if shorten else name
-
-
-def _summarize_aliases(aliases: list[str]) -> str:
-    """Render a list of aliases as a comma-separated string, eliding long lists."""
-    if len(aliases) <= _MAX_LISTED_ALIASES:
-        return ", ".join(aliases)
-    shown = ", ".join(aliases[:_MAX_LISTED_ALIASES])
-    return f"{shown}, ... (+{len(aliases) - _MAX_LISTED_ALIASES} more)"
 
 
 def parse_file_info_for_upload(file_info: list[str]) -> list[CoreFileInfo]:
@@ -641,7 +629,7 @@ class _BatchPass:
         except Exception as err:
             log.warning("Could not list the upload box: %s", err)
             unfinished = set()
-        listed = _summarize_aliases(
+        listed = utils.summarize_names(
             [
                 _display_name(a, shorten=self._context.shorten)
                 for a in sorted(unfinished)
@@ -703,7 +691,9 @@ def _select_pending(
     if skipped:
         CLIMessageDisplay.display(
             f"Skipping {len(skipped)} file(s) already present in the upload box: "
-            + _summarize_aliases([_display_name(a, shorten=shorten) for a in skipped])
+            + utils.summarize_names(
+                [_display_name(a, shorten=shorten) for a in skipped]
+            )
         )
 
     if unfinished:
@@ -724,7 +714,7 @@ def _report_unfinished(aliases: list[str], *, overwrite: bool, shorten: bool) ->
     Another Connector may still be sending such an upload, so it is only restarted
     on request.
     """
-    listed = _summarize_aliases([_display_name(a, shorten=shorten) for a in aliases])
+    listed = utils.summarize_names([_display_name(a, shorten=shorten) for a in aliases])
     if overwrite:
         CLIMessageDisplay.display(
             f"Restarting {len(aliases)} file(s) ongoing uploads: {listed}"
@@ -795,7 +785,7 @@ def _report_batch_outcome(  # noqa: PLR0913
     left out for an unfinished upload.
     """
     if rejected:
-        rejected_aliases = _summarize_aliases(
+        rejected_aliases = utils.summarize_names(
             [_display_name(fi.alias, shorten=shorten) for fi in rejected]
         )
         CLIMessageDisplay.failure(
@@ -804,7 +794,7 @@ def _report_batch_outcome(  # noqa: PLR0913
         )
 
     if refused:
-        refused_aliases = _summarize_aliases(
+        refused_aliases = utils.summarize_names(
             [_display_name(fi.alias, shorten=shorten) for fi in refused]
         )
         CLIMessageDisplay.failure(
@@ -817,7 +807,7 @@ def _report_batch_outcome(  # noqa: PLR0913
             f"{len(left_unfinished)} file(s) were skipped because the box already held"
             + " an ongoing upload for them when this run started, e.g. from an"
             + " interrupted run: "
-            + _summarize_aliases(
+            + utils.summarize_names(
                 [_display_name(fi.alias, shorten=shorten) for fi in left_unfinished]
             )
             + ". Unless another Connector instance is uploading them, run the command"
@@ -831,7 +821,7 @@ def _report_batch_outcome(  # noqa: PLR0913
             )
         return
 
-    aliases = _summarize_aliases(
+    aliases = utils.summarize_names(
         [_display_name(fi.alias, shorten=shorten) for fi in pending]
     )
     if halted:
