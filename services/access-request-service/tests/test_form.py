@@ -166,6 +166,21 @@ def test_request_text_is_optional_and_limited():
         ("project", {"disease": None}, "project.disease is required"),
         ("project", {"disease": " "}, "project.disease is required"),
         ("project", {"disease": "x" * 151}, "project.disease must have at most"),
+        (
+            "project",
+            {"purpose": "OTHER", "purpose_details": None},
+            "project.purpose_details is required",
+        ),
+        (
+            "project",
+            {"purpose": "OTHER", "purpose_details": " "},
+            "project.purpose_details is required",
+        ),
+        (
+            "project",
+            {"purpose_details": "x" * 301},
+            "project.purpose_details must have at most 300",
+        ),
         # ethics
         ("ethics", {"committee": None}, "ethics.committee is required"),
         ("ethics", {"approval_date": None}, "ethics.approval_date is required"),
@@ -244,6 +259,8 @@ def test_invalid_form(section: str, changes: dict[str, Any], message: str):
             {"is_responsible_investigator": True, "responsible_investigator": None},
         ),
         ("project", {"purpose": "HMB", "disease": None}),
+        ("project", {"purpose": "HMB", "purpose_details": None}),
+        ("project", {"purpose": "OTHER", "disease": None}),
         ("ethics", {"status": "applied", "committee": None, "reference": None}),
         (
             "ethics",
@@ -316,6 +333,7 @@ def test_blank_optional_answers_are_dropped():
         department=" ",
         orcid="",
     )
+    form = form_with(form, "project", purpose_details=" ")
     form = form_with(
         form, "data_handling", it_security={"name": "", "email": "it@example.org"}
     )
@@ -323,6 +341,7 @@ def test_blank_optional_answers_are_dropped():
     assert kept["requester"]["institution"]["ror_id"] is None
     assert kept["requester"]["department"] is None
     assert kept["requester"]["orcid"] is None
+    assert kept["project"]["purpose_details"] is None
     assert kept["data_handling"]["it_security"]["name"] is None
 
 
