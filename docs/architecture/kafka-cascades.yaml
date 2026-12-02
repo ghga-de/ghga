@@ -16,7 +16,7 @@
 #            HTML, so they may hold markup and must escape a literal < or &.
 # topics:    the reference table; omit subscribers when nothing in the repo subscribes.
 
-updated: 2026-11-25
+updated: 2026-12-02
 
 services:
   MASS: metadata search & access service
@@ -630,7 +630,12 @@ flows:
     - event: {topic: access-requests, type: upserted, class: outbox}
       service: NOS
       action: stores the request and emits the created-notifications
+      condition: with notify_dac_on_access_request and a form, only the email to the DAC; otherwise the confirmation and the notice
       children:
+      - event: {topic: notifications, type: email_notification, class: plain}
+        service: NS
+        action: sends the request to the DAC, the requester in copy and the helpdesk in blind copy
+        terminal: true
       - use: {fragment: nos_email, which: confirmation to the requester}
       - event: {topic: notifications, type: email_notification, class: plain}
         service: NS

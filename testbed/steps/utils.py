@@ -21,6 +21,7 @@ import subprocess
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from email import message_from_string, policy
+from email.utils import getaddresses
 from pathlib import Path
 from typing import Any
 
@@ -106,6 +107,7 @@ FILE_OVERVIEW_KEYS = {
 }
 EXPECTED_NOTIFICATIONS = {
     "access_request_created": "New Data Access Request by John Doe",
+    "access_request_to_dac": "New Data Access Request for",
     "access_request_allowed": "Access Request for John Doe has been approved",
     "access_request_registered": "Your data download access request has been registered",
     "access_request_accepted": "Your data download access request has been accepted",
@@ -170,6 +172,10 @@ class Notification(BaseModel):
     created_time: datetime
     subject: str
     body_text: str
+    cc: list[str] = []
+    reply_to: str | None = None
+    # Every address the email was delivered to, including blind copies
+    recipients: list[str] = []
 
     def is_recent(self, seconds: int = 30) -> bool:
         """Check if the notification is recent"""
@@ -301,6 +307,12 @@ def parse_notifications(raw_data: dict) -> list[Notification]:
             created_time=datetime.fromisoformat(item["Created"]),
             subject=item["Content"]["Headers"]["Subject"][0],
             body_text=plain_text_body(item["Raw"]["Data"]),
+            cc=[
+                address
+                for _, address in getaddresses(item["Content"]["Headers"].get("Cc", []))
+            ],
+            reply_to=item["Content"]["Headers"].get("Reply-To", [None])[0],
+            recipients=item["Raw"]["To"],
         )
         for item in sorted(raw_data["items"], key=lambda x: x["Created"], reverse=True)
     ]

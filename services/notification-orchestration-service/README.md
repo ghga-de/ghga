@@ -404,6 +404,9 @@ The service requires the following configuration parameters:
   Default: `false`.
 - <a id="properties/central_data_stewardship_email"></a>**`central_data_stewardship_email`** *(string, required)*: The email address of the central data steward.
 - <a id="properties/helpdesk_email"></a>**`helpdesk_email`** *(string, required)*: The email address of the GHGA Helpdesk.
+- <a id="properties/notify_dac_on_access_request"></a>**`notify_dac_on_access_request`** *(boolean)*: Whether a new access request with a form is sent to the DAC, with the requester in copy and the helpdesk in blind copy, instead of the confirmation to the requester and the notice to the central data steward.
+  Off by default, so that a deployment with real dataset metadata does not email real DACs before it is meant to.
+  Default: `false`.
 - <a id="properties/portal_url"></a>**`portal_url`** *(string, format: uri)*: The URL of the GHGA data portal.
   Length must be between 1 and 2083 (inclusive).
   Default: `"https://data.ghga.de/"`.
