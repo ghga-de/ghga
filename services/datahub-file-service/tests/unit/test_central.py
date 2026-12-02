@@ -29,7 +29,12 @@ import pytest_asyncio
 from pydantic import BaseModel, SecretBytes
 
 from dhfs import __version__
-from dhfs.adapters.outbound.central import CentralClient
+from dhfs.adapters.outbound.central import (
+    CLAIM_PATH,
+    RELEASE_PATH,
+    RENEW_PATH,
+    CentralClient,
+)
 from dhfs.adapters.outbound.http import (
     ConnectionFailedError,
     get_configured_httpx_client,
@@ -286,15 +291,27 @@ async def test_refused_renewal_handling(
 
 
 async def test_claimant_id_in_lease_calls(
-    central_client: CentralClient, central_api: CentralApiMock
+    config: Config, central_client: CentralClient, central_api: CentralApiMock
 ):
-    """Test that the client sends its claimant ID with every claim, renewal and release"""
+    """Test that the client sends its claimant ID with every claim, renewal and
+    release, and names the file in the renewal and release URLs
+    """
+    # One file is claimed, renewed and released, and then another claim is sent
     file_id = uuid4()
     await central_client.claim_file()
     await central_client.renew_lease(file_id=file_id)
     await central_client.release_file(file_id=file_id)
     await central_client.claim_file()
 
+    # Each call went to its own URL, and the renewal and release name the file
+    base_url = str(config.central_api_url).rstrip("/")
+    expected_urls = [
+        base_url + path.format(storage_alias=config.storage_alias, file_id=file_id)
+        for path in (CLAIM_PATH, RENEW_PATH, RELEASE_PATH, CLAIM_PATH)
+    ]
+    assert [str(request.url) for request in central_api.requests] == expected_urls
+
+    # Each call carries the claimant ID in its body
     bodies = [json.loads(request.content) for request in central_api.requests]
     assert bodies == [{"claimant_id": str(CLAIMANT_ID)}] * 4
 
