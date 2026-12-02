@@ -26,6 +26,7 @@ from ghga_event_schemas.pydantic_ import (
     AccessRequestDetails,
     DataLocation,
     EthicsStatus,
+    IvaType,
     ResearchPurpose,
 )
 
@@ -98,6 +99,7 @@ def test_old_event_validates():
     """An event in the old shape still validates and keeps the note to the DAC."""
     details = AccessRequestDetails.model_validate(OLD_PAYLOAD)
     assert details.iva_id is None
+    assert details.iva_type is details.iva_value is None
     assert details.form is None
     assert details.request_text == "Please grant access."
 
@@ -113,11 +115,18 @@ def test_request_text_is_optional():
 def test_event_with_form_round_trips():
     """An event with IVA ID and form validates and serializes back unchanged."""
     payload = deepcopy(OLD_PAYLOAD)
-    payload.update(iva_id=IVA_ID, form=FORM)
+    payload.update(
+        iva_id=IVA_ID,
+        iva_type="Phone",
+        iva_value="+49 6221 123456",
+        form=FORM,
+    )
     details = AccessRequestDetails.model_validate(payload)
     form = details.form
     assert form is not None
     assert str(details.iva_id) == IVA_ID
+    assert details.iva_type is IvaType.PHONE
+    assert details.iva_value == "+49 6221 123456"
     assert form.project.purpose is ResearchPurpose.DS
     assert form.project.purpose_details is None
     assert form.ethics.status is EthicsStatus.APPROVED

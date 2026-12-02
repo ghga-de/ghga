@@ -403,6 +403,25 @@ class User(UserID):
     )
 
 
+class IvaType(StrEnum):
+    """The type of IVA"""
+
+    PHONE = "Phone"
+    FAX = "Fax"
+    POSTAL_ADDRESS = "PostalAddress"
+    IN_PERSON = "InPerson"
+
+
+class IvaState(StrEnum):
+    """The state of an IVA"""
+
+    UNVERIFIED = "Unverified"
+    CODE_REQUESTED = "CodeRequested"
+    CODE_CREATED = "CodeCreated"
+    CODE_TRANSMITTED = "CodeTransmitted"
+    VERIFIED = "Verified"
+
+
 class AccessRequestStatus(StrEnum):
     """The status of an access request."""
 
@@ -617,6 +636,14 @@ class AccessRequestDetails(UserID):
         default=None,
         description="ID of the IVA selected for the request, if one was selected",
     )
+    iva_type: IvaType | None = Field(
+        default=None,
+        description="Type of the selected IVA, as it was when the request was made",
+    )
+    iva_value: str | None = Field(
+        default=None,
+        description="Value of the selected IVA, as it was when the request was made",
+    )
     form: AccessRequestForm | None = Field(
         default=None,
         description="The answers to the extended access request form,"
@@ -649,25 +676,6 @@ class AccessRequestDetails(UserID):
         ...,
         description="The end of the access request's validity period as a UTC datetime",
     )
-
-
-class IvaType(StrEnum):
-    """The type of IVA"""
-
-    PHONE = "Phone"
-    FAX = "Fax"
-    POSTAL_ADDRESS = "PostalAddress"
-    IN_PERSON = "InPerson"
-
-
-class IvaState(StrEnum):
-    """The state of an IVA"""
-
-    UNVERIFIED = "Unverified"
-    CODE_REQUESTED = "CodeRequested"
-    CODE_CREATED = "CodeCreated"
-    CODE_TRANSMITTED = "CodeTransmitted"
-    VERIFIED = "Verified"
 
 
 class UserIvaState(UserID):
