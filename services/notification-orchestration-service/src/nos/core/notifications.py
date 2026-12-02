@@ -299,6 +299,10 @@ def form_answers(
                 ),
                 ("Disease", project.disease),
                 (
+                    "Details on the purpose",
+                    _optional_paragraph(project.purpose_details),
+                ),
+                (
                     "Is the project for-profit, or funded or carried out"
                     " with a commercial partner?",
                     yes_no(project.commercial),
