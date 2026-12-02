@@ -795,7 +795,7 @@
     "serviceName": {
       "type": "string",
       "description": "Logical service name; combined with serviceNamePrefix and injected into config.yaml as service_name",
-      "default": "dlqs-consumer"
+      "default": "dlqs"
     },
     "serviceInstanceId": {
       "type": "object",

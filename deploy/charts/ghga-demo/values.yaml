@@ -918,7 +918,7 @@ dhfs-secondary:
     interrogation_bucket_id: hub2-interrogations
 
 dlqs-consumer:
-  serviceName: dlqs
+  serviceName: dlqs-consumer
   enabled: true
   nameOverride: dlqs-consumer
   executableArgs:
