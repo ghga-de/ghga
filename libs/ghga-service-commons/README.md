@@ -63,7 +63,8 @@ async with refresh_gauge(
 A value missing from the latest read is no longer reported, so it goes absent rather than to 0.
 To keep it visible, return an explicit 0 for it.
 
-The name is given without a prefix: `refresh_gauge` puts `METRIC_NAMESPACE` (`ghga`) in front of it, so `dlqs.dead_letters` is reported as `ghga.dlqs.dead_letters`, which Prometheus shows as `ghga_dlqs_dead_letters`.
+The metric name is prefixed with `METRIC_NAMESPACE`, e.g. `dlqs.dead_letters` becomes `ghga.dlqs.dead_letters`, which Prometheus shows as `ghga_dlqs_dead_letters`.
+A name that already carries the prefix raises a `ValueError`.
 
 The values only leave the process once a `MeterProvider` is set, e.g. by hexkit's `configure_opentelemetry` with `enable_otel_metrics`.
 

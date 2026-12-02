@@ -102,10 +102,9 @@ async def refresh_gauge(  # noqa: PLR0913
     `max_age` seconds, the gauge reports nothing, so the series goes absent instead
     of showing an outdated value. After the context closes it reports nothing either.
 
-    The gauge is created as `name` behind the `METRIC_NAMESPACE` prefix:
-    `dlqs.dead_letters` becomes `ghga.dlqs.dead_letters`, which Prometheus shows as
-    `ghga_dlqs_dead_letters`. A name that already starts with the prefix raises a
-    `ValueError`, so each gauge has one way to be written.
+    The metric name is prefixed with `METRIC_NAMESPACE`, e.g. `dlqs.dead_letters`
+    becomes `ghga.dlqs.dead_letters`. A name that already carries the prefix raises
+    a `ValueError`.
 
     Each name can be used once per meter and process, ignoring case: OpenTelemetry
     cannot remove a gauge, so a second gauge with the same name would never report,
@@ -113,7 +112,7 @@ async def refresh_gauge(  # noqa: PLR0913
     MeterProvider the service uses, so set that provider up first.
 
     Args:
-        name: The metric name without the prefix, e.g. `dlqs.dead_letters`.
+        name: The metric name, e.g. `dlqs.dead_letters`.
         description: What the gauge measures.
         read: Returns the current values as `GaugeReading`s.
         unit: The unit of the value, following the UCUM codes OpenTelemetry uses.
