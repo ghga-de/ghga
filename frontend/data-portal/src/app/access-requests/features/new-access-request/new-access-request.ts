@@ -92,6 +92,7 @@ export const MAX_LENGTHS = {
   keywords: 200,
   laySummary: 1000,
   disease: MAX_LINE,
+  purposeDetails: 300,
   ethicsCommittee: MAX_LINE,
   ethicsReference: MAX_LINE,
   ethicsReason: 300,
@@ -131,6 +132,7 @@ interface RequestModel {
   publicationConsent: boolean;
   purpose: ResearchPurpose | '';
   disease: string;
+  purposeDetails: string;
   commercial: YesNo;
   ethicsStatus: EthicsStatus | '';
   ethicsCommittee: string;
@@ -176,6 +178,7 @@ const FIELD_LABELS: Record<FieldName, string> = {
   publicationConsent: 'Publication of the lay summary',
   purpose: 'Primary purpose',
   disease: 'Disease',
+  purposeDetails: 'Details on the purpose',
   commercial: 'Commercial use',
   ethicsStatus: 'Ethics approval',
   ethicsCommittee: 'Ethics committee',
@@ -394,6 +397,7 @@ export class NewAccessRequest implements OnInit, HasPendingEdits {
     publicationConsent: false,
     purpose: '',
     disease: '',
+    purposeDetails: '',
     commercial: '',
     ethicsStatus: '',
     ethicsCommittee: '',
@@ -499,6 +503,13 @@ export class NewAccessRequest implements OnInit, HasPendingEdits {
       when: ({ valueOf }) => valueOf(p.purpose) !== ResearchPurpose.DS,
     });
     validate(p.disease, text(MAX_LENGTHS.disease));
+    // a purpose of Other says nothing on its own, so it needs the details
+    validate(p.purposeDetails, (context) =>
+      text(
+        MAX_LENGTHS.purposeDetails,
+        context.valueOf(p.purpose) !== ResearchPurpose.OTHER,
+      )(context),
+    );
     validate(p.commercial, chosen);
 
     validate(p.ethicsStatus, chosen);
@@ -830,6 +841,7 @@ export class NewAccessRequest implements OnInit, HasPendingEdits {
         lay_summary: m.laySummary.trim(),
         publication_consent: m.publicationConsent,
         purpose: m.purpose as ResearchPurpose,
+        purpose_details: m.purposeDetails.trim() || null,
         disease: m.purpose === ResearchPurpose.DS ? m.disease.trim() : null,
         commercial: m.commercial === 'yes',
       },

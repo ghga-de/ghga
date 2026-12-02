@@ -422,6 +422,24 @@
               }
             </mat-form-field>
           }
+          <mat-form-field class="w-full">
+            <mat-label
+              >Details on the purpose{{
+                m.purpose === ResearchPurpose.OTHER ? '' : ' (optional)'
+              }}</mat-label
+            >
+            <textarea
+              matInput
+              rows="2"
+              [formField]="requestForm.purposeDetails"
+            ></textarea>
+            @if (e.purposeDetails) {
+              <mat-error>{{ e.purposeDetails }}</mat-error>
+            }
+            <mat-hint align="end"
+              >{{ m.purposeDetails.length }} / {{ maxLengths.purposeDetails }}</mat-hint
+            >
+          </mat-form-field>
           <div>
             <p id="commercial-label" class="question">
               Is the project for-profit, or funded or carried out with a commercial

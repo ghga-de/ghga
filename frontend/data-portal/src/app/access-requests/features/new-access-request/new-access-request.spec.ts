@@ -311,6 +311,7 @@ describe('NewAccessRequest', () => {
           lay_summary: 'We look for inherited differences.',
           publication_consent: false,
           purpose: 'HMB',
+          purpose_details: null,
           disease: null,
           commercial: false,
         },
@@ -393,6 +394,28 @@ describe('NewAccessRequest', () => {
     });
     expect(form.data_handling.cloud_provider).toBe('de.NBI Cloud');
     expect(form.data_handling.cloud_region).toBe('Heidelberg');
+  });
+
+  it('requires details on the purpose only for the purpose Other', async () => {
+    await setup();
+    await fillRequiredAnswers();
+    await fill('Details on the purpose (optional)', '  ');
+    await choose('Primary purpose', 'Other');
+    await user.click(screen.getByRole('button', { name: 'Send request' }));
+
+    expect(accessRequestService.performAccessRequest).not.toHaveBeenCalled();
+    const summary = screen.getByRole('region', { name: /attention/ });
+    expect(summary).toHaveTextContent('One answer needs attention');
+    expect(
+      within(summary).getByRole('button', { name: 'Details on the purpose' }),
+    ).toBeVisible();
+
+    await fill('Details on the purpose', 'Teaching a course on variant calling.');
+    await user.click(screen.getByRole('button', { name: 'Send request' }));
+    const project =
+      accessRequestService.performAccessRequest.mock.calls[0][0].form.project;
+    expect(project.purpose).toBe('OTHER');
+    expect(project.purpose_details).toBe('Teaching a course on variant calling.');
   });
 
   it('lists the answers that need attention instead of sending', async () => {
