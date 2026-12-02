@@ -71,7 +71,7 @@ async def run_interrogator(forever: bool = True):
                     return
                 except Exception as err:
                     log.error(
-                        "An unhandled exception caused the current batch of file"
+                        "An unhandled exception caused the current round of file"
                         + " processing to fail. If this keeps occurring, try running"
                         + " with log_level set to DEBUG for more information.",
                         extra={"exc": err},

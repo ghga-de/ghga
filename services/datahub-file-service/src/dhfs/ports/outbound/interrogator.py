@@ -32,7 +32,7 @@ class InterrogatorPort(ABC):
 
     class CriticalError(RuntimeError):
         """A version of CantCompleteError that indicates DHFS should not start a new
-        file processing batch.
+        round of file processing.
         """
 
     class ConclusiveError(RuntimeError):
@@ -135,7 +135,7 @@ class InterrogatorPort(ABC):
         """Submit an InterrogationReport for an unsuccessful interrogation, and return
         whether the Central API accepted it.
 
-        Submission errors are logged but not raised so that processing of
-        remaining files in the batch is not interrupted.
+        Submission errors are logged but not raised, so that the round ends
+        normally and DHFS goes on to claim the next file.
         """
         ...

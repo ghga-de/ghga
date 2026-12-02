@@ -112,12 +112,13 @@ def _translate_s3_error(
 def _most_significant_error(group: BaseExceptionGroup) -> BaseException:
     """Pick the error to surface when several parts fail concurrently.
 
-    A CriticalError has to stop the whole batch and a ConclusiveError has to fail the
-    file outright, so neither may be masked by an InconclusiveError that would merely
-    schedule a retry.
+    A CriticalError has to stop the interrogation and a ConclusiveError has to fail
+    the file outright, so neither may be masked by an InconclusiveError that would
+    merely schedule a retry.
 
     An error of none of those types is wrapped as an InconclusiveError rather than
-    surfaced raw, which would escape every handler and abandon the rest of the batch.
+    surfaced raw, which would escape every handler and end the round, so DHFS would
+    wait a full poll interval before claiming the next file.
     This matches how the crypto stages already treat a failure they do not recognise:
     DHFS cannot say the file is bad, only that this attempt did not conclude, so the
     file is retried on the next run.
@@ -233,7 +234,7 @@ class Interrogator(InterrogatorPort):
 
         Raises:
         - InconclusiveError if the file is absent, or if S3 could not answer.
-        - CriticalError if S3 reports a problem that stops the whole batch.
+        - CriticalError if S3 reports a problem that stops DHFS.
         """
         try:
             is_in_inbox = await self._s3_client.get_is_file_in_inbox(file=file)
@@ -561,7 +562,7 @@ class Interrogator(InterrogatorPort):
         Raises:
         - DecryptionError if a file part cannot be decrypted.
         - InconclusiveError if a part cannot be downloaded, re-encrypted or uploaded.
-        - CriticalError if S3 reports a problem that stops the whole batch.
+        - CriticalError if S3 reports a problem that stops DHFS.
         """
         checksums = Checksums()
         file_id = file_upload.id
@@ -929,8 +930,8 @@ class Interrogator(InterrogatorPort):
         """Submit an InterrogationReport for an unsuccessful interrogation, and return
         whether the Central API accepted it.
 
-        Submission errors are logged but not raised so that processing of
-        remaining files in the batch is not interrupted.
+        Submission errors are logged but not raised, so that the round ends
+        normally and DHFS goes on to claim the next file.
         """
         report = InterrogationReport(
             file_id=file_id,
