@@ -601,6 +601,12 @@
                 m.purpose === ResearchPurpose.OTHER ? '' : ' (optional)'
               }}</mat-label
             >
+            <app-field-help
+              matIconSuffix
+              class="mr-2"
+              label="Details on the purpose"
+              [text]="help.purposeDetails"
+            />
             <textarea
               matInput
               rows="2"

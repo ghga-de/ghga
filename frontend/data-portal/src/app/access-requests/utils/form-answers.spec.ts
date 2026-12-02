@@ -29,6 +29,7 @@ const MINIMAL_FORM: AccessRequestForm = {
     keywords: [],
     publication_consent: false,
     purpose: ResearchPurpose.HMB,
+    purpose_details: null,
     disease: null,
   },
   ethics: {
@@ -90,6 +91,11 @@ describe('formAnswerSections', () => {
       'Research on a specific disease (DS)',
     );
     expect(project['Keywords'].value).toBe('germline variants, chemotherapy');
+    expect(project['Details on the purpose']).toEqual({
+      label: 'Details on the purpose',
+      value: accessRequestForm.project.purpose_details,
+      paragraph: true,
+    });
     expect(project['Specific aims'].paragraph).toBe(true);
     expect(answers(accessRequestForm, 'Ethics')['Approval date']).toMatchObject({
       value: accessRequestForm.ethics.approval_date,
@@ -108,6 +114,7 @@ describe('formAnswerSections', () => {
     expect(you['Responsible investigator']).toBeUndefined();
     expect(you['ORCID']).toBeUndefined();
     expect(answers(MINIMAL_FORM, 'Project')['Disease']).toBeUndefined();
+    expect(answers(MINIMAL_FORM, 'Project')['Details on the purpose']).toBeUndefined();
     expect(answers(MINIMAL_FORM, 'Project')['Keywords']).toBeUndefined();
     expect(Object.keys(answers(MINIMAL_FORM, 'Ethics'))).toEqual([
       'Ethics approval for this project',
