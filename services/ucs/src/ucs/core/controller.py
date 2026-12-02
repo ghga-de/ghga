@@ -907,6 +907,19 @@ class UploadController(UploadControllerPort):
             log.info(error)
             raise error from err
 
+        # Make sure the file upload actually belongs to this box
+        if file_upload.box_id != box_id:
+            log.warning(
+                "The request to delete file %s is invalid because it does not belong"
+                + " to this box ID.",
+                extra={
+                    "file_id": file_id,
+                    "given_box_id": box_id,
+                    "actual_box_id": file_upload.box_id,
+                },
+            )
+            raise self.FileUploadNotFound(file_id=file_id)
+
         # Remove the file from S3 only if it's still in the inbox state OR if
         #  it failed interrogation. After that point, the bucket ID and object
         #  ID will refer to another bucket for which UCS has no write access.
