@@ -42,7 +42,7 @@ Stage 1, the new form:
   It must reject a request whose IVA does not belong to the requester.
 - ARS must still serve requests created before this epic, which have no form data.
 - **ghga-event-schemas** must add the form data, the IVA type and the IVA value to `AccessRequestDetails` as optional fields.
-- **NOS** must list all form answers and the IVA (type, value and state) in the email to the data stewards.
+- **NOS** must list all form answers and the IVA (type and value) in the email to the data stewards.
 - The Access Request Manager must show the form answers on the detail page of a request.
   The requester must see their own answers in the list of their requests on the account page.
 
