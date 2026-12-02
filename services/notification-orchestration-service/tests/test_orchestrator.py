@@ -442,8 +442,7 @@ async def test_all_ivas_reset(joint_fixture: JointFixture):
         recipient_name=TEST_USER.name,
         subject="Contact Address Invalidation",
         plaintext_body=f"""
-All of your registered contact addresses now need re-verification due to the establishment
-of a new 2nd authentication factor.
+All of your registered contact addresses now need re-verification due to the establishment of a new 2nd authentication factor.
 
 If you have any questions, please contact the GHGA Helpdesk: {helpdesk_email}
 """,
