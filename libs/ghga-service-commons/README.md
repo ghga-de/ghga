@@ -36,16 +36,32 @@ Thereby, you may specify following extra(s):
 Open it once, where the service wires up its dependencies:
 
 ```python
-from ghga_service_commons.metrics import refresh_gauge
+from ghga_service_commons.metrics import GaugeReading, refresh_gauge
+
+
+async def read_dead_letters() -> list[GaugeReading]:
+    """Count the stored events per topic."""
+    by_topic = [{"$group": {"_id": "$topic", "n": {"$sum": 1}}}]
+    return [
+        GaugeReading(
+            value=group["n"], attributes={"messaging.destination.name": group["_id"]}
+        )
+        async for group in await collection.aggregate(by_topic)
+    ]
+
 
 async with refresh_gauge(
     name="dlqs.dead_letters",
     description="Events stored in the dead letter queue.",
     unit="{event}",
-    read=dlq_manager.count_dead_letters,
+    read=read_dead_letters,
 ):
     await run_server(app=app, config=config)
 ```
+
+`read` returns the gauge's current values as `GaugeReading`s: one reading without attributes for a single value, or one per topic as above, with the attributes that tell them apart.
+A value missing from the latest read is no longer reported, so it goes absent rather than to 0.
+To keep it visible, return an explicit 0 for it.
 
 The values only leave the process once a `MeterProvider` is set, e.g. by hexkit's `configure_opentelemetry` with `enable_otel_metrics`.
 

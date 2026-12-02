@@ -28,10 +28,27 @@ from contextlib import asynccontextmanager, suppress
 from weakref import WeakKeyDictionary
 
 from opentelemetry.metrics import CallbackOptions, Meter, Observation, get_meter
+from pydantic import BaseModel, ConfigDict, Field
 
-__all__ = ["refresh_gauge"]
+__all__ = ["AttributeValue", "GaugeReading", "refresh_gauge"]
 
 log = logging.getLogger(__name__)
+
+AttributeValue = str | bool | int | float
+
+
+class GaugeReading(BaseModel):
+    """A value for the gauge to report, with the attributes that label it."""
+
+    model_config = ConfigDict(frozen=True)
+
+    value: int | float = Field(..., description="The measured value.")
+    attributes: dict[str, AttributeValue] = Field(
+        default_factory=dict,
+        description="Labels for the value, e.g. the topic it counts. Readings with"
+        + " different attributes are reported as separate values; leave it empty"
+        + " when the gauge reports only one value.",
+    )
 
 
 class _DefaultMeter:
@@ -53,7 +70,7 @@ async def refresh_gauge(  # noqa: PLR0913
     *,
     name: str,
     description: str,
-    read: Callable[[], Awaitable[float]],
+    read: Callable[[], Awaitable[Iterable[GaugeReading]]],
     unit: str = "",
     interval: float = 30,
     timeout: float = 10,
@@ -68,6 +85,14 @@ async def refresh_gauge(  # noqa: PLR0913
     after entry and then every `interval` seconds, and the callback only reports the
     last value that task read. Until the first call returns, the gauge reports nothing.
 
+    `read` returns the gauge's current values as `GaugeReading`s. For a single value,
+    it returns one reading without attributes. To report several values side by
+    side, e.g. one per topic, it returns one reading for each, with the attributes
+    that tell them apart. Each set of attributes may appear once per call, since
+    OpenTelemetry keeps only the last value for a set. A value that is missing from
+    the latest call is no longer reported: it goes absent rather than to 0. To keep
+    it visible, return an explicit 0 for it.
+
     A call that fails or takes longer than `timeout` seconds is logged as a warning
     and keeps the previous value. Once the last successful read is older than
     `max_age` seconds, the gauge reports nothing, so the series goes absent instead
@@ -81,7 +106,7 @@ async def refresh_gauge(  # noqa: PLR0913
     Args:
         name: The metric name, e.g. `dlqs.dead_letters`.
         description: What the gauge measures.
-        read: Returns the current value.
+        read: Returns the current values as `GaugeReading`s.
         unit: The unit of the value, following the UCUM codes OpenTelemetry uses.
         interval: Seconds between the end of one call to `read` and the next.
         timeout: Seconds after which a call to `read` is abandoned.
@@ -97,17 +122,14 @@ async def refresh_gauge(  # noqa: PLR0913
     meter = meter or get_meter(__name__)
     max_age = 3 * interval if max_age is None else max_age
 
-    # The value and the monotonic time it was read at, replaced as one tuple, so the
-    # exporter thread never pairs a value with the time of another read
-    latest: tuple[float, float] | None = None
+    # The observations and the monotonic time they were read at, replaced as one
+    # tuple, so the exporter thread never pairs them with the time of another read
+    latest: tuple[tuple[Observation, ...], float] = ((), 0.0)
 
     def observe(_options: CallbackOptions) -> Iterable[Observation]:
-        snapshot = latest
-        if snapshot is None:
-            return
-        value, read_at = snapshot
+        observations, read_at = latest
         if time.monotonic() - read_at <= max_age:
-            yield Observation(value)
+            yield from observations
 
     meter.create_observable_gauge(
         name, callbacks=[observe], unit=unit, description=description
@@ -118,7 +140,10 @@ async def refresh_gauge(  # noqa: PLR0913
         while True:
             try:
                 async with asyncio.timeout(timeout):
-                    latest = (await read(), time.monotonic())
+                    observations = tuple(
+                        Observation(r.value, dict(r.attributes)) for r in await read()
+                    )
+                latest = (observations, time.monotonic())
             except Exception as error:
                 log.warning("Could not refresh gauge %s: %r", name, error)
             await asyncio.sleep(interval)
@@ -131,4 +156,4 @@ async def refresh_gauge(  # noqa: PLR0913
         with suppress(asyncio.CancelledError):
             await task
         # OpenTelemetry cannot unregister the callback, so silence it instead
-        latest = None
+        latest = ((), 0.0)
