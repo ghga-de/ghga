@@ -119,6 +119,7 @@ def test_event_with_form_round_trips():
     assert form is not None
     assert str(details.iva_id) == IVA_ID
     assert form.project.purpose is ResearchPurpose.DS
+    assert form.project.purpose_details is None
     assert form.ethics.status is EthicsStatus.APPROVED
     assert form.ethics.approval_date == datetime(2026, 1, 14, 23, tzinfo=UTC)
     assert form.data_handling.location is DataLocation.CLOUD
@@ -137,6 +138,18 @@ def test_keywords_are_optional():
     details = AccessRequestDetails.model_validate({**OLD_PAYLOAD, "form": form})
     assert details.form is not None
     assert details.form.project.keywords == []
+
+
+def test_form_keeps_purpose_details():
+    """Details on the purpose are kept with the purpose."""
+    form = deepcopy(FORM)
+    form["project"].update(
+        purpose="OTHER", disease=None, purpose_details="Teaching a course"
+    )
+    details = AccessRequestDetails.model_validate({**OLD_PAYLOAD, "form": form})
+    assert details.form is not None
+    assert details.form.project.purpose is ResearchPurpose.OTHER
+    assert details.form.project.purpose_details == "Teaching a course"
 
 
 def test_form_rejects_unknown_purpose():

@@ -512,6 +512,10 @@ class AccessRequestProject(BaseModel):
     purpose: ResearchPurpose = Field(
         ..., description="Primary purpose of the research as a DUO code"
     )
+    purpose_details: str | None = Field(
+        default=None,
+        description="Details on the purpose, required if the purpose is OTHER",
+    )
     disease: str | None = Field(
         default=None,
         description="The disease studied, if the purpose is disease-specific",
