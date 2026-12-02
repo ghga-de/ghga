@@ -147,6 +147,9 @@ def form_errors(form: AccessRequestForm) -> list[str]:
     checker.limit("project.keywords", ", ".join(keywords), MAX_KEYWORDS_LENGTH)
     if project.purpose == ResearchPurpose.DS:
         require_line("project.disease", project.disease)
+    if project.purpose == ResearchPurpose.OTHER:
+        require("project.purpose_details", project.purpose_details)
+    checker.limit("project.purpose_details", project.purpose_details, 300)
 
     ethics = form.ethics
     if ethics.status == EthicsStatus.APPROVED:
@@ -201,9 +204,10 @@ def normalize_form(form: AccessRequestForm) -> AccessRequestForm:
     project = form.project
     project = project.model_copy(
         update={
+            "purpose_details": _blank_to_none(project.purpose_details),
             "disease": _blank_to_none(project.disease)
             if project.purpose == ResearchPurpose.DS
-            else None
+            else None,
         }
     )
 

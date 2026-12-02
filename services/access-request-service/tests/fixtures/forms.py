@@ -49,6 +49,7 @@ FULL_FORM: dict[str, Any] = {
         " respond to chemotherapy.",
         "publication_consent": True,
         "purpose": "DS",
+        "purpose_details": "Replication of an earlier association study.",
         "disease": "breast cancer (MONDO:0007254)",
         "commercial": False,
     },
