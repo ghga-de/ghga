@@ -29,6 +29,7 @@ dependencies = [
     "ghga-service-commons>=9, <10",
     "hexkit[akafka,mongodb,opentelemetry-akafka,opentelemetry-mongodb]>=9",
     "httpx2>=2.9.1, <3",
+    "markdown-it-py>=4.2, <5",
 ]
 
 [project.urls]

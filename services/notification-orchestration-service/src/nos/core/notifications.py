@@ -439,8 +439,7 @@ def form_answers(  # noqa: PLR0913
 ACCESS_REQUEST_ALLOWED_TO_USER = Notification(
     "Your data download access request has been accepted",
     """
-We are glad to inform you that your request to download the dataset
-{dataset_id} has been accepted.
+We are glad to inform you that your request to download the dataset {dataset_id} has been accepted.
 
 You can now start downloading the dataset as explained in the GHGA Data Portal.
 For help, please see the guide at https://docs.ghga.de/user_stories/accessing_data/
@@ -451,8 +450,7 @@ For help, please see the guide at https://docs.ghga.de/user_stories/accessing_da
 ACCESS_REQUEST_ALLOWED_TO_DS = Notification(
     "{dataset_id} - Access Request for {full_user_name} has been approved - GHGA Helpdesk Ticket {ticket_id}",
     """
-The request by {full_user_name} to download the dataset
-{dataset_id} has been approved and access has been granted.
+The request by {full_user_name} to download the dataset {dataset_id} has been approved and access has been granted.
 """,
 )
 
@@ -461,8 +459,7 @@ ACCESS_REQUEST_DENIED_TO_USER = Notification(
     """
 Unfortunately, your request to download the dataset {dataset_id} has been rejected.
 
-Please contact the Data Controller or Data Access Committee for information
-about this decision.
+Please contact the Data Controller or Data Access Committee for information about this decision.
 {note_to_requester}
 """,
 )
@@ -470,16 +467,14 @@ about this decision.
 ACCESS_REQUEST_DENIED_TO_DS = Notification(
     "{dataset_id} - Access Request for {full_user_name} has been rejected - GHGA Helpdesk Ticket {ticket_id}",
     """
-The request by {full_user_name} to download the dataset
-{dataset_id} has been rejected and access has not been granted.
+The request by {full_user_name} to download the dataset {dataset_id} has been rejected and access has not been granted.
 """,
 )
 
 ALL_IVAS_INVALIDATED_TO_USER = Notification(
     "Contact Address Invalidation",
     """
-All of your registered contact addresses now need re-verification due to the establishment
-of a new 2nd authentication factor.
+All of your registered contact addresses now need re-verification due to the establishment of a new 2nd authentication factor.
 
 If you have any questions, please contact the GHGA Helpdesk: {helpdesk_email}
 """,
@@ -504,9 +499,8 @@ LS Login email address of the user: {email}
 IVA_CODE_TRANSMITTED_TO_USER = Notification(
     "Contact Address Verification Code Transmitted",
     """
-We sent a verification code to the address specified by
-your contact address. Please check for the verification code and submit it on the
-GHGA Data Portal.
+We sent a verification code to the address specified by your contact address.
+Please check for the verification code and submit it on the GHGA Data Portal.
 """,
 )
 
@@ -525,8 +519,7 @@ If you have any questions, please contact the GHGA Helpdesk: {helpdesk_email}
 IVA_UNVERIFIED_TO_DS = Notification(
     "IVA Unverified",
     """
-The '{type}' IVA of {full_user_name} has been marked as unverified, due to too
-many failed verification attempts.
+The '{type}' IVA of {full_user_name} has been marked as unverified, due to too many failed verification attempts.
 
 LS Login email address of the user: {email}
 """,
