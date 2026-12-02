@@ -394,8 +394,9 @@
               >{{ m.laySummary.length }} / {{ maxLengths.laySummary }}</mat-hint
             >
           </mat-form-field>
-          <mat-checkbox [formField]="requestForm.publicationConsent">
-            GHGA may publish the title, my institution and the lay summary.
+          <mat-checkbox [formField]="requestForm.reportingConsent">
+            GHGA may use the title, my institution and the lay summary for reporting
+            purposes.
           </mat-checkbox>
 
           <mat-form-field class="mt-4 w-full">
@@ -597,19 +598,10 @@
             >
           </mat-form-field>
           <div>
-            <mat-checkbox
-              id="security-checkbox"
-              [aria-describedby]="e.securityConfirmed ? 'securityConfirmed-error' : ''"
-              [formField]="requestForm.securityConfirmed"
-            >
+            <mat-checkbox [formField]="requestForm.securityConfirmed">
               The data stays encrypted at rest, is processed only on systems under my
               institution's IT security policy, and is accessible only to me.
             </mat-checkbox>
-            @if (e.securityConfirmed) {
-              <p id="securityConfirmed-error" class="text-error mt-1 text-sm">{{
-                e.securityConfirmed
-              }}</p>
-            }
           </div>
           <div class="mt-2">
             <p id="protection-concept-label" class="question">

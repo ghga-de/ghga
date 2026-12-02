@@ -186,7 +186,6 @@ describe('NewAccessRequest', () => {
       'Institutional HPC or server',
     );
     await fill('Location and specification of the environment', 'Our HPC cluster.');
-    await user.click(screen.getByRole('checkbox', { name: /stays encrypted at rest/ }));
     await check(/data protection concept/, 'Yes');
     await fill('Data protection officer: name', 'Dr. Data Protector');
     await fill('Data protection officer: email', 'dpo@uni-example.de');
@@ -309,7 +308,7 @@ describe('NewAccessRequest', () => {
           analysis: 'Association tests.',
           keywords: [],
           lay_summary: 'We look for inherited differences.',
-          publication_consent: false,
+          reporting_consent: false,
           purpose: 'HMB',
           purpose_details: null,
           disease: null,
@@ -327,7 +326,7 @@ describe('NewAccessRequest', () => {
           cloud_provider: null,
           cloud_region: null,
           environment: 'Our HPC cluster.',
-          security_confirmed: true,
+          security_confirmed: false,
           has_data_protection_concept: true,
           dpo: { name: 'Dr. Data Protector', email: 'dpo@uni-example.de' },
           it_security: { name: null, email: 'it@uni-example.de' },
@@ -426,7 +425,7 @@ describe('NewAccessRequest', () => {
     expect(accessRequestService.performAccessRequest).not.toHaveBeenCalled();
     const summary = screen.getByRole('region', { name: /attention/ });
     expect(summary).toHaveTextContent(
-      '20 answers need attention before you can send the request.',
+      '19 answers need attention before you can send the request.',
     );
     const problems = within(summary).getAllByRole('button');
     expect(problems.map((problem) => problem.textContent?.trim())).toContain(
@@ -469,7 +468,7 @@ describe('NewAccessRequest', () => {
     expect(summary).toHaveTextContent('Keywords: Please use at most 200 characters.');
   });
 
-  it('moves the focus to a radio group or checkbox from the error summary', async () => {
+  it('moves the focus to a radio group from the error summary', async () => {
     await setup();
     await user.click(screen.getByRole('button', { name: 'Send request' }));
     const summary = screen.getByRole('region', { name: /attention/ });
@@ -479,11 +478,6 @@ describe('NewAccessRequest', () => {
     expect(within(group).getAllByRole('radio')[0]).toHaveFocus();
     expect(group).toHaveAttribute('aria-invalid', 'true');
     expect(group).toHaveAccessibleDescription(REQUIRED);
-
-    await user.click(within(summary).getByRole('button', { name: 'Data security' }));
-    expect(
-      screen.getByRole('checkbox', { name: /stays encrypted at rest/ }),
-    ).toHaveFocus();
   });
 
   it('says so when the access request service rejects the answers', async () => {

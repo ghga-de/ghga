@@ -129,7 +129,7 @@ interface RequestModel {
   analysis: string;
   keywords: string;
   laySummary: string;
-  publicationConsent: boolean;
+  reportingConsent: boolean;
   purpose: ResearchPurpose | '';
   disease: string;
   purposeDetails: string;
@@ -175,7 +175,7 @@ const FIELD_LABELS: Record<FieldName, string> = {
   analysis: 'Analysis plan and use of results',
   keywords: 'Keywords',
   laySummary: 'Lay summary',
-  publicationConsent: 'Publication of the lay summary',
+  reportingConsent: 'Use for reporting',
   purpose: 'Primary purpose',
   disease: 'Disease',
   purposeDetails: 'Details on the purpose',
@@ -200,12 +200,11 @@ const FIELD_LABELS: Record<FieldName, string> = {
   noteToDac: 'Note to the DAC',
 };
 
-/** The elements holding the radio buttons or checkbox of a field, to focus them */
+/** The elements holding the radio buttons of a field, to focus them */
 const CHOICE_GROUP_IDS: Partial<Record<FieldName, string>> = {
   ivaId: 'iva-group',
   isResponsible: 'responsible-group',
   commercial: 'commercial-group',
-  securityConfirmed: 'security-checkbox',
   protectionConcept: 'protection-concept-group',
 };
 
@@ -394,7 +393,7 @@ export class NewAccessRequest implements OnInit, HasPendingEdits {
     analysis: '',
     keywords: '',
     laySummary: '',
-    publicationConsent: false,
+    reportingConsent: false,
     purpose: '',
     disease: '',
     purposeDetails: '',
@@ -550,11 +549,6 @@ export class NewAccessRequest implements OnInit, HasPendingEdits {
     validate(p.cloudProvider, text(MAX_LENGTHS.cloudProvider));
     validate(p.cloudRegion, text(MAX_LENGTHS.cloudRegion));
     validate(p.environment, text(MAX_LENGTHS.environment));
-    validate(p.securityConfirmed, ({ value }) =>
-      value()
-        ? null
-        : { kind: 'required', message: 'Please confirm that the data is kept secure.' },
-    );
     validate(p.protectionConcept, chosen);
     validate(p.dpoName, text(MAX_LENGTHS.dpoName));
     validate(p.dpoEmail, text(MAX_LINE));
@@ -839,7 +833,7 @@ export class NewAccessRequest implements OnInit, HasPendingEdits {
         analysis: m.analysis.trim(),
         keywords: splitKeywords(m.keywords),
         lay_summary: m.laySummary.trim(),
-        publication_consent: m.publicationConsent,
+        reporting_consent: m.reportingConsent,
         purpose: m.purpose as ResearchPurpose,
         purpose_details: m.purposeDetails.trim() || null,
         disease: m.purpose === ResearchPurpose.DS ? m.disease.trim() : null,

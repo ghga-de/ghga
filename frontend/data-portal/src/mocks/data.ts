@@ -830,7 +830,7 @@ export const accessRequestForm: AccessRequestForm = {
     keywords: ['germline variants', 'chemotherapy'],
     lay_summary:
       'We look for inherited differences that change how tumours respond to chemotherapy.',
-    publication_consent: true,
+    reporting_consent: true,
     purpose: ResearchPurpose.DS,
     purpose_details: null,
     disease: 'breast cancer (MONDO:0007254)',
