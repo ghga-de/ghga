@@ -161,6 +161,7 @@ export interface AccessRequestProject {
   lay_summary: string;
   publication_consent: boolean;
   purpose: ResearchPurpose;
+  purpose_details: string | null;
   disease: string | null;
   commercial: boolean;
 }
