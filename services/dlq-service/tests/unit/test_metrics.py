@@ -38,8 +38,8 @@ async def test_dead_letter_gauge(monkeypatch: pytest.MonkeyPatch, enabled: bool)
         gauges.append(kwargs)
         yield
 
-    async def count() -> int:
-        return 0
+    async def count() -> list:
+        return []
 
     @asynccontextmanager
     async def fake_dead_letter_counter(**kwargs):

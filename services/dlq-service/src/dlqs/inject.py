@@ -83,7 +83,7 @@ def prepare_core_with_override(
 
 @asynccontextmanager
 async def report_dead_letters(*, config: Config) -> AsyncGenerator[None]:
-    """Report the number of stored events as the gauge `dlqs.dead_letters`."""
+    """Report the stored events per DLQ as the gauge `dlqs.dead_letters`."""
     async with (
         dead_letter_counter(config=config) as count,
         refresh_gauge(
