@@ -25,6 +25,7 @@ from ghga_event_schemas.pydantic_ import (
     AccessRequestForm,
     DataLocation,
     EthicsStatus,
+    IvaType,
     ResearchPurpose,
 )
 
@@ -156,6 +157,14 @@ PURPOSES = {
     ResearchPurpose.OTHER: "Other",
 }
 
+# The IVA type labels follow the wording of the portal's account page
+IVA_TYPES = {
+    IvaType.PHONE: "SMS",
+    IvaType.FAX: "Fax",
+    IvaType.POSTAL_ADDRESS: "Postal Address",
+    IvaType.IN_PERSON: "In Person",
+}
+
 ETHICS_STATUSES = {
     EthicsStatus.APPROVED: "Approved",
     EthicsStatus.APPLIED: "Applied for",
@@ -249,6 +258,13 @@ def form_answers(
                     "IVA ID",
                     str(access_request.iva_id) if access_request.iva_id else None,
                 ),
+                (
+                    "IVA type",
+                    IVA_TYPES[access_request.iva_type]
+                    if access_request.iva_type
+                    else None,
+                ),
+                ("IVA value", access_request.iva_value),
                 (
                     "Institution",
                     f"{institution.name} ({institution.ror_id})"
