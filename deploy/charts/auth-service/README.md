@@ -29,32 +29,32 @@ for the full set of configurable values.
 | `config.migration_max_wait_sec` | The maximum number of seconds to wait for migrations to complete before raising an error. | `600` |
 | `config.otel_trace_sampling_rate` | Determines which proportion of spans should be sampled. A value of 1.0 means all and is equivalent to the previous behaviour. Setting this to 0 will result in no spans being sampled, but this does not automatically set `enable_opentelemetry` to False. | `1.0` |
 | `config.enable_otel_metrics` | Also export metrics via OTLP. Requires `enable_opentelemetry` and a collector with a metrics pipeline. | `false` |
-| `config.auth_topic` | The name of the topic containing auth-related events. | `null` |
-| `config.second_factor_recreated_type` | The event type for recreation of the second factor for authentication | `null` |
-| `config.iva_state_changed_topic` | The name of the topic containing IVA events. | `null` |
-| `config.iva_state_changed_type` | The type to use for IVA state changed events. | `null` |
-| `config.iva_send_code_type` | The type to use for IVA send code events. | `null` |
-| `config.dataset_change_topic` | Name of the topic announcing, among other things, the list of files included in a new dataset. | `null` |
-| `config.dataset_deletion_type` | Event type used for communicating dataset deletions | `null` |
-| `config.dataset_upsertion_type` | Event type used for communicating dataset upsertions | `null` |
+| `config.auth_topic` | The name of the topic containing auth-related events. | `"auth"` |
+| `config.second_factor_recreated_type` | The event type for recreation of the second factor for authentication | `"second_factor_recreated"` |
+| `config.iva_state_changed_topic` | The name of the topic containing IVA events. | `"ivas"` |
+| `config.iva_state_changed_type` | The type to use for IVA state changed events. | `"iva_state_changed"` |
+| `config.iva_send_code_type` | The type to use for IVA send code events. | `"iva_send_code"` |
+| `config.dataset_change_topic` | Name of the topic announcing, among other things, the list of files included in a new dataset. | `"metadata-datasets"` |
+| `config.dataset_deletion_type` | Event type used for communicating dataset deletions | `"dataset_deleted"` |
+| `config.dataset_upsertion_type` | Event type used for communicating dataset upsertions | `"dataset_created"` |
 | `config.claims_collection` | Name of the collection for user claims | `"claims"` |
 | `config.user_topic` | The name of the topic containing user events. | `"users"` |
 | `config.users_collection` | Name of the collection for users | `"users"` |
 | `config.user_tokens_collection` | Name of the collection for user tokens | `"user_tokens"` |
 | `config.ivas_collection` | Name of the collection for IVAs | `"ivas"` |
-| `config.service_name` | Short name of this service. NOTE: this chart's configmap.tpl always overwrites config.service_name with the value computed from `serviceName` - a value set directly under config.service_name is silently discarded. Set `serviceName` instead. | `"auth_service"` |
+| `config.service_name` | Short name of this service. NOTE: this chart's configmap.tpl always overwrites config.service_name with the value computed from `serviceName` - a value set directly under config.service_name is silently discarded. Set `serviceName` instead. A deployment's `serviceNamePrefix` is put in front of it. | `"auth-service"` |
 | `config.service_instance_id` | A string that uniquely identifies this instance across all instances of this service. This is included in log messages. | `null` |
 | `config.kafka_servers` | A list of connection strings to connect to Kafka bootstrap servers. | `null` |
-| `config.kafka_security_protocol` | Protocol used to communicate with brokers. Valid values are: PLAINTEXT, SSL. | `"PLAINTEXT"` |
-| `config.kafka_ssl_cafile` | Certificate Authority file path containing certificates used to sign broker certificates. If a CA is not specified, the default system CA will be used if found by OpenSSL. | `""` |
-| `config.kafka_ssl_certfile` | Optional filename of client certificate, as well as any CA certificates needed to establish the certificate's authenticity. | `""` |
-| `config.kafka_ssl_keyfile` | Optional filename containing the client private key. | `""` |
-| `config.kafka_ssl_password` | Optional password to be used for the client private key. | `""` |
+| `config.kafka_security_protocol` | Protocol used to communicate with brokers. Valid values are: PLAINTEXT, SSL. NOTE: with `kafkaUser.enabled`, this chart sets config.kafka_security_protocol to `"SSL"` unless it is set here. | `"PLAINTEXT"` |
+| `config.kafka_ssl_cafile` | Certificate Authority file path containing certificates used to sign broker certificates. If a CA is not specified, the default system CA will be used if found by OpenSSL. NOTE: with `kafkaUser.enabled`, this chart sets config.kafka_ssl_cafile to `"/cluster-ca-cert/ca.crt"` unless it is set here. | `""` |
+| `config.kafka_ssl_certfile` | Optional filename of client certificate, as well as any CA certificates needed to establish the certificate's authenticity. NOTE: with `kafkaUser.enabled`, this chart sets config.kafka_ssl_certfile to `"/kafka-secrets/user.crt"` unless it is set here. | `""` |
+| `config.kafka_ssl_keyfile` | Optional filename containing the client private key. NOTE: with `kafkaUser.enabled`, this chart sets config.kafka_ssl_keyfile to `"/kafka-secrets/user.key"` unless it is set here. | `""` |
+| `config.kafka_ssl_password` | Optional password to be used for the client private key. NOTE: with `kafkaUser.enabled`, this chart sets config.kafka_ssl_password to `""` unless it is set here. | `""` |
 | `config.generate_correlation_id` | A flag, which, if False, will result in an error when inbound requests don't possess a correlation ID. If True, requests without a correlation ID will be assigned a newly generated ID in the correlation ID middleware function. | `true` |
 | `config.kafka_max_message_size` | The largest message size that can be transmitted, in bytes, before compression. Only services that have a need to send/receive larger messages should set this. When used alongside compression, this value can be set to something greater than the broker's `message.max.bytes` field, which effectively concerns the compressed message size. | `1048576` |
 | `config.kafka_compression_type` | The compression type used for messages. Valid values are: None, gzip, snappy, lz4, and zstd. If None, no compression is applied. This setting is only relevant for the producer and has no effect on the consumer. If set to a value, the producer will compress messages before sending them to the Kafka broker. If unsure, zstd provides a good balance between speed and compression ratio. | `null` |
 | `config.kafka_dlq_topic` | The name of the topic used to resolve error-causing events. | `"dlq"` |
-| `config.db_name` | the name of the database located on the MongoDB server. NOTE: this chart's configmap.tpl always overwrites config.db_name with the value computed from `mongodb.dbName` - a value set directly under config.db_name is silently discarded. Set `mongodb.dbName` instead. | `"auth-db"` |
+| `config.db_name` | the name of the database located on the MongoDB server. NOTE: this chart's configmap.tpl always overwrites config.db_name with the value computed from `mongodb.dbName` - a value set directly under config.db_name is silently discarded. Set `mongodb.dbName` instead. A deployment's `dbNamePrefix` is put in front of it. | `"auth-service"` |
 | `config.mongo_timeout` | Timeout in seconds for API calls to MongoDB. The timeout applies to all steps needed to complete the operation, including server selection, connection checkout, serialization, and server-side execution. When the timeout expires, PyMongo raises a timeout exception. If set to None, the operation will not time out (default MongoDB behavior). | `null` |
 | `config.log_level` | The minimum log level to capture. | `"INFO"` |
 | `config.log_format` | If set, will replace JSON formatting with the specified string format. If not set, has no effect. In addition to the standard attributes, the following can also be specified: timestamp, service, instance, level, correlation_id, and details | `null` |
@@ -87,7 +87,7 @@ for the full set of configurable values.
 | `config.auto_reload` | A development feature. Set to `True` to automatically reload the server upon code changes | `false` |
 | `config.workers` | Number of workers processes to run. | `1` |
 | `config.timeout_keep_alive` | The time in seconds to keep an idle connection open for subsequent requests before closing it. This value should be higher than the timeout used by any client or reverse proxy to avoid premature connection closures. | `90` |
-| `config.api_root_path` | Root path at which the API is reachable. This is relative to the specified host and port. NOTE: this chart's configmap.tpl always overwrites config.api_root_path with the value computed from `apiBasePath` - a value set directly under config.api_root_path is silently discarded. Set `apiBasePath` instead. | `""` |
+| `config.api_root_path` | Root path at which the API is reachable. This is relative to the specified host and port. NOTE: this chart's configmap.tpl always overwrites config.api_root_path with the value computed from `apiBasePath` - a value set directly under config.api_root_path is silently discarded. Set `apiBasePath` instead. A deployment's `apiBasePathPrefix` is put in front of it. | `"/auth-ext"` |
 | `config.openapi_url` | Path to get the openapi specification in JSON format. This is relative to the specified host and port. | `"/openapi.json"` |
 | `config.docs_url` | Path to host the swagger documentation. This is relative to the specified host and port. | `"/docs"` |
 | `config.cors_allowed_origins` | A list of origins that should be permitted to make cross-origin requests. By default, cross-origin requests are not allowed. You can use ['*'] to allow any origin. | `null` |

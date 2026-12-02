@@ -28,34 +28,34 @@ for the full set of configurable values.
 | `config.otel_trace_sampling_rate` | Determines which proportion of spans should be sampled. A value of 1.0 means all and is equivalent to the previous behaviour. Setting this to 0 will result in no spans being sampled, but this does not automatically set `enable_opentelemetry` to False. | `1.0` |
 | `config.enable_otel_metrics` | Also export metrics via OTLP. Requires `enable_opentelemetry` and a collector with a metrics pipeline. | `false` |
 | `config.log_level` | The minimum log level to capture. | `"INFO"` |
-| `config.service_name` | NOTE: this chart's configmap.tpl always overwrites config.service_name with the value computed from `serviceName` - a value set directly under config.service_name is silently discarded. Set `serviceName` instead. | `"ifrs"` |
+| `config.service_name` | NOTE: this chart's configmap.tpl always overwrites config.service_name with the value computed from `serviceName` - a value set directly under config.service_name is silently discarded. Set `serviceName` instead. A deployment's `serviceNamePrefix` is put in front of it. | `"ifrs"` |
 | `config.service_instance_id` | A string that uniquely identifies this instance across all instances of this service. A globally unique Kafka client ID will be created by concatenating the service_name and the service_instance_id. | `null` |
 | `config.log_format` | If set, will replace JSON formatting with the specified string format. If not set, has no effect. In addition to the standard attributes, the following can also be specified: timestamp, service, instance, level, correlation_id, and details | `null` |
 | `config.log_traceback` | Whether to include exception tracebacks in log messages. | `true` |
-| `config.file_upload_topic` | Topic containing published FileUpload outbox events | `null` |
-| `config.file_internally_registered_topic` | Name of the topic used for events indicating that a file has been registered for download. | `null` |
-| `config.file_internally_registered_type` | The type used for event indicating that that a file has been registered for download. | `null` |
-| `config.file_deleted_topic` | Name of the topic used for events indicating that a file has been deleted. | `null` |
-| `config.file_deleted_type` | The type used for events indicating that a file has been deleted. | `null` |
-| `config.file_staged_topic` | Name of the topic used for events indicating that a new file has been internally registered. | `null` |
-| `config.file_staged_type` | The type used for events indicating that a new file has been internally registered. | `null` |
-| `config.file_deletion_request_topic` | The name of the topic to receive events informing about files to delete. | `null` |
-| `config.file_deletion_request_type` | The type used for events indicating that a request to delete a file has been received. | `null` |
-| `config.files_to_stage_topic` | Name of the topic used for events indicating that a download was requested for a file that is not yet available in the outbox. | `null` |
-| `config.files_to_stage_type` | The type used for non-staged file request events | `null` |
+| `config.file_upload_topic` | Topic containing published FileUpload outbox events | `"file-uploads"` |
+| `config.file_internally_registered_topic` | Name of the topic used for events indicating that a file has been registered for download. | `"internal-registrations"` |
+| `config.file_internally_registered_type` | The type used for event indicating that that a file has been registered for download. | `"internal_file_registered"` |
+| `config.file_deleted_topic` | Name of the topic used for events indicating that a file has been deleted. | `"file-deletions"` |
+| `config.file_deleted_type` | The type used for events indicating that a file has been deleted. | `"internal_file_deleted"` |
+| `config.file_staged_topic` | Name of the topic used for events indicating that a new file has been internally registered. | `"staged-files"` |
+| `config.file_staged_type` | The type used for events indicating that a new file has been internally registered. | `"internal_file_staged"` |
+| `config.file_deletion_request_topic` | The name of the topic to receive events informing about files to delete. | `"purges"` |
+| `config.file_deletion_request_type` | The type used for events indicating that a request to delete a file has been received. | `"file_deletion_requested"` |
+| `config.files_to_stage_topic` | Name of the topic used for events indicating that a download was requested for a file that is not yet available in the outbox. | `"staging-requests"` |
+| `config.files_to_stage_type` | The type used for non-staged file request events | `"file_staging_requested"` |
 | `config.kafka_servers` | A list of connection strings to connect to Kafka bootstrap servers. | `null` |
-| `config.kafka_security_protocol` | Protocol used to communicate with brokers. Valid values are: PLAINTEXT, SSL. | `"PLAINTEXT"` |
-| `config.kafka_ssl_cafile` | Certificate Authority file path containing certificates used to sign broker certificates. If a CA is not specified, the default system CA will be used if found by OpenSSL. | `""` |
-| `config.kafka_ssl_certfile` | Optional filename of client certificate, as well as any CA certificates needed to establish the certificate's authenticity. | `""` |
-| `config.kafka_ssl_keyfile` | Optional filename containing the client private key. | `""` |
-| `config.kafka_ssl_password` | Optional password to be used for the client private key. | `""` |
+| `config.kafka_security_protocol` | Protocol used to communicate with brokers. Valid values are: PLAINTEXT, SSL. NOTE: with `kafkaUser.enabled`, this chart sets config.kafka_security_protocol to `"SSL"` unless it is set here. | `"PLAINTEXT"` |
+| `config.kafka_ssl_cafile` | Certificate Authority file path containing certificates used to sign broker certificates. If a CA is not specified, the default system CA will be used if found by OpenSSL. NOTE: with `kafkaUser.enabled`, this chart sets config.kafka_ssl_cafile to `"/cluster-ca-cert/ca.crt"` unless it is set here. | `""` |
+| `config.kafka_ssl_certfile` | Optional filename of client certificate, as well as any CA certificates needed to establish the certificate's authenticity. NOTE: with `kafkaUser.enabled`, this chart sets config.kafka_ssl_certfile to `"/kafka-secrets/user.crt"` unless it is set here. | `""` |
+| `config.kafka_ssl_keyfile` | Optional filename containing the client private key. NOTE: with `kafkaUser.enabled`, this chart sets config.kafka_ssl_keyfile to `"/kafka-secrets/user.key"` unless it is set here. | `""` |
+| `config.kafka_ssl_password` | Optional password to be used for the client private key. NOTE: with `kafkaUser.enabled`, this chart sets config.kafka_ssl_password to `""` unless it is set here. | `""` |
 | `config.generate_correlation_id` | A flag, which, if False, will result in an error when trying to publish an event without a valid correlation ID set for the context. If True, a new correlation ID will be generated and used in the event header. | `true` |
 | `config.kafka_max_message_size` | The largest message size that can be transmitted, in bytes, before compression. Only services that have a need to send/receive larger messages should set this. When used alongside compression, this value can be set to something greater than the broker's `message.max.bytes` field, which effectively concerns the compressed message size. | `1048576` |
 | `config.kafka_compression_type` | The compression type used for messages. Valid values are: None, gzip, snappy, lz4, and zstd. If None, no compression is applied. This setting is only relevant for the producer and has no effect on the consumer. If set to a value, the producer will compress messages before sending them to the Kafka broker. If unsure, zstd provides a good balance between speed and compression ratio. | `null` |
 | `config.kafka_max_retries` | The maximum number of times to immediately retry consuming an event upon failure. Works independently of the dead letter queue. | `0` |
 | `config.kafka_dlq_topic` | The name of the topic used to resolve error-causing events. | `"dlq"` |
 | `config.kafka_retry_backoff` | The number of seconds to wait before retrying a failed event. The backoff time is doubled for each retry attempt. | `0` |
-| `config.db_name` | Name of the database located on the MongoDB server. NOTE: this chart's configmap.tpl always overwrites config.db_name with the value computed from `mongodb.dbName` - a value set directly under config.db_name is silently discarded. Set `mongodb.dbName` instead. | `null` |
+| `config.db_name` | Name of the database located on the MongoDB server. NOTE: this chart's configmap.tpl always overwrites config.db_name with the value computed from `mongodb.dbName` - a value set directly under config.db_name is silently discarded. Set `mongodb.dbName` instead. A deployment's `dbNamePrefix` is put in front of it. | `"internal-file-registry"` |
 | `config.mongo_timeout` | Timeout in seconds for API calls to MongoDB. The timeout applies to all steps needed to complete the operation, including server selection, connection checkout, serialization, and server-side execution. When the timeout expires, PyMongo raises a timeout exception. If set to None, the operation will not time out (default MongoDB behavior). | `null` |
 
 ## Parameters

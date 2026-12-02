@@ -1298,7 +1298,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "purges"
         },
         "file_deletion_request_type": {
           "description": "The type used for events indicating that a request to delete a file has been received.",
@@ -1309,7 +1310,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "file_deletion_requested"
         },
         "file_internally_registered_topic": {
           "description": "Name of the topic used for events indicating that a file has been registered for download.",
@@ -1321,7 +1323,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "internal-registrations"
         },
         "file_internally_registered_type": {
           "description": "The type used for event indicating that that a file has been registered for download.",
@@ -1332,7 +1335,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "internal_file_registered"
         },
         "file_interrogations_topic": {
           "description": "The name of the topic use to publish file interrogation outcome events.",
@@ -1343,7 +1347,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "interrogations"
         },
         "interrogation_success_type": {
           "description": "The type used for events informing about successful file validations.",
@@ -1354,7 +1359,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "file_interrogation_success"
         },
         "interrogation_failure_type": {
           "description": "The type used for events informing about failed file validations.",
@@ -1365,7 +1371,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "file_interrogation_failed"
         },
         "otel_trace_sampling_rate": {
           "default": 1.0,
@@ -1405,13 +1412,13 @@
           ]
         },
         "service_name": {
-          "default": "ucs",
+          "default": "ucs-consumer",
           "title": "Service Name",
           "type": [
             "string",
             "null"
           ],
-          "description": "NOTE: this chart's configmap.tpl always overwrites config.service_name with the value computed from `serviceName` - a value set directly under config.service_name is silently discarded. Set `serviceName` instead."
+          "description": "NOTE: this chart's configmap.tpl always overwrites config.service_name with the value computed from `serviceName` - a value set directly under config.service_name is silently discarded. Set `serviceName` instead. A deployment's `serviceNamePrefix` is put in front of it."
         },
         "service_instance_id": {
           "description": "A string that uniquely identifies this instance across all instances of this service. A globally unique Kafka client ID will be created by concatenating the service_name and the service_instance_id.",
@@ -1468,7 +1475,7 @@
         },
         "kafka_security_protocol": {
           "default": "PLAINTEXT",
-          "description": "Protocol used to communicate with brokers. Valid values are: PLAINTEXT, SSL.",
+          "description": "Protocol used to communicate with brokers. Valid values are: PLAINTEXT, SSL. NOTE: with `kafkaUser.enabled`, this chart sets config.kafka_security_protocol to `\"SSL\"` unless it is set here.",
           "enum": [
             "PLAINTEXT",
             "SSL"
@@ -1481,7 +1488,7 @@
         },
         "kafka_ssl_cafile": {
           "default": "",
-          "description": "Certificate Authority file path containing certificates used to sign broker certificates. If a CA is not specified, the default system CA will be used if found by OpenSSL.",
+          "description": "Certificate Authority file path containing certificates used to sign broker certificates. If a CA is not specified, the default system CA will be used if found by OpenSSL. NOTE: with `kafkaUser.enabled`, this chart sets config.kafka_ssl_cafile to `\"/cluster-ca-cert/ca.crt\"` unless it is set here.",
           "title": "Kafka Ssl Cafile",
           "type": [
             "string",
@@ -1490,7 +1497,7 @@
         },
         "kafka_ssl_certfile": {
           "default": "",
-          "description": "Optional filename of client certificate, as well as any CA certificates needed to establish the certificate's authenticity.",
+          "description": "Optional filename of client certificate, as well as any CA certificates needed to establish the certificate's authenticity. NOTE: with `kafkaUser.enabled`, this chart sets config.kafka_ssl_certfile to `\"/kafka-secrets/user.crt\"` unless it is set here.",
           "title": "Kafka Ssl Certfile",
           "type": [
             "string",
@@ -1499,7 +1506,7 @@
         },
         "kafka_ssl_keyfile": {
           "default": "",
-          "description": "Optional filename containing the client private key.",
+          "description": "Optional filename containing the client private key. NOTE: with `kafkaUser.enabled`, this chart sets config.kafka_ssl_keyfile to `\"/kafka-secrets/user.key\"` unless it is set here.",
           "title": "Kafka Ssl Keyfile",
           "type": [
             "string",
@@ -1508,7 +1515,7 @@
         },
         "kafka_ssl_password": {
           "default": "",
-          "description": "Optional password to be used for the client private key.",
+          "description": "Optional password to be used for the client private key. NOTE: with `kafkaUser.enabled`, this chart sets config.kafka_ssl_password to `\"\"` unless it is set here.",
           "format": "password",
           "title": "Kafka Ssl Password",
           "type": [
@@ -1617,7 +1624,7 @@
           ]
         },
         "db_name": {
-          "description": "Name of the database located on the MongoDB server. NOTE: this chart's configmap.tpl always overwrites config.db_name with the value computed from `mongodb.dbName` - a value set directly under config.db_name is silently discarded. Set `mongodb.dbName` instead.",
+          "description": "Name of the database located on the MongoDB server. NOTE: this chart's configmap.tpl always overwrites config.db_name with the value computed from `mongodb.dbName` - a value set directly under config.db_name is silently discarded. Set `mongodb.dbName` instead. A deployment's `dbNamePrefix` is put in front of it.",
           "examples": [
             "my-database"
           ],
@@ -1625,7 +1632,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "upload-controller"
         },
         "mongo_timeout": {
           "anyOf": [
@@ -1656,7 +1664,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "file-uploads"
         },
         "file_upload_box_topic": {
           "description": "Topic containing published FileUploadBox outbox events",
@@ -1668,7 +1677,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "file-upload-boxes"
         },
         "wps_auth_config": {
           "anyOf": [
@@ -1732,8 +1742,8 @@
           ]
         },
         "api_root_path": {
-          "default": "",
-          "description": "Root path at which the API is reachable. This is relative to the specified host and port. NOTE: this chart's configmap.tpl always overwrites config.api_root_path with the value computed from `apiBasePath` - a value set directly under config.api_root_path is silently discarded. Set `apiBasePath` instead.",
+          "default": "/ucs",
+          "description": "Root path at which the API is reachable. This is relative to the specified host and port. NOTE: this chart's configmap.tpl always overwrites config.api_root_path with the value computed from `apiBasePath` - a value set directly under config.api_root_path is silently discarded. Set `apiBasePath` instead. A deployment's `apiBasePathPrefix` is put in front of it.",
           "title": "Api Root Path",
           "type": [
             "string",

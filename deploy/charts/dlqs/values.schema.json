@@ -910,7 +910,7 @@
         },
         "service_name": {
           "default": "dlqs",
-          "description": "Short name of this service. NOTE: this chart's configmap.tpl always overwrites config.service_name with the value computed from `serviceName` - a value set directly under config.service_name is silently discarded. Set `serviceName` instead.",
+          "description": "Short name of this service. NOTE: this chart's configmap.tpl always overwrites config.service_name with the value computed from `serviceName` - a value set directly under config.service_name is silently discarded. Set `serviceName` instead. A deployment's `serviceNamePrefix` is put in front of it.",
           "title": "Service Name",
           "type": [
             "string",
@@ -1005,7 +1005,7 @@
           ]
         },
         "db_name": {
-          "description": "Name of the database located on the MongoDB server. NOTE: this chart's configmap.tpl always overwrites config.db_name with the value computed from `mongodb.dbName` - a value set directly under config.db_name is silently discarded. Set `mongodb.dbName` instead.",
+          "description": "Name of the database located on the MongoDB server. NOTE: this chart's configmap.tpl always overwrites config.db_name with the value computed from `mongodb.dbName` - a value set directly under config.db_name is silently discarded. Set `mongodb.dbName` instead. A deployment's `dbNamePrefix` is put in front of it.",
           "examples": [
             "my-database"
           ],
@@ -1013,7 +1013,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "dlqs"
         },
         "mongo_timeout": {
           "anyOf": [
@@ -1052,7 +1053,7 @@
         },
         "kafka_security_protocol": {
           "default": "PLAINTEXT",
-          "description": "Protocol used to communicate with brokers. Valid values are: PLAINTEXT, SSL.",
+          "description": "Protocol used to communicate with brokers. Valid values are: PLAINTEXT, SSL. NOTE: with `kafkaUser.enabled`, this chart sets config.kafka_security_protocol to `\"SSL\"` unless it is set here.",
           "enum": [
             "PLAINTEXT",
             "SSL"
@@ -1065,7 +1066,7 @@
         },
         "kafka_ssl_cafile": {
           "default": "",
-          "description": "Certificate Authority file path containing certificates used to sign broker certificates. If a CA is not specified, the default system CA will be used if found by OpenSSL.",
+          "description": "Certificate Authority file path containing certificates used to sign broker certificates. If a CA is not specified, the default system CA will be used if found by OpenSSL. NOTE: with `kafkaUser.enabled`, this chart sets config.kafka_ssl_cafile to `\"/cluster-ca-cert/ca.crt\"` unless it is set here.",
           "title": "Kafka Ssl Cafile",
           "type": [
             "string",
@@ -1074,7 +1075,7 @@
         },
         "kafka_ssl_certfile": {
           "default": "",
-          "description": "Optional filename of client certificate, as well as any CA certificates needed to establish the certificate's authenticity.",
+          "description": "Optional filename of client certificate, as well as any CA certificates needed to establish the certificate's authenticity. NOTE: with `kafkaUser.enabled`, this chart sets config.kafka_ssl_certfile to `\"/kafka-secrets/user.crt\"` unless it is set here.",
           "title": "Kafka Ssl Certfile",
           "type": [
             "string",
@@ -1083,7 +1084,7 @@
         },
         "kafka_ssl_keyfile": {
           "default": "",
-          "description": "Optional filename containing the client private key.",
+          "description": "Optional filename containing the client private key. NOTE: with `kafkaUser.enabled`, this chart sets config.kafka_ssl_keyfile to `\"/kafka-secrets/user.key\"` unless it is set here.",
           "title": "Kafka Ssl Keyfile",
           "type": [
             "string",
@@ -1092,7 +1093,7 @@
         },
         "kafka_ssl_password": {
           "default": "",
-          "description": "Optional password to be used for the client private key.",
+          "description": "Optional password to be used for the client private key. NOTE: with `kafkaUser.enabled`, this chart sets config.kafka_ssl_password to `\"\"` unless it is set here.",
           "format": "password",
           "title": "Kafka Ssl Password",
           "type": [
@@ -1285,8 +1286,8 @@
           ]
         },
         "api_root_path": {
-          "default": "",
-          "description": "Root path at which the API is reachable. This is relative to the specified host and port. NOTE: this chart's configmap.tpl always overwrites config.api_root_path with the value computed from `apiBasePath` - a value set directly under config.api_root_path is silently discarded. Set `apiBasePath` instead.",
+          "default": "/dlqs",
+          "description": "Root path at which the API is reachable. This is relative to the specified host and port. NOTE: this chart's configmap.tpl always overwrites config.api_root_path with the value computed from `apiBasePath` - a value set directly under config.api_root_path is silently discarded. Set `apiBasePath` instead. A deployment's `apiBasePathPrefix` is put in front of it.",
           "title": "Api Root Path",
           "type": [
             "string",

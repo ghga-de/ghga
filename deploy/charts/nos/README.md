@@ -25,26 +25,26 @@ for the full set of configurable values.
 | `config.migration_wait_sec` | The number of seconds to wait before checking the DB version again | `10` |
 | `config.migration_max_wait_sec` | The maximum number of seconds to wait for migrations to complete before raising an error. | `600` |
 | `config.mongo_dsn` | MongoDB connection string. Might include credentials. For more information see: https://naiveskill.com/mongodb-connection-string/ | `null` |
-| `config.db_name` | Name of the database located on the MongoDB server. NOTE: this chart's configmap.tpl always overwrites config.db_name with the value computed from `mongodb.dbName` - a value set directly under config.db_name is silently discarded. Set `mongodb.dbName` instead. | `null` |
+| `config.db_name` | Name of the database located on the MongoDB server. NOTE: this chart's configmap.tpl always overwrites config.db_name with the value computed from `mongodb.dbName` - a value set directly under config.db_name is silently discarded. Set `mongodb.dbName` instead. A deployment's `dbNamePrefix` is put in front of it. | `"notification-orchestration"` |
 | `config.mongo_timeout` | Timeout in seconds for API calls to MongoDB. The timeout applies to all steps needed to complete the operation, including server selection, connection checkout, serialization, and server-side execution. When the timeout expires, PyMongo raises a timeout exception. If set to None, the operation will not time out (default MongoDB behavior). | `null` |
-| `config.notification_topic` | Name of the topic used for notification events. | `null` |
-| `config.email_notification_type` | The type used for email notification events. | `null` |
-| `config.sms_notification_type` | The type used for SMS notification events. | `null` |
-| `config.access_request_topic` | Name of the event topic containing access request events | `null` |
+| `config.notification_topic` | Name of the topic used for notification events. | `"notifications"` |
+| `config.email_notification_type` | The type used for email notification events. | `"email_notification"` |
+| `config.sms_notification_type` | The type used for SMS notification events. | `"sms_notification"` |
+| `config.access_request_topic` | Name of the event topic containing access request events | `"access-requests"` |
 | `config.user_topic` | The name of the topic containing user events. | `"users"` |
-| `config.auth_topic` | The name of the topic containing auth-related events. | `null` |
-| `config.second_factor_recreated_type` | The event type for recreation of the second factor for authentication | `null` |
-| `config.iva_state_changed_topic` | The name of the topic containing IVA events. | `null` |
-| `config.iva_state_changed_type` | The type to use for IVA state changed events. | `null` |
-| `config.iva_send_code_type` | The type to use for IVA send code events. | `null` |
-| `config.service_name` | The Notification Orchestration Service controls the creation of notification events. NOTE: this chart's configmap.tpl always overwrites config.service_name with the value computed from `serviceName` - a value set directly under config.service_name is silently discarded. Set `serviceName` instead. | `"nos"` |
+| `config.auth_topic` | The name of the topic containing auth-related events. | `"auth"` |
+| `config.second_factor_recreated_type` | The event type for recreation of the second factor for authentication | `"second_factor_recreated"` |
+| `config.iva_state_changed_topic` | The name of the topic containing IVA events. | `"ivas"` |
+| `config.iva_state_changed_type` | The type to use for IVA state changed events. | `"iva_state_changed"` |
+| `config.iva_send_code_type` | The type to use for IVA send code events. | `"iva_send_code"` |
+| `config.service_name` | The Notification Orchestration Service controls the creation of notification events. NOTE: this chart's configmap.tpl always overwrites config.service_name with the value computed from `serviceName` - a value set directly under config.service_name is silently discarded. Set `serviceName` instead. A deployment's `serviceNamePrefix` is put in front of it. | `"nos-consumer"` |
 | `config.service_instance_id` | A string that uniquely identifies this instance across all instances of this service. This is included in log messages. | `null` |
 | `config.kafka_servers` | A list of connection strings to connect to Kafka bootstrap servers. | `null` |
-| `config.kafka_security_protocol` | Protocol used to communicate with brokers. Valid values are: PLAINTEXT, SSL. | `"PLAINTEXT"` |
-| `config.kafka_ssl_cafile` | Certificate Authority file path containing certificates used to sign broker certificates. If a CA is not specified, the default system CA will be used if found by OpenSSL. | `""` |
-| `config.kafka_ssl_certfile` | Optional filename of client certificate, as well as any CA certificates needed to establish the certificate's authenticity. | `""` |
-| `config.kafka_ssl_keyfile` | Optional filename containing the client private key. | `""` |
-| `config.kafka_ssl_password` | Optional password to be used for the client private key. | `""` |
+| `config.kafka_security_protocol` | Protocol used to communicate with brokers. Valid values are: PLAINTEXT, SSL. NOTE: with `kafkaUser.enabled`, this chart sets config.kafka_security_protocol to `"SSL"` unless it is set here. | `"PLAINTEXT"` |
+| `config.kafka_ssl_cafile` | Certificate Authority file path containing certificates used to sign broker certificates. If a CA is not specified, the default system CA will be used if found by OpenSSL. NOTE: with `kafkaUser.enabled`, this chart sets config.kafka_ssl_cafile to `"/cluster-ca-cert/ca.crt"` unless it is set here. | `""` |
+| `config.kafka_ssl_certfile` | Optional filename of client certificate, as well as any CA certificates needed to establish the certificate's authenticity. NOTE: with `kafkaUser.enabled`, this chart sets config.kafka_ssl_certfile to `"/kafka-secrets/user.crt"` unless it is set here. | `""` |
+| `config.kafka_ssl_keyfile` | Optional filename containing the client private key. NOTE: with `kafkaUser.enabled`, this chart sets config.kafka_ssl_keyfile to `"/kafka-secrets/user.key"` unless it is set here. | `""` |
+| `config.kafka_ssl_password` | Optional password to be used for the client private key. NOTE: with `kafkaUser.enabled`, this chart sets config.kafka_ssl_password to `""` unless it is set here. | `""` |
 | `config.generate_correlation_id` | A flag, which, if False, will result in an error when trying to publish an event without a valid correlation ID set for the context. If True, a new correlation ID will be generated and used in the event header. | `true` |
 | `config.kafka_max_message_size` | The largest message size that can be transmitted, in bytes, before compression. Only services that have a need to send/receive larger messages should set this. When used alongside compression, this value can be set to something greater than the broker's `message.max.bytes` field, which effectively concerns the compressed message size. | `1048576` |
 | `config.kafka_compression_type` | The compression type used for messages. Valid values are: None, gzip, snappy, lz4, and zstd. If None, no compression is applied. This setting is only relevant for the producer and has no effect on the consumer. If set to a value, the producer will compress messages before sending them to the Kafka broker. If unsure, zstd provides a good balance between speed and compression ratio. | `null` |

@@ -1320,7 +1320,7 @@
             "string",
             "null"
           ],
-          "description": "NOTE: this chart's configmap.tpl always overwrites config.service_name with the value computed from `serviceName` - a value set directly under config.service_name is silently discarded. Set `serviceName` instead."
+          "description": "NOTE: this chart's configmap.tpl always overwrites config.service_name with the value computed from `serviceName` - a value set directly under config.service_name is silently discarded. Set `serviceName` instead. A deployment's `serviceNamePrefix` is put in front of it."
         },
         "service_instance_id": {
           "description": "A string that uniquely identifies this instance across all instances of this service. A globally unique Kafka client ID will be created by concatenating the service_name and the service_instance_id.",
@@ -1369,7 +1369,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "file-uploads"
         },
         "file_internally_registered_topic": {
           "description": "Name of the topic used for events indicating that a file has been registered for download.",
@@ -1381,7 +1382,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "internal-registrations"
         },
         "file_internally_registered_type": {
           "description": "The type used for event indicating that that a file has been registered for download.",
@@ -1392,7 +1394,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "internal_file_registered"
         },
         "file_deleted_topic": {
           "description": "Name of the topic used for events indicating that a file has been deleted.",
@@ -1403,7 +1406,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "file-deletions"
         },
         "file_deleted_type": {
           "description": "The type used for events indicating that a file has been deleted.",
@@ -1414,7 +1418,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "internal_file_deleted"
         },
         "file_staged_topic": {
           "description": "Name of the topic used for events indicating that a new file has been internally registered.",
@@ -1425,7 +1430,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "staged-files"
         },
         "file_staged_type": {
           "description": "The type used for events indicating that a new file has been internally registered.",
@@ -1436,7 +1442,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "internal_file_staged"
         },
         "file_deletion_request_topic": {
           "description": "The name of the topic to receive events informing about files to delete.",
@@ -1447,7 +1454,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "purges"
         },
         "file_deletion_request_type": {
           "description": "The type used for events indicating that a request to delete a file has been received.",
@@ -1458,7 +1466,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "file_deletion_requested"
         },
         "files_to_stage_topic": {
           "description": "Name of the topic used for events indicating that a download was requested for a file that is not yet available in the outbox.",
@@ -1469,7 +1478,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "staging-requests"
         },
         "files_to_stage_type": {
           "description": "The type used for non-staged file request events",
@@ -1480,7 +1490,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "file_staging_requested"
         },
         "kafka_servers": {
           "description": "A list of connection strings to connect to Kafka bootstrap servers.",
@@ -1500,7 +1511,7 @@
         },
         "kafka_security_protocol": {
           "default": "PLAINTEXT",
-          "description": "Protocol used to communicate with brokers. Valid values are: PLAINTEXT, SSL.",
+          "description": "Protocol used to communicate with brokers. Valid values are: PLAINTEXT, SSL. NOTE: with `kafkaUser.enabled`, this chart sets config.kafka_security_protocol to `\"SSL\"` unless it is set here.",
           "enum": [
             "PLAINTEXT",
             "SSL"
@@ -1513,7 +1524,7 @@
         },
         "kafka_ssl_cafile": {
           "default": "",
-          "description": "Certificate Authority file path containing certificates used to sign broker certificates. If a CA is not specified, the default system CA will be used if found by OpenSSL.",
+          "description": "Certificate Authority file path containing certificates used to sign broker certificates. If a CA is not specified, the default system CA will be used if found by OpenSSL. NOTE: with `kafkaUser.enabled`, this chart sets config.kafka_ssl_cafile to `\"/cluster-ca-cert/ca.crt\"` unless it is set here.",
           "title": "Kafka Ssl Cafile",
           "type": [
             "string",
@@ -1522,7 +1533,7 @@
         },
         "kafka_ssl_certfile": {
           "default": "",
-          "description": "Optional filename of client certificate, as well as any CA certificates needed to establish the certificate's authenticity.",
+          "description": "Optional filename of client certificate, as well as any CA certificates needed to establish the certificate's authenticity. NOTE: with `kafkaUser.enabled`, this chart sets config.kafka_ssl_certfile to `\"/kafka-secrets/user.crt\"` unless it is set here.",
           "title": "Kafka Ssl Certfile",
           "type": [
             "string",
@@ -1531,7 +1542,7 @@
         },
         "kafka_ssl_keyfile": {
           "default": "",
-          "description": "Optional filename containing the client private key.",
+          "description": "Optional filename containing the client private key. NOTE: with `kafkaUser.enabled`, this chart sets config.kafka_ssl_keyfile to `\"/kafka-secrets/user.key\"` unless it is set here.",
           "title": "Kafka Ssl Keyfile",
           "type": [
             "string",
@@ -1540,7 +1551,7 @@
         },
         "kafka_ssl_password": {
           "default": "",
-          "description": "Optional password to be used for the client private key.",
+          "description": "Optional password to be used for the client private key. NOTE: with `kafkaUser.enabled`, this chart sets config.kafka_ssl_password to `\"\"` unless it is set here.",
           "format": "password",
           "title": "Kafka Ssl Password",
           "type": [
@@ -1649,7 +1660,7 @@
           ]
         },
         "db_name": {
-          "description": "Name of the database located on the MongoDB server. NOTE: this chart's configmap.tpl always overwrites config.db_name with the value computed from `mongodb.dbName` - a value set directly under config.db_name is silently discarded. Set `mongodb.dbName` instead.",
+          "description": "Name of the database located on the MongoDB server. NOTE: this chart's configmap.tpl always overwrites config.db_name with the value computed from `mongodb.dbName` - a value set directly under config.db_name is silently discarded. Set `mongodb.dbName` instead. A deployment's `dbNamePrefix` is put in front of it.",
           "examples": [
             "my-database"
           ],
@@ -1657,7 +1668,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "internal-file-registry"
         },
         "mongo_timeout": {
           "anyOf": [
