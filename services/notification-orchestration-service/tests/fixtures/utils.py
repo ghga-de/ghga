@@ -87,6 +87,7 @@ FULL_FORM = AccessRequestForm.model_validate(
             "publication_consent": True,
             "purpose": "DS",
             "disease": "Early-onset epilepsy",
+            "purpose_details": "Also a replication of an earlier family study.",
             "commercial": False,
         },
         "ethics": {

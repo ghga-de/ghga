@@ -81,6 +81,10 @@ We look for rare changes in the genome.
 GHGA may publish the title, my institution and the lay summary: Yes
 Primary purpose: Research on a specific disease (DS)
 Disease: Early-onset epilepsy
+
+Details on the purpose:
+Also a replication of an earlier family study.
+
 Is the project for-profit, or funded or carried out with a commercial partner? No
 
 Ethics
@@ -209,6 +213,7 @@ def test_form_answers_minimal(note: str):
         "ORCID",
         "Keywords",
         "Disease",
+        "Details on the purpose",
         "Ethics committee",
         "Approval date",
         "Reference number",
