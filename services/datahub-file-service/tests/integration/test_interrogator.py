@@ -1055,9 +1055,8 @@ async def test_refused_renewal_stops_the_interrogation(
     [
         ConnectionFailedError(url="central/renew", reason="unreachable"),
         CentralClientPort.CentralAPIError(url="central/renew", status_code=500),
-        CentralClientPort.CentralAPIError(url="central/renew", status_code=404),
     ],
-    ids=["unreachable", "server_error", "not_found"],
+    ids=["unreachable", "server_error"],
 )
 async def test_failed_renewal_keeps_the_interrogation_running(
     joint_fixture: JointFixture,

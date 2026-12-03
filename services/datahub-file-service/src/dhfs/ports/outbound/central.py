@@ -56,7 +56,7 @@ class CentralClientPort(ABC):
             super().__init__(msg)
 
     class RenewalRefusedError(RuntimeError):
-        """Raised when GHGA Central refuses to renew the lease on a file (HTTP 409)"""
+        """Raised when GHGA Central refuses to renew the lease on a file (HTTP 404 or 409)"""
 
         def __init__(self, *, file_id: UUID4, reason: str):
             self.reason = reason
