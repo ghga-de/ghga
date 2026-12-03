@@ -198,10 +198,10 @@ def _seed_fis_file(fixtures: JointFixture, ucs_document: dict[str, Any]) -> None
         "encrypted_size": ucs_document["encrypted_size"],
         "part_size": ucs_document["part_size"],
         "state": "inbox",
-        # Written as the string SMS handed us rather than a date: FIS rewrites the
-        # record when it stores the failure report, and nothing compares timestamps
-        # before then.
-        "state_updated": ucs_document["state_updated"],
+        # A date, as FIS stores it: a claim writes only if the stored file still
+        # matches the one FIS read, and a string never does, so it would fail
+        # every claim of the file.
+        "state_updated": {"$date": ucs_document["state_updated"]},
         "interrogated": False,
         "can_remove": False,
     }
