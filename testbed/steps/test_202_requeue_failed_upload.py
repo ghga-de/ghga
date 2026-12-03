@@ -230,11 +230,15 @@ def _seed_fis_file(
         "leased_by": {"$uuid": SEED_CLAIMANT_ID},
     }
     _write_fis_file(fixtures, leased_document)
-    return document
+    # A write only sets the fields it names, so ending the lease takes nulls
+    return {**document, "leased_until": None, "leased_by": None}
 
 
 def _write_fis_file(fixtures: JointFixture, document: dict[str, Any]) -> None:
-    """Replace the FIS record of a file with the given document."""
+    """Set the given fields on the FIS record of a file, creating it if needed.
+
+    SMS keeps the stored fields the document doesn't name.
+    """
     fixtures.mongo.upsert_document(
         db_name=fixtures.config.fis_db_name,
         collection_name=fixtures.config.fis_files_collection,
