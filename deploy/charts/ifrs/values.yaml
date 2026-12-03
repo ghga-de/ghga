@@ -220,7 +220,7 @@ apiBasePath: ""
 serviceName: ifrs
 serviceInstanceId:
   fromPodName: false
-otelExcludedUrls: /health$
+otelExcludedUrls: "://[^/]+/health$"
 otelResource:
   podName: true
 configMap:

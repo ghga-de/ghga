@@ -160,7 +160,7 @@ apiBasePath: /pcs/
 serviceName: pcs-rest
 serviceInstanceId:
   fromPodName: false
-otelExcludedUrls: /health$
+otelExcludedUrls: "://[^/]+/health$"
 otelResource:
   podName: true
 configMap:
