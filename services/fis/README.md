@@ -555,7 +555,6 @@ The service requires the following configuration parameters:
   Defaults to 22 minutes.
   Must be at least as long as one renewal interval (defined in DHFS as a constant of 4 minutes).
   Minimum: `240`.
-  Exclusive minimum: `0`.
   Default: `1320`.
 - <a id="properties/max_lease_hold_seconds"></a>**`max_lease_hold_seconds`** *(integer)*: Upper bound on how long one claim can be kept alive through renewals.
   Defaults to three days.

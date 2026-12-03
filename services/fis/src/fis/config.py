@@ -70,7 +70,7 @@ class Config(
         examples=[">=1.0.0,<2.0.0", "~=2.0"],
     )
 
-    lease_duration_seconds: PositiveInt = Field(
+    lease_duration_seconds: int = Field(
         default=1320,
         description=(
             "How long a claim or a renewal leases a file, in seconds. Keep it several"
