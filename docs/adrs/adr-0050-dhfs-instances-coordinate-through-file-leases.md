@@ -41,9 +41,10 @@ An *instance* is one running DHFS process; "replica" refers only to `replicaCoun
   A new endpoint, `POST /rpc/storages/{storage_alias}/uploads/claim`, serves at most one waiting file whose lease is null or expired, and leases it to the caller.
   It serves one file because an instance renews only the file it works on: the rest of a batch would wait unrenewed while DHFS works through it serially, and their leases would expire.
 - **Renewal.**
-  A lease is a short constant, 22 minutes, and the instance renews it every 4 minutes while it works on the file.
+  A lease is short, 22 minutes by default, and the instance renews it every 4 minutes while it works on the file.
   So a lease survives four failed renewals in a row, each already retried by the retry transport, and the fifth renewal still arrives 2 minutes before expiry.
-  Both values are constants, since renewal, not the lease length, adapts to the file size and the hub's throughput.
+  The renewal interval is a constant in DHFS, since renewal, not the lease length, adapts to the file size and the hub's throughput.
+  The lease length is a FIS setting, `lease_duration_seconds`, so operators can change it without a release; it must stay several renewal intervals long.
   FIS refuses a renewal once a claim has been held longer than a hold cap, which guards against an instance that is alive but stuck: its renewal task keeps running while its interrogation hangs, and renewals carry no progress.
   The cap is a setting; its default of 72 hours covers the 5 TB file from [Army Ant](../epics/epic-0091-army-ant.md), about 58 hours at 25 MiB/s.
 - **Release.**
