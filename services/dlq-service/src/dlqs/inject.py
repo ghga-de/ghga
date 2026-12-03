@@ -114,7 +114,7 @@ async def prepare_rest_app(
             dlq_manager_override=dlq_manager_override,
         ) as dlq_manager,
         report_dead_letters(config=config)
-        if config.enable_otel_metrics
+        if config.enable_opentelemetry and config.enable_otel_metrics
         else nullcontext(),
     ):
         app.dependency_overrides[dummies.config_dummy] = lambda: config
