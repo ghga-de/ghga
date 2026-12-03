@@ -25,13 +25,14 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from fis.constants import LEASE_SECONDS, MAX_FILES_PER_REQUEST
+from fis.constants import MAX_FILES_PER_REQUEST
 from fis.core import models
 from fis.ports.inbound.interrogation import InterrogationHandlerPort
 from fis.ports.outbound.dao import ResourceNotFoundError
 from fis.ports.outbound.secrets import SecretsClientPort
 from hexkit.protocols.dao import PreconditionFailedError
 from hexkit.utils import now_utc_ms_prec
+from tests_fis.fixtures.config import LEASE_DURATION
 from tests_fis.fixtures.joint import JointRig
 from tests_fis.fixtures.utils import (
     create_file_under_interrogation,
@@ -52,7 +53,7 @@ CLEARED_LEASE = {
 
 def give_lease(file: models.FileUnderInterrogation) -> None:
     """Set the lease fields as a claim of the file would"""
-    file.leased_until = now_utc_ms_prec() + timedelta(seconds=LEASE_SECONDS)
+    file.leased_until = now_utc_ms_prec() + LEASE_DURATION
     file.leased_by = uuid4()
     file.claimed_at = now_utc_ms_prec()
     file.times_claimed = 3
@@ -779,7 +780,7 @@ async def test_claim_file(rig: JointRig):
     assert stored_file.claimed_at
     assert before_claim <= stored_file.claimed_at <= after_claim
     assert stored_file.leased_until == stored_file.claimed_at + timedelta(
-        seconds=LEASE_SECONDS
+        seconds=rig.config.lease_duration_seconds
     )
     assert stored_file.leased_by == claimant_id
     assert stored_file.times_claimed == 1
@@ -960,9 +961,9 @@ async def test_claim_file_warning(
 
 @pytest.mark.parametrize("lease_ran_out", [False, True], ids=["in_time", "late"])
 async def test_renew_lease(rig: JointRig, lease_ran_out: bool):
-    """Test that the holder's renewal sets `leased_until` to `LEASE_SECONDS` from now
-    and changes nothing else. A late renewal works too as long as no one has claimed
-    the file in the meantime (obviously).
+    """Test that the holder's renewal sets `leased_until` to `lease_duration_seconds`
+    from now and changes nothing else. A late renewal works too as long as no one has
+    claimed the file in the meantime (obviously).
     """
     # Lease a file to the caller
     claimant_id = uuid4()
@@ -983,7 +984,7 @@ async def test_renew_lease(rig: JointRig, lease_ran_out: bool):
 
     # The lease now runs from the renewal
     stored_file = await rig.file_dao.get_by_id(file.id)
-    lease = timedelta(seconds=LEASE_SECONDS)
+    lease = timedelta(seconds=rig.config.lease_duration_seconds)
     assert stored_file.leased_until
     assert before_renewal + lease <= stored_file.leased_until <= after_renewal + lease
 

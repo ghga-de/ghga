@@ -24,7 +24,7 @@ from uuid import uuid4
 
 import pytest
 
-from fis.constants import CLAIM_CANDIDATE_COUNT, FILES_COLLECTION, LEASE_SECONDS
+from fis.constants import CLAIM_CANDIDATE_COUNT, FILES_COLLECTION
 from fis.core import models
 from fis.ports.inbound.interrogation import InterrogationHandlerPort
 from fis.ports.outbound.dao import ResourceNotFoundError
@@ -250,7 +250,9 @@ async def test_renewal_racing_a_claim(
     # Lease a file to the holder and let the lease run out, so a claim can take it
     holder_id = uuid4()
     file = create_file_under_interrogation(HUB1)
-    file.claimed_at = now_utc_ms_prec() - timedelta(seconds=LEASE_SECONDS + 60)
+    file.claimed_at = now_utc_ms_prec() - timedelta(
+        seconds=joint_fixture.config.lease_duration_seconds + 60
+    )
     file.leased_until = now_utc_ms_prec() - timedelta(seconds=60)
     file.leased_by = holder_id
     file.times_claimed = 1

@@ -27,7 +27,6 @@ from pydantic import UUID4
 from fis.constants import (
     DHFS_USER_AGENT_PREFIX,
     GHGA,
-    LEASE_SECONDS,
     OLD_DHFS_USER_AGENT_PREFIX,
 )
 from fis.core import models
@@ -35,6 +34,7 @@ from fis.ports.inbound.interrogation import InterrogationHandlerPort
 from ghga_service_commons.api.testing import AsyncTestClient
 from ghga_service_commons.utils.jwt_helpers import sign_and_serialize_token
 from hexkit.utils import now_utc_ms_prec
+from tests_fis.fixtures.config import LEASE_DURATION
 from tests_fis.fixtures.joint import JointRig
 from tests_fis.fixtures.utils import create_file_under_interrogation
 
@@ -319,7 +319,7 @@ def make_leased_file(
     """Make a file leased to the claimant, as a first claim of it would"""
     file = create_file_under_interrogation(storage_alias)
     claim_time = now_utc_ms_prec()
-    file.leased_until = claim_time + timedelta(seconds=LEASE_SECONDS)
+    file.leased_until = claim_time + LEASE_DURATION
     file.leased_by = claimant_id
     file.claimed_at = claim_time
     file.times_claimed = 1
