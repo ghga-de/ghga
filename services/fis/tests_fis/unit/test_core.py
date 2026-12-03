@@ -52,7 +52,7 @@ CLEARED_LEASE = {
 
 def give_lease(file: models.FileUnderInterrogation) -> None:
     """Set the lease fields as a claim of the file would"""
-    file.leased_until = now_utc_ms_prec() + timedelta(minutes=22)
+    file.leased_until = now_utc_ms_prec() + timedelta(seconds=LEASE_SECONDS)
     file.leased_by = uuid4()
     file.claimed_at = now_utc_ms_prec()
     file.times_claimed = 3
@@ -956,3 +956,318 @@ async def test_claim_file_warning(
     ]
     expected = f"File {file.id} has been claimed {times_claimed} times"
     assert [expected in warning for warning in warnings] == ([True] if warns else [])
+
+
+@pytest.mark.parametrize("lease_ran_out", [False, True], ids=["in_time", "late"])
+async def test_renew_lease(rig: JointRig, lease_ran_out: bool):
+    """Test that the holder's renewal sets `leased_until` to `LEASE_SECONDS` from now
+    and changes nothing else. A late renewal works too as long as no one has claimed
+    the file in the meantime (obviously).
+    """
+    # Lease a file to the caller
+    claimant_id = uuid4()
+    file = create_file_under_interrogation(HUB1)
+    give_lease(file)
+    file.leased_by = claimant_id
+    if lease_ran_out:
+        # Make the lease look like it ran out a second ago
+        file.leased_until = now_utc_ms_prec() - timedelta(seconds=1)
+    await rig.file_dao.insert(file)
+
+    # Timestamps on both sides of the renewal bound the new expiry
+    before_renewal = now_utc_ms_prec()
+    await rig.interrogation_handler.renew_lease(
+        storage_alias=HUB1, file_id=file.id, claimant_id=claimant_id
+    )
+    after_renewal = now_utc_ms_prec()
+
+    # The lease now runs from the renewal
+    stored_file = await rig.file_dao.get_by_id(file.id)
+    lease = timedelta(seconds=LEASE_SECONDS)
+    assert stored_file.leased_until
+    assert before_renewal + lease <= stored_file.leased_until <= after_renewal + lease
+
+    # Nothing else changed, `times_claimed`, `claimed_at` and `state_updated` included
+    assert stored_file.model_dump(exclude={"leased_until"}) == file.model_dump(
+        exclude={"leased_until"}
+    )
+
+
+@pytest.mark.parametrize(
+    "case, reason",
+    [
+        ("other_claimant", "no longer holds the lease"),
+        ("interrogated", "no longer waiting"),
+        ("cancelled", "no longer waiting"),
+        ("hold_cap", "reached the hold cap"),
+    ],
+)
+async def test_renew_lease_refused(rig: JointRig, case: str, reason: str):
+    """Test that a renewal is refused with the reason, and changes nothing, when the
+    caller no longer holds the lease, the file is no longer waiting, or the claim has
+    reached the hold cap.
+    """
+    # Lease a file to the caller, then break one condition of the renewal
+    claimant_id = uuid4()
+    file = create_file_under_interrogation(HUB1)
+    give_lease(file)
+    file.leased_by = claimant_id
+    if case == "other_claimant":
+        # Another instance claimed the file after the caller's lease ran out
+        file.leased_by = uuid4()
+    elif case == "interrogated":
+        # The interrogation was already reported
+        file.state = "interrogated"
+        file.interrogated = True
+    elif case == "cancelled":
+        # The upload was cancelled while the file was leased
+        file.state = "cancelled"
+    else:
+        # The file was claimed a whole hold cap ago
+        file.claimed_at = now_utc_ms_prec() - timedelta(
+            seconds=rig.config.max_lease_hold_seconds
+        )
+    await rig.file_dao.insert(file)
+
+    with pytest.raises(InterrogationHandlerPort.RenewalRefusedError, match=reason):
+        await rig.interrogation_handler.renew_lease(
+            storage_alias=HUB1, file_id=file.id, claimant_id=claimant_id
+        )
+
+    # The refused renewal left the file untouched
+    assert await rig.file_dao.get_by_id(file.id) == file
+
+
+@pytest.mark.parametrize(
+    "file_is_stored", [False, True], ids=["unknown_file", "other_storage_alias"]
+)
+async def test_renew_lease_file_not_found(rig: JointRig, file_is_stored: bool):
+    """Test that a renewal of an unknown file, or of a file of another storage alias,
+    raises `FileNotFoundError` and changes nothing.
+    """
+    # The file belongs to HUB2, but HUB1 asks to renew it below
+    claimant_id = uuid4()
+    file = create_file_under_interrogation(HUB2)
+    give_lease(file)
+    file.leased_by = claimant_id
+    if file_is_stored:
+        await rig.file_dao.insert(file)
+
+    with pytest.raises(InterrogationHandlerPort.FileNotFoundError):
+        await rig.interrogation_handler.renew_lease(
+            storage_alias=HUB1, file_id=file.id, claimant_id=claimant_id
+        )
+
+    # HUB2's file was left untouched
+    if file_is_stored:
+        assert await rig.file_dao.get_by_id(file.id) == file
+
+
+async def test_renew_lease_after_losing_a_race(
+    rig: JointRig, monkeypatch: pytest.MonkeyPatch
+):
+    """Test that a late renewal that loses the race to a claim reads the file again
+    and is refused, leaving the file to the new holder.
+    """
+    # Skip the wait between retries
+    monkeypatch.setattr("hexkit.protocols.dao.sleep", AsyncMock())
+
+    # Lease a file to the caller and let the lease run out, so a rival can claim it
+    claimant_id = uuid4()
+    file = create_file_under_interrogation(HUB1)
+    give_lease(file)
+    file.leased_by = claimant_id
+    file.leased_until = now_utc_ms_prec() - timedelta(seconds=1)
+    await rig.file_dao.insert(file)
+
+    # Keep the real update, to restore it and to write with it
+    rival_claimant_id = uuid4()
+    update = rig.file_dao.update
+
+    async def update_after_claim(
+        dto: models.FileUnderInterrogation,
+        *,
+        precondition: Mapping[str, Any] | None = None,
+    ) -> None:
+        """Let a rival claim the file just before the write, once"""
+        # Restore the real update first, so the rival's claim and the retry use it
+        monkeypatch.setattr(rig.file_dao, "update", update)
+        # The rival claims the file between the renewal's read and write
+        await rig.interrogation_handler.claim_file(
+            storage_alias=HUB1, claimant_id=rival_claimant_id
+        )
+        # The file changed since the read, so this write fails its precondition
+        await update(dto, precondition=precondition)
+
+    # Make the renewal's first write lose the race
+    monkeypatch.setattr(rig.file_dao, "update", update_after_claim)
+
+    # The retry reads the file again, sees the rival's lease and refuses
+    with pytest.raises(
+        InterrogationHandlerPort.RenewalRefusedError, match="no longer holds the lease"
+    ):
+        await rig.interrogation_handler.renew_lease(
+            storage_alias=HUB1, file_id=file.id, claimant_id=claimant_id
+        )
+
+    # The rival keeps the lease
+    assert (await rig.file_dao.get_by_id(file.id)).leased_by == rival_claimant_id
+
+
+@pytest.mark.parametrize(
+    "times_claimed, base_multiple",
+    [(1, 1), (2, 2), (3, 4), (30, None)],
+    ids=["first_claim", "second_claim", "third_claim", "capped"],
+)
+async def test_release_file(
+    rig: JointRig, times_claimed: int, base_multiple: int | None
+):
+    """Test that a release by the holder backs the file off and clears `leased_by`
+    and `claimed_at`. The backoff doubles with each claim, up to the cap.
+    """
+    # Lease a file to the caller, claimed the given number of times
+    claimant_id = uuid4()
+    file = create_file_under_interrogation(HUB1)
+    give_lease(file)
+    file.leased_by = claimant_id
+    file.times_claimed = times_claimed
+    await rig.file_dao.insert(file)
+
+    # Timestamps on both sides of the release bound the end of the backoff
+    before_release = now_utc_ms_prec()
+    await rig.interrogation_handler.release_file(
+        storage_alias=HUB1, file_id=file.id, claimant_id=claimant_id
+    )
+    after_release = now_utc_ms_prec()
+
+    # The backoff runs from the release: a multiple of the base, or the cap
+    config = rig.config
+    backoff = timedelta(
+        seconds=config.claim_backoff_cap_seconds
+        if base_multiple is None
+        else config.claim_backoff_base_seconds * base_multiple
+    )
+    stored_file = await rig.file_dao.get_by_id(file.id)
+    assert stored_file.leased_until
+    assert before_release + backoff <= stored_file.leased_until
+    assert stored_file.leased_until <= after_release + backoff
+
+    # The holder and claim time are cleared, and nothing else changed
+    assert stored_file.leased_by is None
+    assert stored_file.claimed_at is None
+    lease_fields = {"leased_until", "leased_by", "claimed_at"}
+    assert stored_file.model_dump(exclude=lease_fields) == file.model_dump(
+        exclude=lease_fields
+    )
+
+
+async def test_release_file_repeated(rig: JointRig, caplog: pytest.LogCaptureFixture):
+    """Test that releasing a file again changes nothing and logs no warning, as a
+    retried release would.
+    """
+    # Lease a file to the caller and release it once
+    claimant_id = uuid4()
+    file = create_file_under_interrogation(HUB1)
+    give_lease(file)
+    file.leased_by = claimant_id
+    await rig.file_dao.insert(file)
+    await rig.interrogation_handler.release_file(
+        storage_alias=HUB1, file_id=file.id, claimant_id=claimant_id
+    )
+    released_file = await rig.file_dao.get_by_id(file.id)
+
+    # Release it again, as a retry of the same release would
+    with caplog.at_level(logging.DEBUG, logger="fis.core.interrogation"):
+        await rig.interrogation_handler.release_file(
+            storage_alias=HUB1, file_id=file.id, claimant_id=claimant_id
+        )
+
+    # The backoff of the first release holds, and nothing was worth a warning
+    assert await rig.file_dao.get_by_id(file.id) == released_file
+    assert not [
+        record for record in caplog.records if record.levelno >= logging.WARNING
+    ]
+
+
+async def test_release_file_by_non_holder(
+    rig: JointRig, caplog: pytest.LogCaptureFixture
+):
+    """Test that a release by a caller that no longer holds the lease changes nothing
+    and logs a warning that names the holder.
+    """
+    # Lease a file to another claimant, as a claim after the caller's lease ran out
+    #  would
+    claimant_id = uuid4()
+    file = create_file_under_interrogation(HUB1)
+    give_lease(file)
+    await rig.file_dao.insert(file)
+
+    with caplog.at_level(logging.INFO, logger="fis.core.interrogation"):
+        await rig.interrogation_handler.release_file(
+            storage_alias=HUB1, file_id=file.id, claimant_id=claimant_id
+        )
+
+    # The holder keeps the lease untouched
+    assert await rig.file_dao.get_by_id(file.id) == file
+
+    # One warning names both claimants
+    warnings = [
+        record.getMessage()
+        for record in caplog.records
+        if record.levelno == logging.WARNING
+    ]
+    assert len(warnings) == 1
+    assert f"Claimant {claimant_id} released file {file.id}" in warnings[0]
+    assert f"claimant {file.leased_by} holds the lease" in warnings[0]
+
+
+@pytest.mark.parametrize(
+    "file_is_stored", [False, True], ids=["unknown_file", "other_storage_alias"]
+)
+async def test_release_file_not_found(rig: JointRig, file_is_stored: bool):
+    """Test that a release of an unknown file, or of a file of another storage alias,
+    raises `FileNotFoundError` and changes nothing.
+    """
+    # The file belongs to HUB2, but HUB1 asks to release it below
+    claimant_id = uuid4()
+    file = create_file_under_interrogation(HUB2)
+    give_lease(file)
+    file.leased_by = claimant_id
+    if file_is_stored:
+        await rig.file_dao.insert(file)
+
+    with pytest.raises(InterrogationHandlerPort.FileNotFoundError):
+        await rig.interrogation_handler.release_file(
+            storage_alias=HUB1, file_id=file.id, claimant_id=claimant_id
+        )
+
+    # HUB2's file was left untouched
+    if file_is_stored:
+        assert await rig.file_dao.get_by_id(file.id) == file
+
+
+async def test_renew_lease_after_release(rig: JointRig):
+    """Test that a renewal after the caller's own release is refused, so it can't
+    turn the backoff back into a lease.
+    """
+    # Lease a file to the caller and release it
+    claimant_id = uuid4()
+    file = create_file_under_interrogation(HUB1)
+    give_lease(file)
+    file.leased_by = claimant_id
+    await rig.file_dao.insert(file)
+    await rig.interrogation_handler.release_file(
+        storage_alias=HUB1, file_id=file.id, claimant_id=claimant_id
+    )
+    released_file = await rig.file_dao.get_by_id(file.id)
+
+    # A late renewal from the same caller is refused
+    with pytest.raises(
+        InterrogationHandlerPort.RenewalRefusedError, match="no longer holds the lease"
+    ):
+        await rig.interrogation_handler.renew_lease(
+            storage_alias=HUB1, file_id=file.id, claimant_id=claimant_id
+        )
+
+    # The backoff holds
+    assert await rig.file_dao.get_by_id(file.id) == released_file
