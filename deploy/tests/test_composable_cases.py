@@ -1,5 +1,7 @@
 """Composable render cases for the ghga-common library chart."""
 
+import re
+
 import pytest
 
 
@@ -601,3 +603,20 @@ def test_authorization_policy_ignores_allow_all_false(rendered_chart):
     assert manifests["AuthorizationPolicy"]["spec"]["rules"][0]["to"] == [
         {"operation": {"methods": ["GET"], "paths": ["/x"]}}
     ]
+
+
+def test_otel_excluded_urls_match_only_the_probes(rendered_chart):
+    """The default exclusion matches /health right after the host only.
+
+    OpenTelemetry searches the regex in the whole URL. The auth adapter receives
+    ext_authz checks with the original path, so a gateway health check for
+    /api/fis/health must stay traced, or its trace context is dropped.
+    """
+    manifests = rendered_chart("common.yaml")
+    container = manifests["Deployment"]["spec"]["template"]["spec"]["containers"][0]
+    env = {e["name"]: e.get("value") for e in container["env"]}
+    excluded = re.compile(env["OTEL_PYTHON_EXCLUDED_URLS"])
+
+    assert excluded.search("http://10.0.0.5:8080/health")
+    assert not excluded.search("http://auth-adapter:8080/api/fis/health")
+    assert not excluded.search("http://ucs:8080/health/details")
