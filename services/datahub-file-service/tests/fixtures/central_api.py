@@ -75,6 +75,15 @@ class CentralApiMock(MockApi):
             if request.url.path.endswith("/interrogation-reports")
         ]
 
+    @property
+    def released_file_ids(self) -> list[str]:
+        """The IDs of the files released so far, in order, including repeats."""
+        return [
+            request.url.path.split("/")[-2]
+            for request in self.requests
+            if request.url.path.endswith("/release")
+        ]
+
 
 class _CentralApiRoutingTransport(httpx2.AsyncBaseTransport):
     """Sends Central API calls to the mock and everything else to the network."""

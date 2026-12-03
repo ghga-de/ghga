@@ -43,6 +43,17 @@ RENEW_PATH = "/rpc/storages/{storage_alias}/uploads/{file_id}/renew"
 RELEASE_PATH = "/rpc/storages/{storage_alias}/uploads/{file_id}/release"
 
 
+def _get_refusal_reason(response: httpx2.Response) -> str:
+    """Read the reason for a refused renewal from the `detail` of the response body."""
+    try:
+        reason = response.json()["detail"]
+    except JSONDecodeError, KeyError, TypeError:
+        reason = None
+    if isinstance(reason, str) and reason:
+        return reason
+    return "The response did not say why."
+
+
 class CentralClientConfig(BaseSettings):
     """Configuration required for the CentralClient class"""
 
@@ -250,7 +261,9 @@ class CentralClient(CentralClientPort):
 
         if (status_code := response.status_code) != 204:
             if status_code in (409, 404):
-                raise self.RenewalRefusedError(file_id=file_id)
+                raise self.RenewalRefusedError(
+                    file_id=file_id, reason=_get_refusal_reason(response)
+                )
             if status_code == 426:
                 raise self.UpgradeRequiredError()
             raise self.CentralAPIError(url=url, status_code=status_code)
