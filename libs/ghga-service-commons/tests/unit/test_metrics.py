@@ -90,7 +90,7 @@ async def test_reports_last_value_read():
 
     assert later > 0
     assert fake.created == {
-        "name": "test.items",
+        "name": "ghga.test.items",
         "unit": "{item}",
         "description": "Items.",
     }
@@ -250,6 +250,29 @@ async def test_same_name_in_other_case_raises():
                 meter=meter,
             ):
                 pass
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "ghga.test.items",
+        "GHGA.test.items",
+        "ghga_test.items",
+        "ghga-test.items",
+        "ghga/test.items",
+        "ghga",
+    ],
+)
+async def test_prefixed_name_raises(name: str):
+    """A name that already carries the prefix is refused, in any case."""
+    fake, meter = new_meter()
+
+    with pytest.raises(ValueError, match="must not start with"):
+        async with refresh_gauge(
+            name=name, description="Items.", read=counting_read(), meter=meter
+        ):
+            pass
+    assert fake.created == {}
 
 
 async def test_default_meter_shares_names(monkeypatch: pytest.MonkeyPatch):
