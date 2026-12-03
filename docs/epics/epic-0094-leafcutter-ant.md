@@ -322,12 +322,12 @@ All on FIS:
 
 | Setting | Type | Default | Purpose |
 |---|---|---|---|
-| `lease_duration_seconds` | int | 1320 | How long a claim or a renewal leases a file. |
+| `lease_duration_seconds` | int | 1320 | How long a claim or a renewal leases a file; at least 240, one DHFS renewal interval. |
 | `max_lease_hold_seconds` | int | 259200 | Upper bound on how long one claim can be kept alive through renewals. |
 | `claim_backoff_base_seconds` | int | 60 | First backoff after a release. |
 | `claim_backoff_cap_seconds` | int | 3600 | Upper bound on the backoff. |
 
-Keep `lease_duration_seconds` several DHFS renewal intervals (4 minutes) long, so a lease survives a few failed renewals ([ADR-0050](../adrs/adr-0050-dhfs-instances-coordinate-through-file-leases.md#decision)).
+Leave `lease_duration_seconds` at its default, which survives four failed renewals ([ADR-0050](../adrs/adr-0050-dhfs-instances-coordinate-through-file-leases.md#decision)).
 Set `max_lease_hold_seconds` to the longest single interrogation the team expects, since a stuck but live instance parks its file for that long.
 
 ### Known limitations

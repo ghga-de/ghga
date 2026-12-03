@@ -75,8 +75,10 @@ class Config(
         description=(
             "How long a claim or a renewal leases a file, in seconds. Keep it several"
             + " DHFS renewal intervals (4 minutes) long, so a lease survives a few"
-            + " failed renewals. Defaults to 22 minutes."
+            + " failed renewals. Defaults to 22 minutes. Must be at least as long as"
+            + " one renewal interval (defined in DHFS as a constant of 4 minutes)."
         ),
+        ge=240,
     )
 
     max_lease_hold_seconds: PositiveInt = Field(

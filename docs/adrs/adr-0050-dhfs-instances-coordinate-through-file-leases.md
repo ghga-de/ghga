@@ -44,7 +44,7 @@ An *instance* is one running DHFS process; "replica" refers only to `replicaCoun
   A lease is short, 22 minutes by default, and the instance renews it every 4 minutes while it works on the file.
   So a lease survives four failed renewals in a row, each already retried by the retry transport, and the fifth renewal still arrives 2 minutes before expiry.
   The renewal interval is a constant in DHFS, since renewal, not the lease length, adapts to the file size and the hub's throughput.
-  The lease length is a FIS setting, `lease_duration_seconds`, so operators can change it without a release; it must stay several renewal intervals long.
+  The lease length is a FIS setting, `lease_duration_seconds`, though production is expected to keep the default; FIS refuses a value shorter than one renewal interval.
   FIS refuses a renewal once a claim has been held longer than a hold cap, which guards against an instance that is alive but stuck: its renewal task keeps running while its interrogation hangs, and renewals carry no progress.
   The cap is a setting; its default of 72 hours covers the 5 TB file from [Army Ant](../epics/epic-0091-army-ant.md), about 58 hours at 25 MiB/s.
 - **Release.**
