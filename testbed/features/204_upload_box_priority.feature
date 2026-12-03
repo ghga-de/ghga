@@ -66,19 +66,15 @@ Feature: 204 Upload Box Priority
       | first  |
       | second |
 
-  Scenario: The Data Hub re-encrypts the files of the second box first
+  Scenario: FIS learns the box of each uploaded file
 
-    # DHFS asks FIS for waiting files every few seconds, so it is held up until all
-    # four files wait together. The first box gets its files first, so an order by
-    # upload time would fail the check.
+    # FIS ranks the waiting files by the list and the box of each file, which its own
+    # tests cover against MongoDB. DHFS claims each file as soon as it arrives, so the
+    # order of interrogation here would only show the order of upload.
     Given I have an empty working directory for the GHGA connector
     And my Crypt4GH key pair has been stored in two key files
-    And DHFS is held up by files it cannot find in the "second" upload box
 
     When two files are uploaded to the "first" upload box
     And two files are uploaded to the "second" upload box
     Then FIS stores the box of each file uploaded to the two boxes
-
-    When the files that hold up DHFS are removed
-    Then the files of the "second" upload box are interrogated before those of the "first"
-    And the files of each of the two boxes are interrogated in the order of their IDs
+    And DHFS interrogates the files of both boxes
