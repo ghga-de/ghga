@@ -112,12 +112,13 @@ def _translate_s3_error(
 def _most_significant_error(group: BaseExceptionGroup) -> BaseException:
     """Pick the error to surface when several parts fail concurrently.
 
-    A CriticalError has to stop the whole batch and a ConclusiveError has to fail the
-    file outright, so neither may be masked by an InconclusiveError that would merely
-    schedule a retry.
+    A CriticalError has to stop the interrogation and a ConclusiveError has to fail
+    the file outright, so neither may be masked by an InconclusiveError that would
+    merely schedule a retry.
 
     An error of none of those types is wrapped as an InconclusiveError rather than
-    surfaced raw, which would escape every handler and abandon the rest of the batch.
+    surfaced raw, which would escape every handler and end the round, so DHFS would
+    wait a full poll interval before claiming the next file.
     This matches how the crypto stages already treat a failure they do not recognise:
     DHFS cannot say the file is bad, only that this attempt did not conclude, so the
     file is retried on the next run.
@@ -196,58 +197,44 @@ class Interrogator(InterrogatorPort):
         )
 
     async def interrogate_new_files(self) -> bool:
-        """Query the GHGA Central API for new files that need to be re-encrypted.
+        """Claim the next waiting file from the GHGA Central API and re-encrypt it.
 
         This method handles InterrogationError exceptions by reporting failures to the
         Central API. CantCompleteError exceptions propagate up to the caller.
 
-        Returns `True` if the Central API accepted the report of at least one file, a
-        success or a failure, and `False` if there were no files, every file was
-        inconclusive, or the Central API rejected every report. A file whose report
-        was rejected stays waiting, so the next request returns it again.
+        Returns `True` if a file was claimed, and `False` if there wasn't any file
+        waiting or the claim attempt failed.
 
         Raises:
         - CantCompleteError if an error prevents interrogation from completing (e.g., network issues, S3 unavailable).
         """
-        new_files = await self._fetch_batch()
-        if new_files is None:
+        file = await self._claim_file()
+        if file is None:
             return False
 
-        log.info("Received a batch of %i file(s) to process.", len(new_files))
-
-        # One file at a time. A CriticalError is left uncaught so that it abandons
-        #  the rest of the batch, which is the point of that severity.
-        concluded_a_file = False
-        for file in new_files:
-            try:
-                await self._check_file_is_in_inbox(file=file)
-                report_accepted = await self.interrogate_file(file)
-            except self.ConclusiveError as err:
-                reason = getattr(err, "reason", None) or "Unexpected error"
-                # Errors in .report_failure() are logged without re-raising, because
-                #  the solution to the error is simply to move on to the next file
-                report_accepted = await self.report_failure(
-                    file_id=file.id, reason=reason
-                )
-            except self.InconclusiveError as err:
-                log.warning(
-                    "File %s: Unable to conclusively process file - will retry later. Reason: %s",
-                    file.id,
-                    err,
-                )
-                continue
-            if report_accepted:
-                concluded_a_file = True
-
-        log.info("Finished processing current file batch.")
-        return concluded_a_file
+        # A CriticalError is left uncaught, so that it stops DHFS (intentionally)
+        try:
+            await self._check_file_is_in_inbox(file=file)
+            await self.interrogate_file(file)
+        except self.ConclusiveError as err:
+            reason = getattr(err, "reason", None) or "Unexpected error"
+            # Errors in .report_failure() are logged without re-raising, because
+            #  the solution to the error is simply to move on to the next file
+            await self.report_failure(file_id=file.id, reason=reason)
+        except self.InconclusiveError as err:
+            log.warning(
+                "File %s: Unable to conclusively process file - will retry later. Reason: %s",
+                file.id,
+                err,
+            )
+        return True
 
     async def _check_file_is_in_inbox(self, *, file: FileUpload) -> None:
         """Verify that the file exists in the inbox before processing it.
 
         Raises:
         - InconclusiveError if the file is absent, or if S3 could not answer.
-        - CriticalError if S3 reports a problem that stops the whole batch.
+        - CriticalError if S3 reports a problem that stops DHFS.
         """
         try:
             is_in_inbox = await self._s3_client.get_is_file_in_inbox(file=file)
@@ -260,17 +247,17 @@ class Interrogator(InterrogatorPort):
                 + " found in the inbox"
             )
 
-    async def _fetch_batch(self) -> list[FileUpload] | None:
-        """Fetch the next batch of files to process.
+    async def _claim_file(self) -> FileUpload | None:
+        """Claim the next waiting file.
 
-        Returns None if the batch could not be fetched for a reason that simply calls
-        for trying again on the next run.
+        Returns None if no file is waiting, or if the claim failed for a reason that
+        simply calls for trying again on the next run.
 
         Raises:
         - CriticalError if the Central API rejects this version of DHFS.
         """
         try:
-            return await self._central_client.fetch_new_uploads()
+            return await self._central_client.claim_file()
         except CentralClientPort.UpgradeRequiredError as err:
             raise self.CriticalError(err) from err
         except ConnectionFailedError as err:
@@ -575,7 +562,7 @@ class Interrogator(InterrogatorPort):
         Raises:
         - DecryptionError if a file part cannot be decrypted.
         - InconclusiveError if a part cannot be downloaded, re-encrypted or uploaded.
-        - CriticalError if S3 reports a problem that stops the whole batch.
+        - CriticalError if S3 reports a problem that stops DHFS.
         """
         checksums = Checksums()
         file_id = file_upload.id
@@ -943,8 +930,8 @@ class Interrogator(InterrogatorPort):
         """Submit an InterrogationReport for an unsuccessful interrogation, and return
         whether the Central API accepted it.
 
-        Submission errors are logged but not raised so that processing of
-        remaining files in the batch is not interrupted.
+        Submission errors are logged but not raised, so that the round ends
+        normally and DHFS goes on to claim the next file.
         """
         report = InterrogationReport(
             file_id=file_id,

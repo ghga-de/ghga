@@ -32,7 +32,7 @@ class InterrogatorPort(ABC):
 
     class CriticalError(RuntimeError):
         """A version of CantCompleteError that indicates DHFS should not start a new
-        file processing batch.
+        round of file processing.
         """
 
     class ConclusiveError(RuntimeError):
@@ -78,15 +78,13 @@ class InterrogatorPort(ABC):
 
     @abstractmethod
     async def interrogate_new_files(self) -> bool:
-        """Query the GHGA Central API for new files that need to be re-encrypted.
+        """Claim the next waiting file from the GHGA Central API and re-encrypt it.
 
         This method handles InterrogationError exceptions by reporting failures to the
         Central API. CantCompleteError exceptions propagate up to the caller.
 
-        Returns `True` if the Central API accepted the report of at least one file, a
-        success or a failure, and `False` if there were no files, every file was
-        inconclusive, or the Central API rejected every report. A file whose report
-        was rejected stays waiting, so the next request returns it again.
+        Returns `True` if a file was claimed, and `False` if there wasn't any file
+        waiting or the claim attempt failed.
 
         Raises:
         - CantCompleteError if an error prevents interrogation from completing (e.g., network issues, S3 unavailable).
@@ -137,7 +135,7 @@ class InterrogatorPort(ABC):
         """Submit an InterrogationReport for an unsuccessful interrogation, and return
         whether the Central API accepted it.
 
-        Submission errors are logged but not raised so that processing of
-        remaining files in the batch is not interrupted.
+        Submission errors are logged but not raised, so that the round ends
+        normally and DHFS goes on to claim the next file.
         """
         ...
