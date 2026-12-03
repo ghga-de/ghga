@@ -256,8 +256,9 @@ async def claim_upload(
     summary="Extend the caller's lease on a file",
     description=(
         "Reset the clock for the caller's lease on a file. Only the lease holder may"
-        + " renew it, and renewal requests are only valid for currently leased files"
-        + " that haven't reached the lease-hold cap."
+        + " renew it, while the file waits for interrogation to finish and the claim"
+        + " hasn't reached the lease-hold cap. A lease that ran out can still be"
+        + " renewed, as long as no one else has claimed the file since."
     ),
     operation_id="renewLease",
     tags=["FileIngestService"],
