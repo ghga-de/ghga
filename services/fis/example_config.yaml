@@ -47,6 +47,7 @@ kafka_ssl_cafile: ''
 kafka_ssl_certfile: ''
 kafka_ssl_keyfile: ''
 kafka_ssl_password: ''
+lease_duration_seconds: 1320
 log_format: null
 log_level: INFO
 log_traceback: true

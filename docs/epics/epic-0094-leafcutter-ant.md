@@ -95,7 +95,7 @@ The claim takes no file ID, because FIS picks the file; renew and release name i
     - 204 if no file is waiting
 - `POST /rpc/storages/{storage_alias}/uploads/{file_id}/renew`:
   - *Tell FIS that the caller is still working on a claimed file.*
-  - Sets `leased_until` to `now + LEASE_SECONDS`, and changes nothing else.
+  - Sets `leased_until` to `now + lease_duration_seconds`, and changes nothing else.
   - Applies only when the caller still holds the lease; see [Only the DHFS instance holding the file may renew or release it](#only-the-dhfs-instance-holding-the-file-may-renew-or-release-it).
   - Returns:
     - 204 on success
@@ -196,7 +196,7 @@ candidates = await self._interrogation_queue.get_claimable_files(
 file = random.choice(candidates)
 claimed_file = file.model_copy(
     update={
-        "leased_until": now + timedelta(seconds=LEASE_SECONDS),
+        "leased_until": now + timedelta(seconds=self._config.lease_duration_seconds),
         "leased_by": claimant_id,
         "claimed_at": now,
         "times_claimed": file.times_claimed + 1,
@@ -238,10 +238,10 @@ FIS names `leased_by` in its warnings, so an operator can match a lease to the l
 
 ### The lease duration and renewal
 
-A lease lasts `LEASE_SECONDS`, a constant of 22 minutes in FIS, counted from the claim or from the latest renewal.
+A lease lasts `lease_duration_seconds`, a FIS setting with a default of 22 minutes, counted from the claim or from the latest renewal.
 While DHFS works on a file, a background task renews the lease every `LEASE_RENEWAL_INTERVAL_SECONDS`, a constant of 4 minutes in DHFS.
 [ADR-0050](../adrs/adr-0050-dhfs-instances-coordinate-through-file-leases.md#decision) gives the reasons for both values.
-The two constants live in different services, so comment each with a reference to the other: the lease must stay several renewal intervals long.
+The two values live in different services, so the setting's description names the DHFS renewal interval: the lease must stay several renewal intervals long.
 
 The renewal task runs from the start of a file's interrogation until just before the report:
 
@@ -322,23 +322,24 @@ All on FIS:
 
 | Setting | Type | Default | Purpose |
 |---|---|---|---|
+| `lease_duration_seconds` | int | 1320 | How long a claim or a renewal leases a file; at least 240, one DHFS renewal interval. |
 | `max_lease_hold_seconds` | int | 259200 | Upper bound on how long one claim can be kept alive through renewals. |
 | `claim_backoff_base_seconds` | int | 60 | First backoff after a release. |
 | `claim_backoff_cap_seconds` | int | 3600 | Upper bound on the backoff. |
 
-The lease length is a constant, not a setting ([ADR-0050](../adrs/adr-0050-dhfs-instances-coordinate-through-file-leases.md#decision)).
+Leave `lease_duration_seconds` at its default, which survives four failed renewals ([ADR-0050](../adrs/adr-0050-dhfs-instances-coordinate-through-file-leases.md#decision)).
 Set `max_lease_hold_seconds` to the longest single interrogation the team expects, since a stuck but live instance parks its file for that long.
 
 ### Known limitations
 
 | Cause | Cost | Bound |
 |---|---|---|
-| A claim response is lost after the write, or a 500 is retried | One to three files leased to no instance; the pacing change makes claims, and so lost ones, far more frequent | One lease, 22 minutes |
+| A claim response is lost after the write, or a 500 is retried | One to three files leased to no instance; the pacing change makes claims, and so lost ones, far more frequent | One lease, 22 minutes by default |
 | An instance stops or restarts mid-file: SIGTERM in a rolling update, SIGKILL, an OOM kill or a node failure | Its file waits; its multipart upload stays orphaned, as today: DHFS has no SIGTERM handler, so no `finally` runs | One lease per stopped instance, also when every instance of a hub restarts at once |
 | An interrogation hangs while its renewal task keeps running | Its file waits, since FIS cannot tell it from an instance working on a very large file | `max_lease_hold_seconds`, 72 hours by default |
 | One claim per file and immediate re-polling ([ADR-0050](../adrs/adr-0050-dhfs-instances-coordinate-through-file-leases.md#consequences)) | One claim per file instead of one GET per batch, plus one renewal every 4 minutes per working instance | One claim per file, as FIS already takes one report per file |
 | A DHFS that predates leases lists through the GET and ignores leases ([ADR-0050](../adrs/adr-0050-dhfs-instances-coordinate-through-file-leases.md#consequences)) | During a hub's rolling update, the old pod can re-encrypt a file the new pod claimed, as two instances do today | The overlap of old and new pods in that rolling update |
-| `report_success` catches a `CentralAPIError`, and DHFS stops renewing | The file waits for its lease to expire instead of the next poll | One lease, 22 minutes, up from one poll interval |
+| `report_success` catches a `CentralAPIError`, and DHFS stops renewing | The file waits for its lease to expire instead of the next poll | One lease, 22 minutes by default, up from one poll interval |
 | Between `complete_upload` and FIS accepting the report, `check_if_removable` answers `True` for the re-encrypted object | A concurrent cleanup run deletes the object; each working instance exposes one | Unbounded until the optional minimum object age in `S3Cleaner` |
 | `handle_interrogation_report` has no state guard, as today | A success report after a cancellation still publishes `interrogation_success` | Unchanged by leases; more instances make the window easier to hit |
 

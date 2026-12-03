@@ -167,7 +167,7 @@ class InterrogationHandlerPort(ABC):
     async def renew_lease(
         self, *, storage_alias: str, file_id: UUID4, claimant_id: UUID4
     ) -> None:
-        """Extend the caller's lease on a file to `LEASE_SECONDS` from now.
+        """Extend the caller's lease on a file to `lease_duration_seconds` from now.
 
         This works after the lease has run out too, as long as no other claimant has
         claimed the file since. Only `leased_until` changes.

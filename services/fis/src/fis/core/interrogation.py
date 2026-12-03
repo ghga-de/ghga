@@ -28,7 +28,6 @@ from pydantic import UUID4, SecretBytes
 from fis.config import Config
 from fis.constants import (
     CLAIM_CANDIDATE_COUNT,
-    LEASE_SECONDS,
     MAX_FILES_PER_REQUEST,
 )
 from fis.core import models
@@ -554,7 +553,8 @@ class InterrogationHandler(InterrogationHandlerPort):
                 # B) Leasing doesn't constitute a state change
                 claimed_file = file.model_copy(
                     update={
-                        "leased_until": claim_time + timedelta(seconds=LEASE_SECONDS),
+                        "leased_until": claim_time
+                        + timedelta(seconds=self._config.lease_duration_seconds),
                         "leased_by": claimant_id,
                         "claimed_at": claim_time,
                         "times_claimed": file.times_claimed + 1,
@@ -635,7 +635,7 @@ class InterrogationHandler(InterrogationHandlerPort):
     async def renew_lease(
         self, *, storage_alias: str, file_id: UUID4, claimant_id: UUID4
     ) -> None:
-        """Extend the caller's lease on a file to `LEASE_SECONDS` from now.
+        """Extend the caller's lease on a file to `lease_duration_seconds` from now.
 
         This works after the lease has run out too, as long as no other claimant has
         claimed the file since. Only `leased_until` changes.
@@ -681,7 +681,8 @@ class InterrogationHandler(InterrogationHandlerPort):
                 # Like the claim, this leaves `state_updated` alone
                 renewed_file = file.model_copy(
                     update={
-                        "leased_until": renewal_time + timedelta(seconds=LEASE_SECONDS)
+                        "leased_until": renewal_time
+                        + timedelta(seconds=self._config.lease_duration_seconds)
                     }
                 )
                 await self._update_unless_changed(
