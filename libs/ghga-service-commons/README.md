@@ -64,7 +64,7 @@ A value missing from the latest read is no longer reported, so it goes absent ra
 To keep it visible, return an explicit 0 for it.
 
 The metric name is prefixed with `METRIC_NAMESPACE`, e.g. `dlqs.dead_letters` becomes `ghga.dlqs.dead_letters`, which Prometheus shows as `ghga_dlqs_dead_letters`.
-A name that already carries the prefix raises a `ValueError`.
+A name that already starts with it, followed by `.`, `_`, `-` or nothing, raises a `ValueError`, since Prometheus would show the prefix twice.
 
 The values only leave the process once a `MeterProvider` is set, e.g. by hexkit's `configure_opentelemetry` with `enable_otel_metrics`.
 

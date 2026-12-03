@@ -252,7 +252,16 @@ async def test_same_name_in_other_case_raises():
                 pass
 
 
-@pytest.mark.parametrize("name", ["ghga.test.items", "GHGA.test.items"])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "ghga.test.items",
+        "GHGA.test.items",
+        "ghga_test.items",
+        "ghga-test.items",
+        "ghga",
+    ],
+)
 async def test_prefixed_name_raises(name: str):
     """A name that already carries the prefix is refused, in any case."""
     fake, meter = new_meter()

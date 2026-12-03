@@ -22,6 +22,7 @@ Until then the OpenTelemetry API records into a no-op meter.
 
 import asyncio
 import logging
+import re
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
 from contextlib import asynccontextmanager, suppress
@@ -34,9 +35,14 @@ __all__ = ["METRIC_NAMESPACE", "AttributeValue", "GaugeReading", "refresh_gauge"
 
 log = logging.getLogger(__name__)
 
-# Put in front of the name of every metric GHGA defines, to tell them apart from the
-# metrics of libraries and auto-instrumentation, which keep their standard names
+# Goes in front of the name of every metric GHGA defines, to tell them apart from the
+# metrics of libraries and auto-instrumentation, which keep their standard names.
+# refresh_gauge adds it; counters and histograms must name it themselves.
 METRIC_NAMESPACE = "ghga"
+
+# Prometheus turns "." and "-" into "_", so "ghga_x" and "ghga-x" would show with the
+# prefix twice just like "ghga.x"; a bare "ghga" would too
+_PREFIXED_NAME = re.compile(rf"{METRIC_NAMESPACE}([._-]|$)", re.IGNORECASE)
 
 AttributeValue = str | bool | int | float
 
@@ -103,8 +109,8 @@ async def refresh_gauge(  # noqa: PLR0913
     of showing an outdated value. After the context closes it reports nothing either.
 
     The metric name is prefixed with `METRIC_NAMESPACE`, e.g. `dlqs.dead_letters`
-    becomes `ghga.dlqs.dead_letters`. A name that already carries the prefix raises
-    a `ValueError`.
+    becomes `ghga.dlqs.dead_letters`. A name that already starts with it, followed
+    by `.`, `_`, `-` or nothing, raises a `ValueError`.
 
     Each name can be used once per meter and process, ignoring case: OpenTelemetry
     cannot remove a gauge, so a second gauge with the same name would never report,
@@ -123,7 +129,7 @@ async def refresh_gauge(  # noqa: PLR0913
         meter: The meter to create the gauge with; defaults to one from the global
             MeterProvider.
     """
-    if re.match(rf"{METRIC_NAMESPACE}([._-]|$)", name, re.IGNORECASE):
+    if _PREFIXED_NAME.match(name):
         raise ValueError(
             f"The gauge name {name!r} must not start with {METRIC_NAMESPACE!r},"
             + " which is added to it"
