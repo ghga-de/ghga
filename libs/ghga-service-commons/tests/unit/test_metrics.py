@@ -259,6 +259,7 @@ async def test_same_name_in_other_case_raises():
         "GHGA.test.items",
         "ghga_test.items",
         "ghga-test.items",
+        "ghga/test.items",
         "ghga",
     ],
 )
