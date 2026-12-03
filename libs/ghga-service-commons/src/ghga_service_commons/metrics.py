@@ -123,7 +123,7 @@ async def refresh_gauge(  # noqa: PLR0913
         meter: The meter to create the gauge with; defaults to one from the global
             MeterProvider.
     """
-    if name.lower().startswith(f"{METRIC_NAMESPACE}."):
+    if re.match(rf"{METRIC_NAMESPACE}([._-]|$)", name, re.IGNORECASE):
         raise ValueError(
             f"The gauge name {name!r} must not start with {METRIC_NAMESPACE!r},"
             + " which is added to it"
