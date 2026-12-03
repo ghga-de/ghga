@@ -26,6 +26,7 @@ import logging
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from functools import partial
 from math import ceil
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -45,6 +46,7 @@ from dhfs.core.verifier import (
     run_dhfs_verification,
 )
 from hexkit.providers.s3.testutils import S3Fixture
+from tests.fixtures.central_api import CentralApiMock, get_mocked_httpx_client
 from tests.fixtures.utils import (
     DHFS_CRYPT4GH_PUBLIC_KEY_PATH,
     get_crypt4gh_private_key,
@@ -149,6 +151,34 @@ async def test_real_interrogator_processes_the_dummy_file(
         bucket_id=verifier_fixture.config.interrogation_bucket_id,
         object_id=str(INTERROGATION_OBJECT_ID),
     )
+
+
+async def test_verify_sends_no_lease_calls(
+    verifier_fixture: VerifierFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+):
+    """A verify run claims, renews and releases nothing at the Central API, so no
+    real file is leased to an instance that isn't working on it.
+    """
+    # Renewals fall due every millisecond, so a run that sent them would send many
+    monkeypatch.setattr("dhfs.core.interrogator.LEASE_RENEWAL_INTERVAL_SECONDS", 0.001)
+
+    # Central API calls go to the mock, and S3 calls to the testcontainer
+    central_api = CentralApiMock(config=verifier_fixture.config)
+    mocked_client_factory = partial(
+        get_mocked_httpx_client, central_api=central_api, passthrough=True
+    )
+
+    with (
+        patch("dhfs.inject.get_configured_httpx_client", mocked_client_factory),
+        caplog.at_level(logging.INFO, logger="dhfs.core.verifier"),
+    ):
+        await run_dhfs_verification(verifier_fixture.config, file_size=SMALL_FILE_SIZE)
+
+    # The dummy file was processed without one call reaching the Central API
+    assert "File processing succeeded." in caplog.messages
+    assert central_api.requests == []
 
 
 async def test_inconclusive_run_names_the_cause(verifier_fixture: VerifierFixture):

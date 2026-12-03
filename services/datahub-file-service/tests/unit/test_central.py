@@ -56,6 +56,7 @@ from tests.fixtures.utils import (
 pytestmark = pytest.mark.asyncio()
 
 CLAIMANT_ID = uuid4()
+REFUSAL_REASON = "The caller no longer holds the lease."
 
 
 def make_interrogation_success_report(storage_alias: str) -> InterrogationReport:
@@ -260,17 +261,35 @@ async def test_claim_file(central_client: CentralClient, central_api: CentralApi
 @pytest.mark.parametrize(
     "status_code", [404, 409], ids=["file_unknown", "renewal_refused"]
 )
+@pytest.mark.parametrize(
+    "body, expected_reason",
+    [
+        ({"detail": REFUSAL_REASON}, REFUSAL_REASON),
+        (None, "The response did not say why."),
+        ({"unexpected": "shape"}, "The response did not say why."),
+    ],
+    ids=["reason_given", "no_body", "no_detail"],
+)
 async def test_refused_renewal_handling(
-    central_client: CentralClient, central_api: CentralApiMock, status_code: int
+    central_client: CentralClient,
+    central_api: CentralApiMock,
+    status_code: int,
+    body: dict | None,
+    expected_reason: str,
 ):
-    """Test that a 404 or 409 on renewal raises a RenewalRefusedError, so the caller
-    stops working on the file: FIS no longer knows the file, or won't renew its lease
+    """Test that a 404 or 409 on renewal raises a RenewalRefusedError carrying the
+    reason from the response, so the caller can log it and stop working on the file:
+    FIS no longer knows the file, or won't renew its lease
     """
-    # FIS refuses the renewal
-    central_api.on_renew_lease = respond(status_code)
+    # FIS refuses the renewal, with or without saying why
+    central_api.on_renew_lease = respond(status_code, json=body)
 
-    with pytest.raises(CentralClient.RenewalRefusedError):
+    with pytest.raises(CentralClient.RenewalRefusedError) as exc_info:
         await central_client.renew_lease(file_id=uuid4())
+
+    # The reason reaches the error, and its message
+    assert exc_info.value.reason == expected_reason
+    assert expected_reason in str(exc_info.value)
 
 
 async def test_claimant_id_in_lease_calls(
