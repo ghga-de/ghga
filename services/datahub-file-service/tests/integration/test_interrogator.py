@@ -938,10 +938,30 @@ def _recording_aborts(interrogator: Interrogator) -> Generator[list[str]]:
         yield aborted
 
 
-async def _download_forever(ctx) -> bytes:
-    """Stand in for `_download_part` with a download that never finishes."""
-    await asyncio.Event().wait()
-    raise AssertionError("unreachable")
+@contextmanager
+def _refusing_renewals_once_downloading(
+    joint_fixture: JointFixture, *, status_code: int, json: dict | None = None
+) -> Generator[None]:
+    """Accept renewals until a part download begins, then refuse them.
+
+    The multipart upload exists by then, so there is something to abort, and the
+    download never finishes, so only the refusal can end the work.
+    """
+    downloading = asyncio.Event()
+
+    async def download_forever(ctx) -> bytes:
+        downloading.set()
+        await asyncio.Event().wait()
+        raise AssertionError("unreachable")
+
+    def renew(_: httpx2.Request) -> httpx2.Response:
+        if downloading.is_set():
+            return httpx2.Response(status_code, json=json)
+        return httpx2.Response(204)
+
+    joint_fixture.central_api.on_renew_lease = renew
+    with patch.object(joint_fixture.interrogator, "_download_part", download_forever):
+        yield
 
 
 async def test_lease_is_renewed_until_the_report(
@@ -1009,15 +1029,12 @@ async def test_refused_renewal_stops_the_interrogation(
     [file_upload] = await _stage_files(joint_fixture, count=1)
     interrogator = cast(Interrogator, joint_fixture.interrogator)
 
-    # FIS refuses the first renewal
-    joint_fixture.central_api.on_renew_lease = respond(
-        409, json={"detail": REFUSAL_REASON}
-    )
-
-    # The download never finishes, so only the refusal can end the work
+    # FIS refuses the first renewal after a part download began
     with (
         _recording_aborts(interrogator) as aborted,
-        patch.object(interrogator, "_download_part", _download_forever),
+        _refusing_renewals_once_downloading(
+            joint_fixture, status_code=409, json={"detail": REFUSAL_REASON}
+        ),
         caplog.at_level("WARNING"),
     ):
         async with asyncio.timeout(TEST_TIMEOUT_SECONDS):
@@ -1095,13 +1112,10 @@ async def test_outdated_dhfs_stops_on_renewal(
     await _stage_files(joint_fixture, count=1)
     interrogator = cast(Interrogator, joint_fixture.interrogator)
 
-    # FIS rejects this version of DHFS on the first renewal
-    joint_fixture.central_api.on_renew_lease = respond(426)
-
-    # The download never finishes, so only the rejection can end the work
+    # FIS rejects this version of DHFS on the first renewal after a part download began
     with (
         _recording_aborts(interrogator) as aborted,
-        patch.object(interrogator, "_download_part", _download_forever),
+        _refusing_renewals_once_downloading(joint_fixture, status_code=426),
     ):
         async with asyncio.timeout(TEST_TIMEOUT_SECONDS):
             with pytest.raises(InterrogatorPort.CriticalError):
