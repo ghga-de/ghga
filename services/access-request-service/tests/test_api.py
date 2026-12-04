@@ -366,6 +366,20 @@ async def test_create_access_request_without_note(
     assert response.json()["request_text"] == ""
 
 
+async def test_create_access_request_with_unknown_form_key(
+    rest: RestFixture, auth_headers_doe: dict[str, str]
+):
+    """Test that an access request whose form has an unknown key is rejected."""
+    form = form_with(FULL_FORM, "project", motto="Share data")
+    response = await rest.rest_client.post(
+        "/access-requests",
+        json={**CREATION_DATA, "form": form},
+        headers=auth_headers_doe,
+    )
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["type"] == "extra_forbidden"
+
+
 async def test_create_access_request_with_invalid_form(
     rest: RestFixture, auth_headers_doe: dict[str, str]
 ):

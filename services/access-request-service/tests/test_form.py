@@ -358,3 +358,15 @@ def test_missing_answer_is_rejected_by_schema():
     """An answer the schema requires cannot be left out."""
     error = creation_errors(form=form_with(MINIMAL_FORM, "project", aims=None))
     assert error and "form.project.aims" in error
+
+
+def test_unknown_answer_is_rejected():
+    """A key the form does not know is rejected, also in a nested section."""
+    form = form_with(FULL_FORM, "project", motto="Share data")
+    error = creation_errors(form=form)
+    assert error and "form.project.motto" in error
+    form = form_with(
+        FULL_FORM, "data_handling", dpo={"name": "A", "email": "a@b.de", "phone": "1"}
+    )
+    error = creation_errors(form=form)
+    assert error and "form.data_handling.dpo.phone" in error

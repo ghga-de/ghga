@@ -321,6 +321,7 @@ components:
           $ref: '#/components/schemas/DataLocation'
           description: Where the data will be stored and analysed
         security_confirmed:
+          default: false
           description: Whether the requester confirmed encryption at rest and the
             access limits
           title: Security Confirmed
@@ -328,7 +329,6 @@ components:
       required:
       - location
       - environment
-      - security_confirmed
       - has_data_protection_concept
       - dpo
       - it_security
@@ -495,6 +495,7 @@ components:
           description: Details on the purpose, required if the purpose is OTHER
           title: Purpose Details
         reporting_consent:
+          default: false
           description: Whether GHGA may use the title, institution and lay summary
             in reports about GHGA
           title: Reporting Consent
@@ -508,7 +509,6 @@ components:
       - aims
       - analysis
       - lay_summary
-      - reporting_consent
       - purpose
       - commercial
       title: AccessRequestProject
