@@ -133,6 +133,12 @@ components:
           format: email
           title: Email
           type: string
+        form:
+          anyOf:
+          - $ref: '#/components/schemas/AccessRequestForm'
+          - type: 'null'
+          description: The answers to the access request form, absent for requests
+            made before the form existed
         full_user_name:
           description: The requester's full name including academic title
           title: Full User Name
@@ -156,6 +162,19 @@ components:
           description: ID of the IVA to be used for this request, but this can also
             be specified later
           title: Iva Id
+        iva_type:
+          anyOf:
+          - $ref: '#/components/schemas/IvaType'
+          - type: 'null'
+          description: Type of the IVA, as it was when the request was made or the
+            IVA was changed
+        iva_value:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Value of the IVA, as it was when the request was made or the
+            IVA was changed
+          title: Iva Value
         note_to_requester:
           anyOf:
           - type: string
@@ -168,7 +187,9 @@ components:
           title: Request Created
           type: string
         request_text:
-          description: Text note submitted with the request
+          default: ''
+          description: Note from the requester to the Data Access Committee, empty
+            if the requester left none
           title: Request Text
           type: string
         status:
@@ -197,7 +218,6 @@ components:
       - user_id
       - dataset_id
       - email
-      - request_text
       - access_starts
       - access_ends
       - dataset_title
@@ -209,7 +229,10 @@ components:
       type: object
     AccessRequestCreationData:
       additionalProperties: false
-      description: All data necessary to create an access request.
+      description: 'All data necessary to create an access request.
+
+
+        The rules checked here apply to new requests only, not to stored ones.'
       properties:
         access_ends:
           description: Requested end date of access
@@ -231,6 +254,12 @@ components:
           format: email
           title: Email
           type: string
+        form:
+          anyOf:
+          - $ref: '#/components/schemas/AccessRequestForm'
+          - type: 'null'
+          description: The answers to the access request form, absent for requests
+            made before the form existed
         iva_id:
           anyOf:
           - format: uuid4
@@ -240,7 +269,10 @@ components:
             be specified later
           title: Iva Id
         request_text:
-          description: Text note submitted with the request
+          default: ''
+          description: Note from the requester to the Data Access Committee, empty
+            if the requester left none
+          maxLength: 1000
           title: Request Text
           type: string
         user_id:
@@ -252,10 +284,125 @@ components:
       - user_id
       - dataset_id
       - email
-      - request_text
       - access_starts
       - access_ends
       title: AccessRequestCreationData
+      type: object
+    AccessRequestDataHandling:
+      description: How the data will be handled, as given in the access request form.
+      properties:
+        cloud_provider:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: The cloud provider, if the data goes to a cloud
+          title: Cloud Provider
+        cloud_region:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: The cloud region, if the data goes to a cloud
+          title: Cloud Region
+        dpo:
+          $ref: '#/components/schemas/ContactPerson'
+          description: The data protection officer
+        environment:
+          description: Description of the computing environment
+          title: Environment
+          type: string
+        has_data_protection_concept:
+          description: Whether a data protection concept exists
+          title: Has Data Protection Concept
+          type: boolean
+        it_security:
+          $ref: '#/components/schemas/ItSecurityContact'
+          description: The IT security officer or team
+        location:
+          $ref: '#/components/schemas/DataLocation'
+          description: Where the data will be stored and analysed
+        security_confirmed:
+          description: Whether the requester confirmed encryption at rest and the
+            access limits
+          title: Security Confirmed
+          type: boolean
+      required:
+      - location
+      - environment
+      - security_confirmed
+      - has_data_protection_concept
+      - dpo
+      - it_security
+      title: AccessRequestDataHandling
+      type: object
+    AccessRequestEthics:
+      description: The ethics approval, as given in the access request form.
+      properties:
+        approval_date:
+          anyOf:
+          - format: date-time
+            type: string
+          - type: 'null'
+          description: Day of the ethics approval, as the start of that day in the
+            Europe/Berlin time zone
+          examples:
+          - '2026-03-14T23:00:00Z'
+          title: Approval Date
+        committee:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: The ethics committee that approved the project
+          title: Committee
+        reason_not_required:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Why no ethics approval is required
+          title: Reason Not Required
+        reference:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Reference number of the ethics approval
+          title: Reference
+        status:
+          $ref: '#/components/schemas/EthicsStatus'
+          description: Status of the ethics approval
+      required:
+      - status
+      title: AccessRequestEthics
+      type: object
+    AccessRequestForm:
+      description: 'The answers to the extended access request form.
+
+
+        The rules between fields, such as a disease being required for a disease-specific
+
+        purpose, are enforced by the service accepting the form, not by this schema.'
+      properties:
+        data_handling:
+          $ref: '#/components/schemas/AccessRequestDataHandling'
+          description: How the data will be handled
+        ethics:
+          $ref: '#/components/schemas/AccessRequestEthics'
+          description: The ethics approval
+        project:
+          $ref: '#/components/schemas/AccessRequestProject'
+          description: The research project
+        requester:
+          $ref: '#/components/schemas/AccessRequestRequester'
+          description: The requester and their institution
+        version:
+          default: 1
+          description: Version of the form
+          title: Version
+          type: integer
+      required:
+      - requester
+      - project
+      - ethics
+      - data_handling
+      title: AccessRequestForm
       type: object
     AccessRequestPatchData:
       additionalProperties: false
@@ -307,6 +454,124 @@ components:
           title: Ticket Id
       title: AccessRequestPatchData
       type: object
+    AccessRequestProject:
+      description: The research project, as described in the access request form.
+      properties:
+        aims:
+          description: Aims of the project
+          title: Aims
+          type: string
+        analysis:
+          description: The planned analysis of the data
+          title: Analysis
+          type: string
+        commercial:
+          description: Whether the research is commercial
+          title: Commercial
+          type: boolean
+        disease:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: The disease studied, if the purpose is disease-specific
+          title: Disease
+        keywords:
+          description: Keywords describing the project
+          items:
+            type: string
+          title: Keywords
+          type: array
+        lay_summary:
+          description: Summary of the project for laypersons
+          title: Lay Summary
+          type: string
+        purpose:
+          $ref: '#/components/schemas/ResearchPurpose'
+          description: Primary purpose of the research as a DUO code
+        purpose_details:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Details on the purpose, required if the purpose is OTHER
+          title: Purpose Details
+        reporting_consent:
+          description: Whether GHGA may use the title, institution and lay summary
+            in reports about GHGA
+          title: Reporting Consent
+          type: boolean
+        title:
+          description: Title of the project
+          title: Title
+          type: string
+      required:
+      - title
+      - aims
+      - analysis
+      - lay_summary
+      - reporting_consent
+      - purpose
+      - commercial
+      title: AccessRequestProject
+      type: object
+    AccessRequestRequester:
+      description: The requester and their institution, as given in the access request
+        form.
+      properties:
+        city:
+          description: City of the institution
+          title: City
+          type: string
+        country:
+          description: Country of the institution as ISO 3166-1 alpha-2 code
+          examples:
+          - DE
+          - ES
+          - GB
+          title: Country
+          type: string
+        department:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Department or group within the institution
+          title: Department
+        institution:
+          $ref: '#/components/schemas/Institution'
+          description: Institution of the requester
+        is_responsible_investigator:
+          description: Whether the requester is the responsible investigator
+          title: Is Responsible Investigator
+          type: boolean
+        orcid:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: ORCID iD of the requester
+          examples:
+          - 0000-0002-1825-0097
+          title: Orcid
+        postcode:
+          description: Postcode of the institution
+          title: Postcode
+          type: string
+        responsible_investigator:
+          anyOf:
+          - $ref: '#/components/schemas/ContactPerson'
+          - type: 'null'
+          description: The responsible investigator, if not the requester
+        street:
+          description: Street address of the institution
+          title: Street
+          type: string
+      required:
+      - institution
+      - street
+      - postcode
+      - city
+      - country
+      - is_responsible_investigator
+      title: AccessRequestRequester
+      type: object
     AccessRequestStatus:
       description: The status of an access request.
       enum:
@@ -314,6 +579,98 @@ components:
       - denied
       - pending
       title: AccessRequestStatus
+      type: string
+    ContactPerson:
+      description: A person named as a contact in an access request form.
+      properties:
+        email:
+          description: E-mail address of the person
+          format: email
+          title: Email
+          type: string
+        name:
+          description: Full name of the person
+          title: Name
+          type: string
+      required:
+      - name
+      - email
+      title: ContactPerson
+      type: object
+    DataLocation:
+      description: Where the requested data will be stored and analysed.
+      enum:
+      - hpc
+      - workstation
+      - cloud
+      - other
+      title: DataLocation
+      type: string
+    EthicsStatus:
+      description: The status of the ethics approval for a research project.
+      enum:
+      - approved
+      - applied
+      - not_required
+      title: EthicsStatus
+      type: string
+    Institution:
+      description: The institution of the requester.
+      properties:
+        name:
+          description: Name of the institution
+          title: Name
+          type: string
+        ror_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: ROR ID of the institution, if it was picked from the ROR registry
+          examples:
+          - https://ror.org/04cdgtt98
+          title: Ror Id
+      required:
+      - name
+      title: Institution
+      type: object
+    ItSecurityContact:
+      description: The IT security contact, which can be a team without a personal
+        name.
+      properties:
+        email:
+          description: E-mail address of the person or team
+          format: email
+          title: Email
+          type: string
+        name:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Name of the person or team, if given
+          title: Name
+      required:
+      - email
+      title: ItSecurityContact
+      type: object
+    IvaType:
+      description: The type of IVA
+      enum:
+      - Phone
+      - Fax
+      - PostalAddress
+      - InPerson
+      title: IvaType
+      type: string
+    ResearchPurpose:
+      description: The primary purpose of the research, as a Data Use Ontology (DUO)
+        code.
+      enum:
+      - DS
+      - HMB
+      - POA
+      - MDS
+      - OTHER
+      title: ResearchPurpose
       type: string
     VerificationSmsData:
       additionalProperties: false

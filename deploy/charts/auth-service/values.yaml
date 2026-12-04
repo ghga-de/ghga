@@ -262,7 +262,8 @@ authorizationPolicy:
     - methods:
       - GET
       paths:
-      - "/download-access/grants"
+      - /download-access/grants
+      - /download-access/users/{*}/ivas/{*}
     - methods:
       - DELETE
       paths:

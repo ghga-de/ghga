@@ -21,7 +21,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Path, Query, Response
 from fastapi.exceptions import HTTPException
-from pydantic import UUID4
+from pydantic import UUID4, ValidationError
 
 from ars.adapters.inbound.fastapi_ import dummies
 from ars.adapters.inbound.fastapi_.auth import StewardAuthContext, UserAuthContext
@@ -34,10 +34,39 @@ from ars.core.models import (
     VerificationSmsData,
     VerificationSmsResult,
 )
+from hexkit.protocols.dao import PreconditionFailedError
 
 __all__ = ["router"]
 
 log = logging.getLogger(__name__)
+
+
+def log_unexpected_error(message: str, exc: Exception) -> None:
+    """Log an unexpected error without the personal data it may carry.
+
+    A pydantic ValidationError prints the values it rejected, which can be
+    answers to the access request form about third persons. For such an error,
+    also as the cause of another one, log only where the data was invalid and
+    no traceback, which would print the error. The same holds for a failed
+    precondition, which prints the whole stored request it expected.
+    """
+    error: BaseException | None = exc
+    while error is not None:
+        if isinstance(error, PreconditionFailedError):
+            log.error("%s: the access request kept changing concurrently", message)
+            return
+        if isinstance(error, ValidationError):
+            locations = sorted(
+                {
+                    ".".join(map(str, detail["loc"]))
+                    for detail in error.errors(include_input=False, include_url=False)
+                }
+            )
+            log.error("%s: invalid data at %s", message, ", ".join(locations))
+            return
+        error = error.__cause__ or error.__context__
+    log.error("%s: %s", message, exc, exc_info=True)
+
 
 router = APIRouter()
 
@@ -86,10 +115,13 @@ async def create_access_request(
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except repository.DatasetNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except repository.AccessRequestInvalidDuration as exc:
+    except (
+        repository.AccessRequestInvalidDuration,
+        repository.AccessRequestInvalidIva,
+    ) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception as exc:
-        log.error("Could not create access request: %s", exc, exc_info=True)
+        log_unexpected_error("Could not create access request", exc)
         raise HTTPException(
             status_code=500, detail="Access request could not be created."
         ) from exc
@@ -153,7 +185,7 @@ async def get_access_requests(
     except repository.AccessRequestAuthorizationError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except repository.AccessRequestError as exc:
-        log.error("Could not get access requests: %s", exc)
+        log_unexpected_error("Could not get access requests", exc)
         raise HTTPException(
             status_code=500, detail="Access requests could not be fetched."
         ) from exc
@@ -197,7 +229,7 @@ async def get_access_request(
     except repository.AccessRequestNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except Exception as exc:
-        log.error("Could not get access request: %s", exc, exc_info=True)
+        log_unexpected_error("Could not get access request", exc)
         raise HTTPException(
             status_code=500, detail="Access request could not be fetched."
         ) from exc
@@ -242,6 +274,7 @@ async def patch_access_request(
     except (
         repository.AccessRequestClosed,
         repository.AccessRequestMissingIva,
+        repository.AccessRequestInvalidIva,
         repository.AccessRequestInvalidDuration,
     ) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -251,7 +284,7 @@ async def patch_access_request(
             status_code=500, detail="Access request could not be modified."
         ) from exc
     except Exception as exc:
-        log.error("Could not modify access request: %s", exc, exc_info=True)
+        log_unexpected_error("Could not modify access request", exc)
         raise HTTPException(
             status_code=500, detail="Access request could not be modified."
         ) from exc
@@ -297,7 +330,7 @@ async def send_verification_sms(
     except repository.AccessRequestClosed as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception as exc:
-        log.error("Could not send verification SMS: %s", exc, exc_info=True)
+        log_unexpected_error("Could not send verification SMS", exc)
         raise HTTPException(
             status_code=500, detail="Verification SMS could not be sent."
         ) from exc

@@ -17,6 +17,7 @@
 
 from datetime import UTC, datetime, timedelta
 from time import sleep
+from typing import Any
 
 from ghga_service_commons.utils.utc_dates import now_as_utc
 
@@ -34,6 +35,68 @@ from .conftest import (
 )
 
 scenarios("../features/400_access_request.feature")
+
+# The answers to the access request form, with every follow-up question triggered
+ACCESS_REQUEST_FORM: dict[str, Any] = {
+    "version": 1,
+    "requester": {
+        "institution": {
+            "name": "German Cancer Research Center",
+            "ror_id": "https://ror.org/04cdgtt98",
+        },
+        "department": "Division of Genome Research",
+        "street": "Im Neuenheimer Feld 280",
+        "postcode": "69120",
+        "city": "Heidelberg",
+        "country": "DE",
+        "is_responsible_investigator": False,
+        "responsible_investigator": {
+            "name": "Prof. Dr. Erika Example",
+            "email": "erika.example@uni-example.de",
+        },
+        "orcid": "0000-0002-1825-0097",
+    },
+    "project": {
+        "title": "Germline variants and response to chemotherapy",
+        "aims": "Find germline variants associated with complete response.",
+        "analysis": "Association tests, with the results published.",
+        "keywords": ["germline variants", "chemotherapy"],
+        "lay_summary": "We look for inherited differences that change how tumours"
+        " respond to chemotherapy.",
+        "reporting_consent": True,
+        "purpose": "DS",
+        "disease": "breast cancer (MONDO:0007254)",
+        "commercial": False,
+    },
+    "ethics": {
+        "status": "approved",
+        "committee": "Ethics Committee of the Medical Faculty Heidelberg",
+        "approval_date": "2026-03-14T23:00:00Z",
+        "reference": "S-123/2026",
+    },
+    "data_handling": {
+        "location": "cloud",
+        "cloud_provider": "de.NBI Cloud",
+        "cloud_region": "Heidelberg",
+        "environment": "Encrypted virtual machine with 64 cores and 512 GB RAM.",
+        "security_confirmed": True,
+        "has_data_protection_concept": True,
+        "dpo": {"name": "Dr. Data Protector", "email": "dpo@uni-example.de"},
+        "it_security": {"name": "IT Security Team", "email": "it@uni-example.de"},
+    },
+}
+
+
+def contains_answers(actual: Any, expected: Any) -> bool:
+    """Check that the actual answers contain the expected ones.
+
+    The service also returns the optional answers that were left out, as None.
+    """
+    if isinstance(expected, dict):
+        return isinstance(actual, dict) and all(
+            contains_answers(actual.get(key), value) for key, value in expected.items()
+        )
+    return actual == expected
 
 
 @when(
@@ -61,6 +124,7 @@ def request_access_for_dataset(full_name: str, alias: str, fixtures: JointFixtur
         "request_text": "Can I access the test dataset?",
         "access_starts": date_now.isoformat(),
         "access_ends": (date_now + timedelta(days=365)).isoformat(),
+        "form": ACCESS_REQUEST_FORM,
     }
 
     return fixtures.http.post(url, headers=headers, json=data)
@@ -171,6 +235,16 @@ def user_has_access_to_datasets(fixtures: JointFixture, allowed_requests):
         if dataset["accession"] in requested_datasets
     }
     fixtures.state.set_state("datasets users can access", datasets_with_access)
+
+
+@then(parse('the request for dataset "{alias}" holds the form answers'))
+def request_holds_form_answers(alias: str, fixtures: JointFixture, requests):
+    datasets = fixtures.state.get_state("all available datasets")
+    assert alias in datasets
+    dataset_id = datasets[alias]["accession"]
+    requests = [request for request in requests if request["dataset_id"] == dataset_id]
+    assert len(requests) == 1
+    assert contains_answers(requests[0]["form"], ACCESS_REQUEST_FORM)
 
 
 @then(parse('the "{field}" of the request for dataset "{alias}" is "{value}"'))

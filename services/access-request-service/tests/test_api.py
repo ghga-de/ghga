@@ -22,12 +22,14 @@ from uuid import uuid4
 
 import pytest
 
+from ghga_event_schemas.pydantic_ import AccessRequestForm
 from ghga_service_commons.http.mock_api import respond
 from hexkit.custom_types import JsonObject
 from hexkit.providers.mongodb.testutils import MongoDbFixture
 from hexkit.utils import now_utc_ms_prec
 from tests.fixtures import RestFixture
-from tests.fixtures.access_grants import AccessGrantsMock
+from tests.fixtures.access_grants import IVA, AccessGrantsMock
+from tests.fixtures.forms import FULL_FORM, form_with
 
 pytestmark = pytest.mark.asyncio()
 
@@ -161,7 +163,26 @@ async def test_create_access_request(
     assert payload["dataset_description"] == DATASET_DESCRIPTION
     assert payload["dac_alias"] == DAC_ALIAS
     assert payload["dac_email"] == DAC_EMAIL
+    assert payload["iva_type"] == IVA["type"]
+    assert payload["iva_value"] == IVA["value"]
     assert recorded_event.type_ == "upserted"
+
+
+async def test_create_access_request_with_iva_of_somebody_else(
+    rest: RestFixture, auth_headers_doe: dict[str, str], access_grants: AccessGrantsMock
+):
+    """Test that a request naming an IVA of another user is rejected."""
+    access_grants.on_get_iva = respond(404, json={"detail": "The IVA was not found."})
+    kafka = rest.kafka
+    topic = rest.config.access_request_topic
+    async with kafka.record_events(in_topic=topic) as recorder:
+        response = await rest.rest_client.post(
+            "/access-requests", json=CREATION_DATA, headers=auth_headers_doe
+        )
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == "The IVA does not belong to the requester"
+    assert not recorder.recorded_events
 
 
 async def test_get_access_request(
@@ -191,6 +212,8 @@ async def test_get_access_request(
     assert request["id"] == access_request_id
     assert request["user_id"] == ID_OF_JOHN_DOE
     assert request["iva_id"] == SOME_IVA_ID
+    assert request["iva_type"] == IVA["type"]
+    assert request["iva_value"] == IVA["value"]
     assert request["dataset_id"] == "DS001"
     assert request["status"] == "pending"
 
@@ -288,6 +311,77 @@ async def test_create_access_request_that_is_too_long(
     )
     assert response.status_code == 422
     assert response.json()["detail"] == "Access end date is invalid"
+
+
+async def test_create_access_request_with_form(
+    rest: RestFixture, auth_headers_doe: dict[str, str]
+):
+    """Test that the form is stored, returned and published with the request."""
+    client = rest.rest_client
+    kafka = rest.kafka
+    topic = rest.config.access_request_topic
+    async with kafka.record_events(in_topic=topic) as recorder:
+        response = await client.post(
+            "/access-requests",
+            json={**CREATION_DATA, "form": FULL_FORM},
+            headers=auth_headers_doe,
+        )
+    assert response.status_code == 201
+    access_request_id = response.json()
+    # the form as returned, with the optional answers that were left out
+    full_form = AccessRequestForm.model_validate(FULL_FORM).model_dump(mode="json")
+
+    response = await client.get(
+        f"/access-requests/{access_request_id}", headers=auth_headers_doe
+    )
+    assert response.status_code == 200
+    assert response.json()["form"] == full_form
+
+    assert len(recorder.recorded_events) == 1
+    payload = recorder.recorded_events[0].payload
+    # compared as models, since the event writes UTC as +00:00 and the API as Z
+    assert AccessRequestForm.model_validate(
+        payload["form"]
+    ) == AccessRequestForm.model_validate(FULL_FORM)
+    assert payload["iva_id"] == SOME_IVA_ID
+
+
+async def test_create_access_request_without_note(
+    rest: RestFixture, auth_headers_doe: dict[str, str]
+):
+    """Test that the note to the DAC can be left out."""
+    client = rest.rest_client
+    data = {**CREATION_DATA, "form": FULL_FORM}
+    del data["request_text"]
+    response = await client.post(
+        "/access-requests", json=data, headers=auth_headers_doe
+    )
+    assert response.status_code == 201
+    access_request_id = response.json()
+
+    response = await client.get(
+        f"/access-requests/{access_request_id}", headers=auth_headers_doe
+    )
+    assert response.status_code == 200
+    assert response.json()["request_text"] == ""
+
+
+async def test_create_access_request_with_invalid_form(
+    rest: RestFixture, auth_headers_doe: dict[str, str]
+):
+    """Test that an access request with an invalid form is rejected."""
+    form = form_with(FULL_FORM, "data_handling", environment=" ")
+    response = await rest.rest_client.post(
+        "/access-requests",
+        json={**CREATION_DATA, "form": form},
+        headers=auth_headers_doe,
+    )
+    assert response.status_code == 422
+    assert "data_handling.environment is required" in str(response.json()["detail"])
+
+    response = await rest.rest_client.get("/access-requests", headers=auth_headers_doe)
+    assert response.status_code == 200
+    assert response.json() == []
 
 
 async def test_create_access_request_with_invalid_dataset_id(
@@ -893,7 +987,9 @@ async def test_patch_request_whose_access_period_has_passed(
     assert response.json()["detail"] == (
         "The access period has ended; set a new end date before allowing"
     )
-    assert access_grants.last_request is None
+    # no grant was requested, the last call was the IVA lookup at creation
+    assert access_grants.last_request
+    assert access_grants.last_request.method == "GET"
 
     response = await client.patch(
         f"/access-requests/{access_request_id}",

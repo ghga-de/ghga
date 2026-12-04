@@ -36,6 +36,7 @@ from ghga_service_commons.utils.utc_dates import UTCDatetime
 from hexkit.protocols.dao import NoHitsFoundError, ResourceNotFoundError
 from hexkit.utils import now_utc_ms_prec
 
+from ...user_registry.models.ivas import IvaBasicData
 from ...user_registry.models.users import User
 from ..core.claims import (
     box_id_for_upload_access,
@@ -298,6 +299,56 @@ async def grant_download_access(  # noqa: PLR0913
     await claim_dao.insert(claim)
 
     return GrantId(id=claim.id)
+
+
+@router.get(
+    "/download-access/users/{user_id}/ivas/{iva_id}",
+    operation_id="get_user_iva",
+    tags=TAGS,
+    summary="Get an IVA of a user",
+    description="Endpoint to get the type and value of an IVA"
+    " that belongs to the given user. For internal use only.",
+    responses={
+        200: {"model": IvaBasicData, "description": "The IVA has been found."},
+        404: {"description": "The user has no IVA with this ID."},
+        422: {"description": "Validation error in submitted IDs."},
+    },
+    status_code=200,
+)
+@TRACER.start_as_current_span("access_router.get_user_iva")
+async def get_user_iva(
+    user_id: Annotated[
+        UUID4,
+        Path(
+            ...,
+            alias="user_id",
+            description="The internal ID of the user",
+        ),
+    ],
+    iva_id: Annotated[
+        UUID4,
+        Path(
+            ...,
+            alias="iva_id",
+            description="The ID of the IVA",
+        ),
+    ],
+    iva_dao: IvaDaoDependency,
+    # internal service, authorization without token via service mesh
+) -> IvaBasicData:
+    """Get the type and value of an IVA that belongs to the given user.
+
+    The access request service uses this to check the IVA chosen for a request
+    and to keep a copy of it. An IVA of another user is reported as not found.
+    Only type and value are returned, never the verification code or its state.
+    """
+    try:
+        iva = await iva_dao.get_by_id(iva_id)
+    except ResourceNotFoundError as error:
+        raise iva_not_found_error from error
+    if iva.user_id != user_id:
+        raise iva_not_found_error
+    return IvaBasicData(type=iva.type, value=iva.value)
 
 
 @router.get(
