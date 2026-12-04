@@ -25,7 +25,7 @@ export interface DatasetDetails {
   samples: Sample[];
 }
 
-interface DataAccessPolicy {
+export interface DataAccessPolicy {
   name: string;
   policy_text: string;
   policy_url?: string;

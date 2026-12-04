@@ -232,7 +232,11 @@ components:
       description: 'All data necessary to create an access request.
 
 
-        The rules checked here apply to new requests only, not to stored ones.'
+        The rules checked here apply to new requests only, not to stored ones.
+
+        A new request needs an IVA and the answers to the form, although stored
+
+        requests from before the form may lack both.'
       properties:
         access_ends:
           description: Requested end date of access
@@ -255,19 +259,13 @@ components:
           title: Email
           type: string
         form:
-          anyOf:
-          - $ref: '#/components/schemas/AccessRequestForm'
-          - type: 'null'
-          description: The answers to the access request form, absent for requests
-            made before the form existed
+          $ref: '#/components/schemas/AccessRequestForm'
+          description: The answers to the access request form
         iva_id:
-          anyOf:
-          - format: uuid4
-            type: string
-          - type: 'null'
-          description: ID of the IVA to be used for this request, but this can also
-            be specified later
+          description: ID of the IVA to be used for this request
+          format: uuid4
           title: Iva Id
+          type: string
         request_text:
           default: ''
           description: Note from the requester to the Data Access Committee, empty
@@ -282,10 +280,12 @@ components:
           type: string
       required:
       - user_id
+      - iva_id
       - dataset_id
       - email
       - access_starts
       - access_ends
+      - form
       title: AccessRequestCreationData
       type: object
     AccessRequestDataHandling:

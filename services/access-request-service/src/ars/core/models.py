@@ -113,8 +113,16 @@ class AccessRequestCreationData(AccessRequestData):
     """All data necessary to create an access request.
 
     The rules checked here apply to new requests only, not to stored ones.
+    A new request needs an IVA and the answers to the form, although stored
+    requests from before the form may lack both.
     """
 
+    iva_id: UUID4 = Field(
+        default=..., description="ID of the IVA to be used for this request"
+    )
+    form: AccessRequestForm = Field(
+        default=..., description="The answers to the access request form"
+    )
     request_text: str = Field(
         default="",
         max_length=MAX_NOTE_LENGTH,
@@ -124,12 +132,8 @@ class AccessRequestCreationData(AccessRequestData):
 
     @field_validator("form")
     @classmethod
-    def form_is_complete(
-        cls, form: AccessRequestForm | None
-    ) -> AccessRequestForm | None:
+    def form_is_complete(cls, form: AccessRequestForm) -> AccessRequestForm:
         """Validate the answers in the form and drop those that do not apply."""
-        if form is None:
-            return None
         form = normalize_form(form)
         if errors := form_errors(form):
             raise ValueError("The form is invalid: " + "; ".join(errors))

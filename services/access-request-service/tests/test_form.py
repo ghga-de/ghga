@@ -29,10 +29,12 @@ START = datetime(2026, 12, 1, tzinfo=UTC)
 
 CREATION_DATA: dict[str, Any] = {
     "user_id": "55203503-8b51-40db-957e-d1781c7fa8ab",
+    "iva_id": "fc273599-cac8-4573-81e7-acfad3bf55b8",
     "dataset_id": "DS001",
     "email": "me@john-doe.name",
     "access_starts": START,
     "access_ends": START.replace(year=2027),
+    "form": FULL_FORM,
 }
 
 
@@ -65,10 +67,17 @@ def test_orcid_check_digit(orcid: str, valid: bool):
     assert is_valid_orcid(orcid) is valid
 
 
-@pytest.mark.parametrize("form", [None, FULL_FORM, MINIMAL_FORM])
-def test_valid_creation_data(form: dict[str, Any] | None):
-    """Creation data without a form, with a full and a minimal form is valid."""
+@pytest.mark.parametrize("form", [FULL_FORM, MINIMAL_FORM])
+def test_valid_creation_data(form: dict[str, Any]):
+    """Creation data with a full and a minimal form is valid."""
     assert creation_errors(form=form) is None
+
+
+@pytest.mark.parametrize("field", ["iva_id", "form"])
+def test_iva_and_form_are_required(field: str):
+    """Creation data without an IVA or a form is invalid."""
+    error = creation_errors(**{field: None})
+    assert error and field in error
 
 
 def test_request_text_is_optional_and_limited():
