@@ -3318,6 +3318,27 @@ async def test_requeue_file_if_file_not_found(rig: JointRig):
         await rig.controller.requeue_single_file_upload(box_id=box_id, file_id=uuid4())
 
 
+async def test_cross_box_requeue(rig: JointRig):
+    """Test that requeuing a FileUpload through a box it doesn't belong to raises
+    FileUploadNotFound and leaves the FileUpload untouched.
+    """
+    # Fail a FileUpload's interrogation in one box and create a second box
+    _, file_id, _ = await _upload_and_fail(
+        rig, "test_file", "Checksum mismatch reported by FIS"
+    )
+    other_box_id = await rig.create_default_box()
+
+    # Try to requeue the FileUpload through the other box
+    with pytest.raises(UploadControllerPort.FileUploadNotFound):
+        await rig.controller.requeue_single_file_upload(
+            box_id=other_box_id, file_id=file_id
+        )
+
+    # Verify the FileUpload was not requeued
+    file_upload = await rig.file_upload_dao.get_by_id(file_id)
+    assert file_upload.state == "failed_interrogation"
+
+
 async def test_requeue_file_never_reached_inbox(rig: JointRig):
     """Test that `requeue_single_file_upload()` raises FileUploadStateError if the
     file in question never successfully finished uploading to the inbox.

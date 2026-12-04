@@ -815,7 +815,7 @@ class UploadController(UploadControllerPort):
         Raises:
         - `BoxNotFoundError` if the FileUploadBox isn't found.
         - `BoxStateError` if the box exists but is archived.
-        - `FileUploadNotFound` if the FileUpload isn't found.
+        - `FileUploadNotFound` if the FileUpload isn't found or belongs to another box.
         - `FileUploadStateError` if the FileUpload isn't in the `failed_interrogation` state.
         - `S3ObjectMissingError` if the object is unexpectedly missing from the inbox
           bucket.
@@ -825,11 +825,8 @@ class UploadController(UploadControllerPort):
         if box.state == "archived":
             raise self.BoxStateError(box_id=box_id, box_state="archived")
 
-        # Get the FileUpload
-        try:
-            file_upload = await self._file_upload_dao.get_by_id(file_id)
-        except ResourceNotFoundError as err:
-            raise self.FileUploadNotFound(file_id=file_id) from err
+        # Get the FileUpload, making sure it belongs to this box
+        file_upload = await self._get_box_file_upload(box_id=box_id, file_id=file_id)
 
         # Make sure the state is failed_interrogation
         if file_upload.state != "failed_interrogation":

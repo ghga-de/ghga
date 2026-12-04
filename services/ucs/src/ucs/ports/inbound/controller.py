@@ -378,7 +378,7 @@ class UploadControllerPort(ABC):
         Raises:
         - `BoxNotFoundError` if the FileUploadBox isn't found.
         - `BoxStateError` if the box exists but is archived.
-        - `FileUploadNotFound` if the FileUpload isn't found.
+        - `FileUploadNotFound` if the FileUpload isn't found or belongs to another box.
         - `FileUploadStateError` if the FileUpload isn't in the `failed_interrogation` state.
         - `S3ObjectMissingError` if the object is unexpectedly missing from the inbox
           bucket.
