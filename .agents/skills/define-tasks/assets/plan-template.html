@@ -407,6 +407,7 @@ tr.thread-row > td { background: var(--bg); padding-top: 0.25rem; }
 .msg.adopted { background: var(--ok-soft); border-left: 3px solid var(--ok); border-radius: 0 5px 5px 0; padding: 0.35rem 0.6rem; }
 .msg.reply.adopted { margin-left: 0.9rem; }
 .adopt-tag { margin-left: 0.4rem; vertical-align: 0.1em; }
+.claude-tag { margin-left: 0.4rem; vertical-align: 0.1em; }
 .pick-others { display: block; margin-top: 0.2rem; color: var(--muted); }
 
 /* Comment overview under the header */
@@ -1050,6 +1051,9 @@ dl.facts dd { margin: 0; }
     note(d, "Saving…");
     // One write at a time; each changes only its own decision, and a failure never blocks the next
     writes = writes.then(function () {
+      // The owner reads only listed areas, so a pick lists its person as a comment does
+      return ensureListed().catch(function () {});
+    }).then(function () {
       var write;
       if (prefExists) {
         var patch = { updatedAt: new Date().toISOString() };
@@ -1176,7 +1180,8 @@ dl.facts dd { margin: 0; }
     var text = "Refine this plan: address the open comments and my decision picks (" + pickSummary() + ").";
     var sentAt = new Date().toISOString();
     var status = store.doc("status/refine");
-    status.set({ pending: true, sentAt: sentAt, by: viewerId }).catch(function () {}).then(function () {
+    // The session acts only on the record, so a request goes out only once it is stored
+    status.set({ pending: true, sentAt: sentAt, by: viewerId, claudeThread: null }).then(function () {
       return comments.anchorFor(refineBox);
     }).then(function (anchor) {
       return comments.sendToClaude({ anchor: anchor, text: text });
@@ -1248,6 +1253,10 @@ dl.facts dd { margin: 0; }
   function rootKeyOf(c) { return c.thread ? (c.threadOwner || c.owner) + "/" + c.thread : null; }
   function byKey(key) { return pageComments.filter(function (x) { return keyOf(x) === key; })[0] || null; }
 
+  // The page makes ids of letters and digits; any other id was written outside the page, and
+  // could carry text into the owner's area through adoptedFrom or thread
+  var ID_PATTERN = /^[a-z0-9]{6,24}$/;
+
   function newId() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 10); }
 
   function readComments() {
@@ -1256,7 +1265,8 @@ dl.facts dd { margin: 0; }
       var docs = areaDocs[owner];
       Object.keys(docs).forEach(function (docId) {
         var d = docs[docId] || {};
-        if (docId.indexOf("c-") !== 0 || typeof d.point !== "string" || !pointEl(d.point)) return;
+        if (docId.indexOf("c-") !== 0 || !ID_PATTERN.test(docId.slice(2)) || typeof d.point !== "string" || !pointEl(d.point)) return;
+        if (typeof d.thread === "string" && !ID_PATTERN.test(d.thread)) return;
         var removed = d.removed === true;
         var raw = !removed && typeof d.text === "string" ? d.text.slice(0, 4000) : "";
         var text = visibleText(raw);
@@ -1394,11 +1404,22 @@ dl.facts dd { margin: 0; }
       row.appendChild(button("btn-link", "Cancel", "adopt-cancel"));
       return row;
     }
+    if (p && p.confirmingUnadopt === keyOf(c)) {
+      var n = liveReplies(adoptionOf(c) || c).length;
+      row.className = "msg-actions confirm";
+      row.appendChild(el("span", "confirm-text", "Undo adoption also deletes the " + n + (n > 1 ? " replies" : " reply") +
+        " under your copy, yours and Claude's, so a refine no longer applies them."));
+      row.appendChild(button("btn-secondary", "Undo adoption", "unadopt-confirm"));
+      row.appendChild(button("btn-link", "Cancel", "unadopt-cancel"));
+      return row;
+    }
     if (p && p.confirming === keyOf(c)) {
       row.className = "msg-actions confirm";
-      var kept = !c.thread && liveReplies(c).length > 0;
+      var kept = !c.thread && !c.adoptedFrom && liveReplies(c).length > 0;
+      var dropped = c.adoptedFrom && !c.thread ? liveReplies(c).length : 0;
       row.appendChild(el("span", "confirm-text", "Remove this comment for everyone?" +
         (kept ? " Its replies stay under a “Comment removed” line." : "") +
+        (dropped ? " This deletes your copy and the " + dropped + (dropped > 1 ? " replies" : " reply") + " under it." : "") +
         " The plan and its “What changed” list keep only the outcome, not the discussion."));
       row.appendChild(button("btn-secondary", "Remove", "remove-confirm"));
       row.appendChild(button("btn-link", "Cancel", "remove-cancel"));
@@ -1429,6 +1450,8 @@ dl.facts dd { margin: 0; }
       return msg;
     }
     meta.appendChild(el("span", "who", authorLabel(c)));
+    // Only Claude's replies in the owner's area get this tag, so a teammate named "Claude" shows without it
+    if (c.byClaude) meta.appendChild(el("span", "pill claude-tag", "AI reply"));
     if (copy) meta.appendChild(adoptTag());
     var time = el("time", "", when(c.createdAt));
     time.setAttribute("datetime", c.createdAt);
@@ -1757,7 +1780,12 @@ dl.facts dd { margin: 0; }
     if (!viewerIsOwner || writing) return;
     writing = true;
     var write;
-    if (!c.thread && liveReplies(c).length) {
+    if (c.adoptedFrom && !c.thread) {
+      // A refine applies the replies under a copy, so they go with it, one at a time
+      write = liveReplies(c).reduce(function (done, r) {
+        return done.then(function () { return commentRef(r.owner, r.id).delete(); });
+      }, Promise.resolve()).then(function () { return commentRef(c.owner, c.id).delete(); });
+    } else if (!c.thread && liveReplies(c).length) {
       write = commentRef(c.owner, c.id).update({ text: "", removed: true, removedBy: viewerId, removedAt: new Date().toISOString() });
     } else {
       var root = rootOf(c);
@@ -1813,7 +1841,7 @@ dl.facts dd { margin: 0; }
     var p = panels[ref] = {
       host: host, panel: panel, list: panel.querySelector(".thread-list"),
       replyForm: panel.querySelector(".reply-form"), newForm: panel.querySelector(".new-form"),
-      replyTo: null, showResolved: false, confirming: null, confirmingAdopt: null
+      replyTo: null, showResolved: false, confirming: null, confirmingAdopt: null, confirmingUnadopt: null
     };
     var newNote = function (t) { p.newForm.querySelector(".form-note").textContent = t; };
     var replyNote = function (t) { p.replyForm.querySelector(".form-note").textContent = t; };
@@ -1831,14 +1859,21 @@ dl.facts dd { margin: 0; }
       if (act === "cancel-reply") { p.replyTo = null; p.replyForm.hidden = true; return; }
       var item = ev.target.closest && ev.target.closest("[data-comment]");
       var c = item && byKey(item.getAttribute("data-comment"));
-      if (c && act === "unadopt") {
-        if (adoptionOf(c)) removeComment(adoptionOf(c), newNote);
+      if (c && (act === "unadopt" || act === "unadopt-confirm" || act === "unadopt-cancel")) {
+        var mine = adoptionOf(c);
+        var ask = act === "unadopt" && mine && liveReplies(mine).length > 0;
+        p.confirming = null;
+        p.confirmingAdopt = null;
+        p.confirmingUnadopt = ask ? keyOf(c) : null;
+        renderPanel(ref);
+        if (mine && act !== "unadopt-cancel" && !ask) removeComment(mine, newNote);
         return;
       }
       if (c && act === "adopt") {
         if (!rootToOffer(c)) { adopt([c], newNote); return; }
         p.confirming = null;
         p.confirmingAdopt = keyOf(c);
+        p.confirmingUnadopt = null;
         renderPanel(ref);
         return;
       }
@@ -1853,6 +1888,7 @@ dl.facts dd { margin: 0; }
       if (c && (act === "remove" || act === "remove-cancel")) {
         p.confirmingAdopt = null;
         p.confirming = act === "remove" ? keyOf(c) : null;
+        p.confirmingUnadopt = null;
         renderPanel(ref);
         return;
       }
@@ -1880,7 +1916,11 @@ dl.facts dd { margin: 0; }
       } else if (act === "resolve" || act === "reopen") {
         var root = byKey(tid);
         if (!root || root.thread) return;
-        commentRef(root.owner, root.id).update({ resolved: act === "resolve", resolvedBy: viewerId, resolvedAt: new Date().toISOString() })
+        var state = { resolved: act === "resolve", resolvedBy: viewerId, resolvedAt: new Date().toISOString() };
+        // A refine reads the owner's copy, not the original, so the copy takes the same state
+        var copy = viewerIsOwner ? adoptionOf(root) : null;
+        commentRef(root.owner, root.id).update(state)
+          .then(function () { return copy ? commentRef(copy.owner, copy.id).update(state) : null; })
           .catch(function (err) { newNote(writeError(err)); });
       }
     });
@@ -2064,7 +2104,8 @@ dl.facts dd { margin: 0; }
       c.regen.disabled = true;
       c.say("Sending…");
       c.writes = c.writes.then(function () {
-        return doc.update({ regenerate: { pending: true, sentAt: sentAt, by: viewerId } });
+        // update merges nested fields, so the last request's thread and outcome are cleared here
+        return doc.update({ regenerate: { pending: true, sentAt: sentAt, by: viewerId, claudeThread: null, doneAt: null, failedAt: null } });
       }).then(function () {
         return claudeComments.anchorFor(c.root);
       }).then(function (anchor) {
