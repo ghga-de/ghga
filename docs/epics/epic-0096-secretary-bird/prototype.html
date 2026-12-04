@@ -129,10 +129,10 @@
         <div><label for="country">Country</label><select id="country" name="country" required><option value="">Choose…</option></select></div>
       </div>
 
-      <label for="responsible">Are you legally responsible for this project (responsible investigator)?</label>
+      <label for="responsible">Are you the scientist responsible for this project (responsible investigator)?</label>
       <select id="responsible" name="responsible">
-        <option value="yes">Yes</option>
-        <option value="no">No, I work under a responsible investigator</option>
+        <option value="yes">Yes, I'm scientifically and ethically responsible for the project</option>
+        <option value="no">No, another scientist is responsible and supervises my work</option>
       </select>
       <div id="ri" class="row hidden">
         <div><label for="ri_name">Responsible investigator: name</label><input type="text" id="ri_name" name="ri_name" required></div>
@@ -515,15 +515,16 @@ const HELP = {
   city: [`City of your institution's address. It's filled in when you pick your institution from the list, and you can correct it.`],
   country: [`Country of your institution's address. It's filled in when you pick your institution from the list.`,
     `The country matters because data protection rules differ between countries, for example inside and outside the EU.`],
-  responsible: [`The responsible investigator is legally accountable for the project and for how the data is used. This is usually a group leader, principal investigator or professor.`,
-    `Choose Yes if that's you. If you're a PhD student, postdoc or staff member working on someone else's project, choose No and give their details.`],
-  ri_name: [`Full name of the person legally accountable for the project, with their academic title if they use one.`,
+  responsible: [`Access is granted under an agreement between your institution and the institution that submitted the dataset to GHGA and acts as its controller (the data submitter). The dataset's Data Access Committee (DAC) appointed decides on your request on the controller's behalf. Your institution signs the agreement and is legally responsible for how the data is used.`,
+    `Here we ask for the scientist who carries the scientific and ethical responsibility for the project. This person makes sure that the research is sound and that the data is used only as described in this request and in line with the ethics approval. This is usually a group leader, principal investigator or professor.`,
+    `Choose Yes if that's you. If you're a PhD student, postdoc or staff member working on someone else's project, choose No and give the details of the scientist who supervises you.`],
+  ri_name: [`Full name of the scientist who is scientifically and ethically responsible for the project and supervises your work. Include their academic title if they use one.`,
     `The DAC may contact them to confirm that they support this request.`],
   ri_email: [`Their institutional email address, not a private one.`],
   orcid: [`An ORCID iD is a free, permanent identifier for researchers, with 16 characters like 0000-0002-1825-0097. It helps the DAC find your publications and tell you apart from people with similar names.`,
     `The form checks the last character, which catches most typos. If you don't have an ORCID iD, you can register at orcid.org or leave this empty.`],
   title: [`A short, descriptive title for the project, up to 150 characters.`,
-    `If you agree to reporting further down, GHGA may name this title in its reports, so leave out confidential details.`],
+    `If you agree to reporting further down, GHGA may name this title alongside the dataset you requested on the GHGA Data Portal in its reports, so leave out confidential details.`],
   aims: [`What the project wants to find out, as concrete research questions or hypotheses. Numbered aims work well.`,
     `The DAC checks your aims against the conditions under which the data was collected. Vague aims such as "study genetic variation" make that hard and often lead to follow-up questions.`],
   analysis: [`How you'll work with the data. Include:`,
@@ -554,12 +555,12 @@ const HELP = {
   ethics_date: [`The date on the approval letter.`],
   ethics_ref: [`The reference or file number on the approval letter. The DAC may ask you for a copy of the letter.`],
   ethics_reason: [`Explain briefly why this project needs no ethics approval where you work. If you can, refer to the rule or to a written statement from your ethics committee.`],
-  location: [`Where the data will be once you've downloaded and decrypted it.`,
+  location: [`Where the data will be once you've downloaded it from the GHGA Data Portal and decrypted it.`,
     `- Institutional HPC or server: a cluster or server run by your institution's IT.`,
     `- Workstation: a single computer, such as a desktop in your office.`,
     `- Cloud: a commercial or academic cloud service. You'll be asked for the provider and region.`,
     `The DAC uses this to judge whether the data will be protected well enough.`],
-  cloud_provider: [`The company or organisation that runs the cloud service, for example a commercial provider or the de.NBI Cloud.`],
+  cloud_provider: [`The company or organisation that runs the cloud service, for example a commercial provider or an academic cloud provider, e.g. the de.NBI Cloud instance operated by University of Tübingen.`],
   cloud_region: [`The data centre region where the data will be stored, as the provider names it, for example eu-central-1 (Frankfurt).`,
     `The region tells the DAC which country's laws apply to the data.`],
   env_spec: [`Describe the system where the data will be stored and analysed:`,
