@@ -573,7 +573,7 @@ async def get_part_upload_url(  # noqa: PLR0913
 
     try:
         presigned_url = await upload_controller.get_part_upload_url(
-            file_id=file_id, part_no=part_no
+            box_id=box_id, file_id=file_id, part_no=part_no
         )
         background_tasks.add_task(
             upload_controller.refresh_upload_activity, file_id=file_id
