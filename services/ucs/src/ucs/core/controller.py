@@ -555,25 +555,20 @@ class UploadController(UploadControllerPort):
         )
         return file_id, storage_alias
 
-    async def get_part_upload_url(self, *, file_id: UUID4, part_no: int) -> str:
+    async def get_part_upload_url(
+        self, *, box_id: UUID4, file_id: UUID4, part_no: int
+    ) -> str:
         """
         Create and return a pre-signed URL to upload the bytes for the file part with
         the given number of the upload with the given file ID.
 
         Raises:
-        - `FileUploadNotFound` if the FileUpload is not found.
+        - `FileUploadNotFound` if the FileUpload is not found or belongs to another box.
         - `UnknownStorageAliasError` if the storage alias is not known.
         - `UploadSessionNotFoundError` if the upload session can't be found.
         """
-        try:
-            file_upload = await self._file_upload_dao.get_by_id(file_id)
-        except ResourceNotFoundError as err:
-            error = self.FileUploadNotFound(file_id=file_id)
-            log.info(
-                error,
-                extra={"file_id": file_id, "part_no": part_no},
-            )
-            raise error from err
+        # Get the FileUpload, making sure it belongs to this box
+        file_upload = await self._get_box_file_upload(box_id=box_id, file_id=file_id)
 
         # S3 is not asked whether the multipart upload exists, reject outright for incompatible states
         if file_upload.state != "init":
