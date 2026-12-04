@@ -57,7 +57,6 @@ The page renders the cards from its store, one document per task at `tickets/<ta
   The same holds for a findings artifact: restate what a finding says in place of its ID or a link to it.
 - **A card comes with its task**, on the first publish and in every refine that adds a task.
   Write new cards with an ArtifactData `batch` of `set` writes, with `key: null`, `edited: false`, `state: "current"`, `changed: []` and `replacedBy: []`.
-  Build the batch in a file and run `scripts/hidden_chars.py strip` on it before sending, since text from a source can carry hidden characters, and a refine stops on a card that holds one.
 - **Keys from chat.**
   When the user gives keys in chat, such as `T1 GSI-2349, T2 GSI-2351`, check each against `[A-Z]+-\d+`, write the valid ones with ArtifactData `update` pinned with `if_version`, and ask again for the rest.
   `all GSI-1234` names one ticket for the whole stack: write it to every card.
@@ -86,31 +85,19 @@ The page keeps its comments, picks, ticket cards and busy states in the artifact
 - **Everyone sees the owner's picks**, since those are the ones a refine applies: Contributors and Viewers get an "Owner's pick" tag on the picked row and a line under the table.
   Contributors also pick for themselves; Viewers get no pick controls.
   The owner sees everyone else's picks, by name, under each table.
-- **The owner adopts comments on the page.**
-  Adopt copies a teammate's comment into the owner's area as a first comment on the same point; adopting a reply offers the first comment it answers too, and puts the reply under that copy.
-  The page hides the copy and tags the original instead, and shows replies to the copy, such as Claude's answer, in the original's thread; `adoptedFrom` counts only in the owner's area.
-  It shows the copy only when the original is gone or its text has changed since, so the page always holds the text a refine applies.
-  Undo adoption, on the original, deletes the copy.
-- **The owner's reply to a teammate adopts what it answers.**
-  Replying to a teammate's comment the owner has not adopted offers, ticked, to adopt it too; the page then writes the copy first and the reply under it, so a refine reads both.
-  Unticked, the reply names the teammate's area in `threadOwner`, and a refine asks the owner what it means.
-- **A refine reads `data/users/me`**, which the store resolves to the session's user, the owner: the owner's comments, the comments the owner adopted, Claude's replies and the owner's picks.
-  A refine reads no other area, so a teammate's comment reaches it only when the owner adopts it.
-- **The owner removes comments on the page.**
-  A reply, or a first comment without replies, is deleted; a first comment with replies keeps its document without text, as a "Comment removed" line, until its last reply goes.
-- **The page drops hidden characters** from every comment and ticket field it shows or writes: controls other than tab and newline, format characters such as zero-width, bidi and tag characters, the characters Unicode marks as ignorable in display, such as variation selectors and fillers, private use and lone surrogates.
-  A reader cannot see them but a model reads them, so an adopted copy holds only the text the owner read, and a comment that held some is marked on the page.
+- **A refine reads only `data/users/me`**, the owner's area, so a teammate's text reaches it only when the owner adopts it.
+  This is the one rule the page's design keeps; the other references link here.
+- **Adopt** copies a teammate's comment into the owner's area, with the first comment a reply answers, and the reply under that copy.
+  The owner's own reply to a teammate adopts the comment it answers the same way, so the owner's area always holds what a reply answers.
+  The page shows the copy behind a tag on the original while their texts match; Undo adoption deletes the copy and the replies under it.
+- **Removing** deletes a reply or a lone first comment; a first comment with replies stays as a "Comment removed" line until its last reply goes.
+- **The page drops hidden characters** from every comment and ticket field it shows or writes: what a reader cannot see but a model reads, such as zero-width, bidi, tag and private-use characters.
+  An adopted copy so holds only the text the owner read.
 - **Each comment is its own document**, so the 256 KiB limit applies per comment; the store holds at most 25,000 documents in all.
 
 ## Sharing
 
-If the user asks about sharing the plan, answer from [the sharing note](sharing-note.md): Contributor, added by name, is the one level to use.
-Before they decide, name what sharing exposes:
-
-- Everyone they share it with reads the plan, its ticket cards, every comment and every pick.
-- A plan from a findings artifact repeats its findings, also for people who cannot open that artifact.
-- Only the owner's area reaches a refine; a teammate's comment reaches it only when the owner adopts it, and then as the owner's own text.
-- Editors can send to Claude, and can publish new page versions, which run as the owner in the owner's browser; that is why the sharing note rules Editor out.
+Answer every sharing question from [the sharing note](sharing-note.md), which also lists what sharing exposes.
 
 ## Traps
 
@@ -118,7 +105,6 @@ Before they decide, name what sharing exposes:
   The template's `.points > .pt` selector keeps the point grid off table rows; a bare `.pt` grid squeezes the option cell and cuts off the pick controls.
 - **Comments live in the page's store.**
   A point's button opens a thread panel under the point, so every viewer sees each thread where it belongs.
-  Each comment sits in its author's area, as [Store layout](#store-layout) lists, which the access rules let only them and the owner write, so authorship cannot be forged.
   The claude.ai comment channel only notifies the session, through `sendToClaude` from the Refine button and "Comment and ask Claude"; leave its comment box and markers unused, since they detach or hide threads.
 - **`sendToClaude` needs the full comments form.**
   Declare `comments: {}`; with `composer_only`, `canSendToClaude` answers `off`.

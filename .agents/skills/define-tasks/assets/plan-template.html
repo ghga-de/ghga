@@ -393,7 +393,6 @@ tr.thread-row > td { background: var(--bg); padding-top: 0.25rem; }
 .btn-secondary:hover { color: var(--accent); border-color: var(--accent); }
 .btn-link { font: inherit; font-size: var(--step--1); color: var(--accent); background: none; border: none; padding: 0; text-decoration: underline; cursor: pointer; }
 .form-note { font-size: var(--step--1); color: var(--muted); }
-.adopt-root { display: flex; gap: 0.4rem; align-items: baseline; font-size: var(--step--1); color: var(--muted); }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 /* The owner's actions on comments, removed comments, and everyone's picks */
@@ -1140,7 +1139,7 @@ dl.facts dd { margin: 0; }
   };
 
   function refineBusy() {
-    return !!refinePending && Date.now() - Date.parse(refinePending.sentAt) < STALE_MS;
+    return !!refinePending && fresh(refinePending.sentAt);
   }
 
   function showRefineBusy() {
@@ -1196,15 +1195,8 @@ dl.facts dd { margin: 0; }
       refinePending = null;
       document.getElementById("refine-spinner").hidden = true;
       if (status) status.set({ pending: false, failedAt: new Date().toISOString() }).catch(function () {});
-      var code = err && err.code;
-      var msg = {
-        consent_required: "Not sent: allow this page to comment for you, then press again.",
-        forbidden: "Not sent: commenting from this page is off for you here.",
-        claude_unavailable: "Not sent: no Claude session could receive it.",
-        rate_limited: "Not sent: wait a moment, then press again."
-      }[code] || "Not sent. Press again to retry.";
-      refineState.textContent = msg;
-      refineBtn.disabled = code === "forbidden";
+      refineState.textContent = sendError(err);
+      refineBtn.disabled = !!err && err.code === "forbidden";
     });
   }
 
@@ -1300,14 +1292,16 @@ dl.facts dd { margin: 0; }
   // Times compare as instants, since Claude may write another ISO 8601 form than the page
   function ms(at) { var t = Date.parse(at); return isNaN(t) ? 0 : t; }
   function byTime(a, b) { return ms(a.createdAt) - ms(b.createdAt); }
+  // A request the page still shows as on its way to Claude
+  function fresh(at) { return Date.now() - ms(at) < STALE_MS; }
 
   // An adopted copy stays in the owner's area, where a refine reads it, and off the page while
   // its original is there with the same text; the original carries the tag instead. When the
   // original is gone or its text has changed since, the copy shows, so the page always holds
   // the text a refine applies.
   function originalOf(copy) {
-    var from = copy.adoptedFrom;
-    return from ? pageComments.filter(function (o) { return o.owner === from.author && o.id === from.comment && !o.removed; })[0] || null : null;
+    var from = copy.adoptedFrom, original = from ? byKey(from.author + "/" + from.comment) : null;
+    return original && !original.removed ? original : null;
   }
 
   function hiddenCopy(c) {
@@ -1383,47 +1377,37 @@ dl.facts dd { margin: 0; }
     return root && !root.thread ? root : null;
   }
 
-  // A reply reaches a refine without its thread, so adopting one offers the teammate's
-  // first comment it answers as well
-  function rootToOffer(c) {
-    var root = rootOf(c);
+  // A teammate's first comment the owner has not adopted yet: a reply to it, adopted or the
+  // owner's own, would reach a refine without what it answers, so it is adopted along
+  function rootToAdopt(root) {
     return root && !root.removed && root.owner !== ownerId && !adoptionOf(root) ? root : null;
+  }
+
+  function confirmRow(row, text, buttons) {
+    row.className = "msg-actions confirm";
+    row.appendChild(el("span", "confirm-text", text));
+    buttons.forEach(function (b, i) { row.appendChild(button(i ? "btn-link" : "btn-secondary", b[0], b[1])); });
+    row.appendChild(button("btn-link", "Cancel", "confirm-cancel"));
+    return row;
   }
 
   // The owner's actions on a comment: adopt a teammate's into the owner's area, which is
   // all a refine reads, and remove any comment after a confirmation on the page itself
   function ownerActions(c, p) {
     var row = el("div", "msg-actions");
-    if (p && p.confirmingAdopt === keyOf(c)) {
-      var root = rootToOffer(c);
-      row.className = "msg-actions confirm";
-      row.appendChild(el("span", "confirm-text", "This reply answers " + (root ? (names[root.owner] || "a teammate") + "'s" : "the first") +
-        " comment, and a refine reads only what you adopt. Adopt that comment too?"));
-      row.appendChild(button("btn-secondary", "Adopt both", "adopt-both"));
-      row.appendChild(button("btn-link", "Only this reply", "adopt-one"));
-      row.appendChild(button("btn-link", "Cancel", "adopt-cancel"));
-      return row;
-    }
-    if (p && p.confirmingUnadopt === keyOf(c)) {
+    var asked = p && p.confirm && p.confirm.key === keyOf(c) ? p.confirm.kind : null;
+    if (asked === "unadopt") {
       var n = liveReplies(adoptionOf(c) || c).length;
-      row.className = "msg-actions confirm";
-      row.appendChild(el("span", "confirm-text", "Undo adoption also deletes the " + n + (n > 1 ? " replies" : " reply") +
-        " under your copy, yours and Claude's, so a refine no longer applies them."));
-      row.appendChild(button("btn-secondary", "Undo adoption", "unadopt-confirm"));
-      row.appendChild(button("btn-link", "Cancel", "unadopt-cancel"));
-      return row;
+      return confirmRow(row, "Undo adoption also deletes the " + n + (n > 1 ? " replies" : " reply") +
+        " under your copy, yours and Claude's, so a refine no longer applies them.", [["Undo adoption", "unadopt-confirm"]]);
     }
-    if (p && p.confirming === keyOf(c)) {
-      row.className = "msg-actions confirm";
+    if (asked === "remove") {
       var kept = !c.thread && !c.adoptedFrom && liveReplies(c).length > 0;
       var dropped = c.adoptedFrom && !c.thread ? liveReplies(c).length : 0;
-      row.appendChild(el("span", "confirm-text", "Remove this comment for everyone?" +
+      return confirmRow(row, "Remove this comment for everyone?" +
         (kept ? " Its replies stay under a “Comment removed” line." : "") +
         (dropped ? " This deletes your copy and the " + dropped + (dropped > 1 ? " replies" : " reply") + " under it." : "") +
-        " The plan and its “What changed” list keep only the outcome, not the discussion."));
-      row.appendChild(button("btn-secondary", "Remove", "remove-confirm"));
-      row.appendChild(button("btn-link", "Cancel", "remove-cancel"));
-      return row;
+        " The plan and its “What changed” list keep only the outcome, not the discussion.", [["Remove", "remove-confirm"]]);
     }
     if (adoptionOf(c)) {
       var undo = button("btn-link", "Undo adoption", "unadopt");
@@ -1468,7 +1452,7 @@ dl.facts dd { margin: 0; }
   }
 
   function askPending(root) {
-    if (!root.askedClaude || Date.now() - Date.parse(root.createdAt) > STALE_MS) return false;
+    if (!root.askedClaude || !fresh(root.createdAt)) return false;
     // Claude answers in the asker's own area, which no other viewer can write. Any such
     // reply ends the wait: a reply follows its question, whatever the two clocks say.
     return !pageComments.some(function (c) {
@@ -1658,6 +1642,15 @@ dl.facts dd { margin: 0; }
     });
   }
 
+  function sendError(err) {
+    return {
+      consent_required: "Not sent: allow this page to comment for you, then press again.",
+      forbidden: "Not sent: commenting from this page is off for you here.",
+      claude_unavailable: "Not sent: no Claude session could receive it.",
+      rate_limited: "Not sent: wait a moment, then press again."
+    }[err && err.code] || "Not sent. Press again to retry.";
+  }
+
   function writeError(err) {
     var code = err && err.code;
     if (code === "invalid_argument") {
@@ -1698,19 +1691,13 @@ dl.facts dd { margin: 0; }
     });
   }
 
-  // The owner's reply to a teammate's first comment that is not adopted yet: a refine reads
-  // only the owner's area, so the reply alone would reach it without what it answers
-  function toAdoptOnReply(root) {
-    return viewerIsOwner && root.owner !== viewerId && !root.removed && !adoptionOf(root);
-  }
-
   function copyOf(c, thread, at) {
     var item = { point: c.point, thread: thread, text: c.text, createdAt: new Date(at).toISOString(), adoptedFrom: { author: c.owner, comment: c.id } };
     if (!thread) item.resolved = false;
     return item;
   }
 
-  function save(ref, threadId, textarea, note, toClaude, adoptRoot) {
+  function save(ref, threadId, textarea, note, toClaude) {
     var text = visibleText(textarea.value).trim();
     if (!text) { note("Write a comment first."); return; }
     if (writing) return;
@@ -1720,8 +1707,9 @@ dl.facts dd { margin: 0; }
     note("Saving…");
     var id = newId(), at = Date.now();
     var item = { point: ref, thread: root ? root.id : null, text: text, createdAt: new Date(at + 1).toISOString() };
-    var copy = root && viewerIsOwner && root.owner !== viewerId ? adoptionOf(root) : null;
-    var copyId = !copy && adoptRoot && root && toAdoptOnReply(root) ? newId() : null;
+    // The owner answers a teammate under the owner's own copy, so a refine reads both
+    var copy = viewerIsOwner && root && root.owner !== viewerId ? adoptionOf(root) : null;
+    var copyId = viewerIsOwner && !copy && rootToAdopt(root) ? newId() : null;
     if (copy || copyId) item.thread = copy ? copy.id : copyId;
     else if (root && root.owner !== viewerId) item.threadOwner = root.owner;
     if (!threadId) item.resolved = false;
@@ -1767,7 +1755,7 @@ dl.facts dd { margin: 0; }
       }, Promise.resolve());
     }).then(function () {
       writing = false;
-      note(list.length > 1 ? "Adopted both; a refine applies them." : "Adopted; a refine applies it.");
+      note(list.length > 1 ? "Adopted with the comment it answers; a refine applies both." : "Adopted; a refine applies it.");
     }, function (err) {
       writing = false;
       note(writeError(err));
@@ -1805,7 +1793,6 @@ dl.facts dd { margin: 0; }
     return '<div class="thread-list"></div>' +
       '<form class="reply-form" hidden><label class="sr-only" for="reply-' + id + '">Reply</label>' +
       '<textarea id="reply-' + id + '" rows="2" maxlength="4000" placeholder="Reply"></textarea>' +
-      '<label class="adopt-root" hidden><input type="checkbox" checked><span></span></label>' +
       '<div class="form-actions"><button type="submit" class="btn-primary">Reply</button>' +
       '<button type="button" class="btn-link" data-act="cancel-reply">Cancel</button>' +
       '<span class="form-note" aria-live="polite"></span></div></form>' +
@@ -1841,7 +1828,7 @@ dl.facts dd { margin: 0; }
     var p = panels[ref] = {
       host: host, panel: panel, list: panel.querySelector(".thread-list"),
       replyForm: panel.querySelector(".reply-form"), newForm: panel.querySelector(".new-form"),
-      replyTo: null, showResolved: false, confirming: null, confirmingAdopt: null, confirmingUnadopt: null
+      replyTo: null, showResolved: false, confirm: null
     };
     var newNote = function (t) { p.newForm.querySelector(".form-note").textContent = t; };
     var replyNote = function (t) { p.replyForm.querySelector(".form-note").textContent = t; };
@@ -1851,51 +1838,22 @@ dl.facts dd { margin: 0; }
     });
     p.replyForm.addEventListener("submit", function (ev) {
       ev.preventDefault();
-      var offer = p.replyForm.querySelector(".adopt-root");
-      if (p.replyTo) save(ref, p.replyTo, p.replyForm.querySelector("textarea"), replyNote, false, !offer.hidden && offer.querySelector("input").checked);
+      if (p.replyTo) save(ref, p.replyTo, p.replyForm.querySelector("textarea"), replyNote, false);
     });
     panel.addEventListener("click", function (ev) {
       var act = ev.target.getAttribute && ev.target.getAttribute("data-act");
       if (act === "cancel-reply") { p.replyTo = null; p.replyForm.hidden = true; return; }
       var item = ev.target.closest && ev.target.closest("[data-comment]");
       var c = item && byKey(item.getAttribute("data-comment"));
-      if (c && (act === "unadopt" || act === "unadopt-confirm" || act === "unadopt-cancel")) {
+      if (c && (act === "adopt" || act === "unadopt" || act === "remove" || /-confirm$|^confirm-cancel$/.test(act || ""))) {
         var mine = adoptionOf(c);
-        var ask = act === "unadopt" && mine && liveReplies(mine).length > 0;
-        p.confirming = null;
-        p.confirmingAdopt = null;
-        p.confirmingUnadopt = ask ? keyOf(c) : null;
+        // Undo asks first only when replies would go with the copy
+        var ask = act === "remove" || (act === "unadopt" && mine && liveReplies(mine).length > 0);
+        p.confirm = ask ? { key: keyOf(c), kind: act } : null;
         renderPanel(ref);
-        if (mine && act !== "unadopt-cancel" && !ask) removeComment(mine, newNote);
-        return;
-      }
-      if (c && act === "adopt") {
-        if (!rootToOffer(c)) { adopt([c], newNote); return; }
-        p.confirming = null;
-        p.confirmingAdopt = keyOf(c);
-        p.confirmingUnadopt = null;
-        renderPanel(ref);
-        return;
-      }
-      if (c && (act === "adopt-both" || act === "adopt-one" || act === "adopt-cancel")) {
-        var first = rootToOffer(c);
-        p.confirmingAdopt = null;
-        renderPanel(ref);
-        if (act === "adopt-both") adopt(first ? [first, c] : [c], newNote);
-        if (act === "adopt-one") adopt([c], newNote);
-        return;
-      }
-      if (c && (act === "remove" || act === "remove-cancel")) {
-        p.confirmingAdopt = null;
-        p.confirming = act === "remove" ? keyOf(c) : null;
-        p.confirmingUnadopt = null;
-        renderPanel(ref);
-        return;
-      }
-      if (c && act === "remove-confirm") {
-        p.confirming = null;
-        renderPanel(ref);
-        removeComment(c, newNote);
+        if (act === "adopt") adopt([rootToAdopt(rootOf(c)), c].filter(Boolean), newNote);
+        if (mine && (act === "unadopt-confirm" || (act === "unadopt" && !ask))) removeComment(mine, newNote);
+        if (act === "remove-confirm") removeComment(c, newNote);
         return;
       }
       var thread = ev.target.closest && ev.target.closest("[data-thread]");
@@ -1904,12 +1862,6 @@ dl.facts dd { margin: 0; }
       if (act === "reply") {
         p.replyTo = tid;
         replyNote("");
-        var answered = byKey(tid), offer = p.replyForm.querySelector(".adopt-root");
-        offer.hidden = !(answered && toAdoptOnReply(answered));
-        if (!offer.hidden) {
-          offer.querySelector("input").checked = true;
-          offer.querySelector("span").textContent = "Adopt " + (names[answered.owner] || "your teammate") + "'s comment too, so a refine sees what you answer";
-        }
         thread.appendChild(p.replyForm);
         p.replyForm.hidden = false;
         p.replyForm.querySelector("textarea").focus();
@@ -1968,15 +1920,12 @@ dl.facts dd { margin: 0; }
     }
 
     function regenerating(t) {
-      return !!t.regenSentAt && Date.now() - Date.parse(t.regenSentAt) < STALE_MS;
+      return !!t.regenSentAt && fresh(t.regenSentAt);
     }
 
     function ticketError(err) {
-      return {
-        invalid_argument: "Not saved: this card may have been deleted. Reload the page.",
-        quota_exceeded: "Not saved: the page's store is full.",
-        resource_exhausted: "Not saved: too many changes at once. Try again in a moment."
-      }[err && err.code] || "Not saved. Try again.";
+      if (err && err.code === "invalid_argument") return "Not saved: this card may have been deleted. Reload the page.";
+      return writeError(err);
     }
 
     function field(c, name, labelText, tag, copyLabel) {
@@ -2115,11 +2064,7 @@ dl.facts dd { margin: 0; }
         if (sent && sent.threadId) return doc.update({ regenerate: { claudeThread: sent.threadId } }).catch(function () {});
       }, function (err) {
         c.regen.disabled = false;
-        c.say({
-          consent_required: "Not sent: allow this page to comment for you, then press again.",
-          claude_unavailable: "Not sent: no Claude session could receive it.",
-          rate_limited: "Not sent: wait a moment, then press again."
-        }[err && err.code] || "Not sent. Press again to retry.");
+        c.say(sendError(err));
         // Nothing is on its way, so the card must not wait for an answer
         return doc.update({ regenerate: { pending: false, failedAt: new Date().toISOString() } }).catch(function () {});
       });
