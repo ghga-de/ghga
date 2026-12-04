@@ -13,6 +13,8 @@ How to act on refine requests, questions and Regenerate requests for a plan that
 - **An adopted comment** is a copy in the owner's area, a first comment on the same point, with `adoptedFrom` naming its author and comment.
   An adopted reply sits under the copy of its first comment when the owner adopted that too, since the page offers it; otherwise it is a first comment of its own.
   The page hides the copy behind a tag on the original and shows your answer to it in the original's thread, so answer and resolve it like any comment of the owner's.
+- **The owner's reply to a teammate** goes under the owner's copy of the teammate's comment, which the page adopts with the reply unless the owner unticks that.
+  An unticked reply carries `threadOwner`, naming the teammate's area, and answers a comment a refine does not read.
 - **claude.ai threads** carry only the Refine request, Regenerate requests and "Comment and ask Claude" questions, plus any thread a viewer started from claude.ai's own comment mode.
 - **Busy states** keep the buttons disabled until Claude answers, so a request is never sent twice.
   A question carries `askedClaude: true` and counts as open until a `byClaude` reply follows it in its thread.
@@ -126,6 +128,7 @@ A refine edits the page's HTML and republishes it to the same link, without `cap
    A pick on a finding's decision follows [Finding states](#finding-states) instead.
 4. Apply each open comment in the owner's area: a first comment that is not resolved, and a reply, adopted ones included, without `applied`.
    Change what it asks for, or explain in the plan why the plan stays as it is.
+   A reply with `threadOwner` is the exception: it answers a comment the owner did not adopt, so apply nothing from it, and name it to the user in chat, who adopts that comment on the page or says what the reply means.
    If a comment allows two readings, ask in chat which one is meant.
    A comment that gives a finding a new state follows [Finding states](#finding-states).
 5. Update the ticket cards, as [Ticket cards](#ticket-cards) says.
