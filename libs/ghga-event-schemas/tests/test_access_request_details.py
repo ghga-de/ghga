@@ -160,6 +160,16 @@ def test_form_checkboxes_are_optional():
     assert details.form.data_handling.security_confirmed is False
 
 
+def test_form_is_frozen():
+    """The answers in a form cannot be changed, down to its nested models."""
+    details = AccessRequestDetails.model_validate({**OLD_PAYLOAD, "form": FORM})
+    assert details.form is not None
+    with pytest.raises(ValidationError):
+        details.form.version = 2  # type: ignore[misc]
+    with pytest.raises(ValidationError):
+        details.form.data_handling.dpo.name = "Someone else"  # type: ignore[misc]
+
+
 def test_form_keeps_purpose_details():
     """Details on the purpose are kept with the purpose."""
     form = deepcopy(FORM)
