@@ -169,16 +169,12 @@ class AccessRequestRepository(AccessRequestRepositoryPort):
         dataset = await self.get_dataset(creation_data.dataset_id)
 
         # a copy of the IVA, since the requester may change or delete it later
-        iva = (
-            await self._get_iva(creation_data.user_id, creation_data.iva_id)
-            if creation_data.iva_id
-            else None
-        )
+        iva = await self._get_iva(creation_data.user_id, creation_data.iva_id)
 
         access_request = AccessRequest(
             **creation_data.model_dump(),
-            iva_type=iva.type if iva else None,
-            iva_value=iva.value if iva else None,
+            iva_type=iva.type,
+            iva_value=iva.value,
             full_user_name=full_user_name,
             request_created=request_created,
             dataset_title=dataset.title,
