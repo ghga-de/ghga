@@ -66,7 +66,11 @@ def correlation_id_fixture():
     correlation_id_var.reset(token)
 
 
-@pytest.mark.parametrize("notification_details", [sample_notification])
+@pytest.mark.parametrize(
+    "notification_details",
+    [sample_notification, {**sample_notification, "reply_to": "help@example.com"}],
+    ids=["without-reply-to", "with-reply-to"],
+)
 async def test_email_construction(
     joint_fixture: JointFixture,
     notification_details,
@@ -80,6 +84,7 @@ async def test_email_construction(
     msg = joint_fixture.notifier._construct_email(notification=notification)
 
     assert msg is not None
+    assert msg["Reply-To"] == notification_details.get("reply_to")
 
     plaintext_body = msg.get_body(preferencelist="plain")
     assert plaintext_body is not None
@@ -220,7 +225,9 @@ async def test_idempotence_and_transmission(joint_fixture: JointFixture):
     # Cast notifier type
     notifier = cast(Notifier, joint_fixture.notifier)
 
-    notification_event = make_email_notification(sample_notification)
+    notification_event = make_email_notification(
+        {**sample_notification, "reply_to": "help@example.com"}
+    )
 
     # Publish the notification event (this is what the NOS would do upstream)
     await joint_fixture.kafka.publish_event(

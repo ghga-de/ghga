@@ -141,8 +141,11 @@ class Notifier(NotifierPort):
             message["Bcc"] = notification.email_bcc
         message["Subject"] = notification.subject
         message["From"] = self._config.from_address
+        if notification.reply_to:
+            message["Reply-To"] = notification.reply_to
 
-        payload_as_dict = {**notification.model_dump()}
+        # Leave out unset fields, since the HTML template escapes every value
+        payload_as_dict = notification.model_dump(exclude_none=True)
 
         # create plaintext html with template
         plaintext_email = self._build_email_subtype(

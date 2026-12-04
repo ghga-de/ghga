@@ -133,11 +133,13 @@ def request_access_for_dataset(full_name: str, alias: str, fixtures: JointFixtur
 
 @then("the email lists the form answers")
 def check_form_answers_in_email(fixtures: JointFixture, notification: Notification):
-    """Check that the email lists the answers, the IVA and the note to the DAC."""
+    """Check that the email lists the answers, the IVA, the LS Login ID and the note."""
     text = notification.body_text
     iva = fixtures.state.get_state("Phone iva")
     expected_lines = [
+        f"LS Login ID: {fixtures.auth.get_sub('Dr. John Doe')}",
         f"IVA ID: {iva['id']}",
+        f"IVA type: SMS\nIVA value: {iva['value']}",
         "Institution: German Cancer Research Center (https://ror.org/04cdgtt98)",
         "Responsible investigator: name: Prof. Dr. Erika Example",
         "Project title: Germline variants and response to chemotherapy",

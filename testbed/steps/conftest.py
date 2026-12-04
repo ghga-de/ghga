@@ -505,6 +505,41 @@ def check_email_sent_to(
     assert False, f"An email notification was not received by {email}."
 
 
+@then(parse('no "{notification_type}" email was sent'))
+def check_no_email_sent(notification_type: str, fixtures: JointFixture):
+    """Check that the mail server holds no e-mail of the given type.
+
+    The check does not wait, so it is meaningful only after an e-mail that was sent
+    later than the one it rules out has arrived.
+    """
+    subject = EXPECTED_NOTIFICATIONS.get(notification_type.lower().replace(" ", "_"))
+    assert subject, f"Undefined notification type: {notification_type}"
+    response = fixtures.http.get(
+        f"{fixtures.config.mail_url}/api/v2/search",
+        headers={"accept": "application/json"},
+        params={"kind": "containing", "query": subject},
+    )
+    assert response.status_code == 200
+    assert response.json()["count"] == 0, f"A {notification_type!r} email was sent."
+
+
+@then(
+    parse(
+        'the email has "{full_name}" in copy and the helpdesk in blind copy'
+        " and as reply address"
+    )
+)
+def check_email_copies(
+    full_name: str, fixtures: JointFixture, notification: Notification
+):
+    """Check the copy, the blind copy and the reply address of the e-mail."""
+    helpdesk_email = fixtures.auth.get_email("Helpdesk")
+    assert notification.cc == [fixtures.auth.get_email(full_name)]
+    assert helpdesk_email in notification.recipients
+    assert helpdesk_email not in notification.cc
+    assert notification.reply_to == helpdesk_email
+
+
 @then(
     parse(
         'the "{field}" of the request for dataset "{alias}" is present in the email subject'

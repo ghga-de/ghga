@@ -57,6 +57,7 @@ for the full set of configurable values.
 | `config.enable_opentelemetry` | If set to true, this will run necessary setup code.If set to false, no setup code is run, which leaves tracing disabled. | `false` |
 | `config.otel_trace_sampling_rate` | Determines which proportion of spans should be sampled. A value of 1.0 means all and is equivalent to the previous behaviour. Setting this to 0 will result in no spans being sampled, but this does not automatically set `enable_opentelemetry` to False. | `1.0` |
 | `config.enable_otel_metrics` | Also export metrics via OTLP. Requires `enable_opentelemetry` and a collector with a metrics pipeline. | `false` |
+| `config.notify_dac_on_access_request` | Whether a new access request with a form is sent to the DAC, with the requester in copy and the helpdesk in blind copy, instead of the confirmation to the requester and the notice to the central data steward. Off by default, so that a deployment with real dataset metadata does not email real DACs before it is meant to. | `false` |
 | `config.portal_url` | The URL of the GHGA data portal. | `"https://data.ghga.de/"` |
 
 ## Parameters

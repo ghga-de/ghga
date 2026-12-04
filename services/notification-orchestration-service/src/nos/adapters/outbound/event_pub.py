@@ -44,12 +44,26 @@ class NotificationEmitter(NotificationEmitterPort):
         self._sms_notification_type = config.sms_notification_type
         self._event_publisher = event_publisher
 
-    async def email_notify(
-        self, *, email: str, full_name: str, notification: Notification
+    async def email_notify(  # noqa: PLR0913
+        self,
+        *,
+        email: str,
+        full_name: str,
+        notification: Notification,
+        cc: list[str] | None = None,
+        bcc: list[str] | None = None,
+        reply_to: str | None = None,
     ) -> None:
-        """Send notification to the specified email address."""
+        """Send notification to the specified email address.
+
+        Copies go to the addresses in `cc` and blind copies to those in `bcc`.
+        Replies go to `reply_to` instead of the sender, if it is given.
+        """
         payload: JsonObject = event_schemas.EmailNotification(
             recipient_email=email,
+            email_cc=cc or [],
+            email_bcc=bcc or [],
+            reply_to=reply_to,
             recipient_name=full_name,
             subject=notification.subject,
             plaintext_body=notification.text,

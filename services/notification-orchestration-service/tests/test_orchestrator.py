@@ -103,6 +103,12 @@ def iva_state_payload(user_id: UUID4, state: event_schemas.IvaState) -> dict[str
     ],
     ids=["created", "allowed", "denied"],
 )
+# The DAC is notified only of requests with a form, which these requests lack
+@pytest.mark.parametrize(
+    "config_overrides",
+    [{}, {"notify_dac_on_access_request": True}],
+    ids=["dac-not-notified", "dac-notified"],
+)
 async def test_access_request(
     joint_fixture: JointFixture,
     user_notification_content: notifications.Notification,
@@ -720,3 +726,94 @@ async def test_ls_login_id_added_sends_no_email(joint_fixture: JointFixture):
     assert not recorder.recorded_events
     stored_user = await joint_fixture.user_dao.get_by_id(TEST_USER.user_id)
     assert stored_user.ext_id == "test.user@lifescience-ri.eu"
+
+
+@pytest.mark.parametrize(
+    "config_overrides", [{"notify_dac_on_access_request": True}], ids=["dac-notified"]
+)
+@pytest.mark.parametrize(
+    "contact_email",
+    [CONTACT_EMAIL, None],
+    ids=["with-contact-email", "without-contact-email"],
+)
+async def test_access_request_created_to_dac(
+    joint_fixture: JointFixture, contact_email: str | None
+):
+    """A request with a form is sent only to the DAC, the requester and the helpdesk.
+
+    The requester is in copy at the contact email, or at the account email for a
+    request without one, and the helpdesk in blind copy and as the reply address.
+    """
+    ls_login_id = "test.user@lifescience-ri.eu"
+    await joint_fixture.user_dao.upsert(
+        TEST_USER.model_copy(update={"ext_id": ls_login_id})
+    )
+    access_request = make_access_request(
+        TEST_USER.user_id, contact_email=contact_email
+    ).model_copy(
+        update={
+            "form": FULL_FORM,
+            "iva_id": uuid4(),
+            "iva_type": event_schemas.IvaType.PHONE,
+            "iva_value": "+49 6221 123456",
+        }
+    )
+    copy_email = contact_email or TEST_USER.email
+    # The test user has a title, by which the email to the DAC names them
+    requester_name = f"Dr. {TEST_USER.name}"
+    helpdesk_email = joint_fixture.config.helpdesk_email
+    notification = notifications.ACCESS_REQUEST_CREATED_TO_DAC.formatted(
+        request_id=ACCESS_REQUEST_ID,
+        dataset_id=DATASET_ID,
+        dataset_title="A Great Dataset",
+        dac_alias="Some DAC",
+        full_user_name=requester_name,
+        helpdesk_email=helpdesk_email,
+        form_answers=notifications.form_answers(
+            access_request=access_request,
+            form=FULL_FORM,
+            full_user_name=requester_name,
+            email=copy_email,
+            ls_login_id=ls_login_id,
+            requester_heading="Requester",
+        ),
+    )
+    expected = [
+        ExpectedEvent(
+            payload=event_schemas.EmailNotification(
+                recipient_email="dac@some.org",
+                email_cc=[copy_email],
+                email_bcc=[helpdesk_email],
+                reply_to=helpdesk_email,
+                subject=notification.subject,
+                recipient_name=f"{requester_name} and members of the Some DAC",
+                plaintext_body=notification.text,
+            ).model_dump(),
+            type_=joint_fixture.config.email_notification_type,
+            key="dac@some.org",
+        )
+    ]
+
+    await joint_fixture.kafka.publish_event(
+        payload=access_request.model_dump(mode="json"),
+        type_="upserted",
+        topic=joint_fixture.config.access_request_topic,
+    )
+    async with joint_fixture.kafka.expect_events(
+        events=expected,
+        in_topic=joint_fixture.config.notification_topic,
+    ):
+        await joint_fixture.event_subscriber.run(forever=False)
+
+    assert notification.subject == (
+        f"New Data Access Request for {DATASET_ID} – {requester_name}"
+        f" (DAR-ID: {ACCESS_REQUEST_ID})"
+    )
+    text = notification.text
+    assert (
+        f"Requester\n---------\nName: {requester_name}\n"
+        f"LS Login ID: {ls_login_id}\nEmail: {copy_email}\n"
+    ) in text
+    assert "IVA type: SMS\nIVA value: +49 6221 123456\n" in text
+    assert "Approval date: 2026-03-15" in text
+    assert f"write to {helpdesk_email}." in text
