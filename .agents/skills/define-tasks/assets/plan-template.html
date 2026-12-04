@@ -401,7 +401,6 @@ tr.thread-row > td { background: var(--bg); padding-top: 0.25rem; }
 .msg-actions.confirm { padding: 0.45rem 0.6rem; background: var(--accent-soft); border-radius: 5px; font-size: var(--step--1); }
 .confirm-text { flex: 1 1 16rem; min-width: 0; }
 .removed-note { font-style: italic; color: var(--muted); }
-.hidden-note { color: var(--ink); font-weight: 600; }
 /* A teammate's text the owner quotes in their own comment, which is how it reaches a refine */
 .quote { margin: 0.2rem 0 0.35rem; background: var(--ok-soft); border-left: 3px solid var(--ok); border-radius: 0 5px 5px 0; padding: 0.35rem 0.6rem; font-size: var(--step--1); }
 .quote p { margin: 0; white-space: pre-wrap; }
@@ -1154,8 +1153,7 @@ dl.facts dd { margin: 0; }
 
   function checkRefine(comments) {
     if (sending || showRefineBusy() || typeof comments.canSendToClaude !== "function") return;
-    // The session takes the request from the store, not from the thread, so Refine
-    // Refine waits for both; the status snapshot checks again once they are set
+    // Refine needs the store and the viewer's id; the status snapshot checks again once both are set
     if (!store || !viewerId) {
       refineBtn.disabled = true;
       return;
@@ -1180,21 +1178,19 @@ dl.facts dd { margin: 0; }
     var sentAt = new Date().toISOString();
     var status = store.doc("status/refine");
     // The session acts only on the record, so a request goes out only once it is stored
-    status.set({ pending: true, sentAt: sentAt, by: viewerId, claudeThread: null }).then(function () {
+    status.set({ pending: true, sentAt: sentAt }).then(function () {
       return comments.anchorFor(refineBox);
     }).then(function (anchor) {
       return comments.sendToClaude({ anchor: anchor, text: text });
-    }).then(function (sent) {
+    }).then(function () {
       sending = false;
       refinePending = refinePending || { pending: true, sentAt: sentAt };
       showRefineBusy();
-      // The notification names only the thread, so the session finds the request by it
-      if (sent && sent.threadId) status.update({ claudeThread: sent.threadId }).catch(function () {});
     }, function (err) {
       sending = false;
       refinePending = null;
       document.getElementById("refine-spinner").hidden = true;
-      if (status) status.set({ pending: false, failedAt: new Date().toISOString() }).catch(function () {});
+      if (status) status.set({ pending: false }).catch(function () {});
       refineState.textContent = sendError(err);
       refineBtn.disabled = !!err && err.code === "forbidden";
     });
@@ -1221,6 +1217,7 @@ dl.facts dd { margin: 0; }
   var canWrite = false;
   var claudeComments = null;
   var pageComments = [];
+  var commentIndex = { byKey: {}, replies: {} };
   var areaDocs = {};
   var areaSubs = {};
   var people = [];
@@ -1243,7 +1240,7 @@ dl.facts dd { margin: 0; }
   // together; a reply names its first comment's area in threadOwner, or none for its own
   function keyOf(c) { return c.owner + "/" + c.id; }
   function rootKeyOf(c) { return c.thread ? (c.threadOwner || c.owner) + "/" + c.thread : null; }
-  function byKey(key) { return pageComments.filter(function (x) { return keyOf(x) === key; })[0] || null; }
+  function byKey(key) { return commentIndex.byKey[key] || null; }
 
   // The page makes ids of letters and digits; any other id was written outside the page, and
   // could carry text into the owner's area through a quote or a thread
@@ -1269,7 +1266,6 @@ dl.facts dd { margin: 0; }
           owner: owner,
           point: d.point,
           text: text,
-          hadHidden: text !== raw,
           thread: typeof d.thread === "string" ? d.thread : null,
           threadOwner: typeof d.threadOwner === "string" && d.threadOwner !== owner ? d.threadOwner : null,
           byClaude: d.byClaude === true && owner === ownerId,
@@ -1287,7 +1283,18 @@ dl.facts dd { margin: 0; }
   }
 
   function liveReplies(root) {
-    return pageComments.filter(function (c) { return rootKeyOf(c) === keyOf(root) && !c.removed; });
+    return (commentIndex.replies[keyOf(root)] || []).slice();
+  }
+
+  // Built once per refresh, so lookups during a render need no scan
+  function indexComments(list) {
+    var index = { byKey: {}, replies: {} };
+    list.forEach(function (c) {
+      index.byKey[keyOf(c)] = c;
+      var rk = rootKeyOf(c);
+      if (rk && !c.removed) (index.replies[rk] = index.replies[rk] || []).push(c);
+    });
+    return index;
   }
 
   // Times compare as instants, since Claude may write another ISO 8601 form than the page
@@ -1401,7 +1408,6 @@ dl.facts dd { margin: 0; }
     meta.appendChild(document.createTextNode(" · "));
     meta.appendChild(time);
     if (c.applied) meta.appendChild(document.createTextNode(" · applied in revision " + c.applied));
-    if (c.hadHidden) meta.appendChild(el("span", "hidden-note", " · held hidden characters, not shown and never quoted"));
     msg.appendChild(meta);
     if (c.quote) msg.appendChild(quoteEl(c.quote));
     msg.appendChild(el("p", "msg-text", c.text));
@@ -1531,7 +1537,7 @@ dl.facts dd { margin: 0; }
     var points = document.querySelectorAll("[data-point]");
     for (var i = 0; i < points.length; i++) order[points[i].getAttribute("data-point")] = i;
     var threads = allThreads().sort(function (a, b) {
-      return (order[a.root.point] - order[b.root.point]) || (a.root.createdAt < b.root.createdAt ? -1 : 1);
+      return (order[a.root.point] - order[b.root.point]) || byTime(a.root, b.root);
     });
     var open = threads.filter(function (t) { return !t.root.resolved; });
     var done = threads.filter(function (t) { return t.root.resolved; });
@@ -1591,7 +1597,7 @@ dl.facts dd { margin: 0; }
   function refreshNames() {
     var ids = Object.keys(areaDocs);
     pageComments.forEach(function (c) { if (c.quote) ids.push(c.quote.author); });
-    ids = ids.filter(function (id, i, all) { return id && all.indexOf(id) === i; });
+    ids = ids.filter(function (id, i, all) { return id && all.indexOf(id) === i && !(id in names); });
     if (!ids.length || !viewer) return;
     viewer.profiles(ids).then(function (profiles) {
       ids.forEach(function (id) { names[id] = (profiles[id] && profiles[id].name) || ""; });
@@ -1628,7 +1634,7 @@ dl.facts dd { margin: 0; }
   function ensureListed() {
     if (people.indexOf(viewerId) !== -1) return Promise.resolve();
     if (!listing) {
-      listing = store.doc("people/" + viewerId).set({ listedAt: new Date().toISOString() })
+      listing = store.doc("people/" + viewerId).set({})
         .catch(function (err) { listing = null; throw err; });
     }
     return listing;
@@ -1639,11 +1645,10 @@ dl.facts dd { margin: 0; }
     note("Saved. Asking Claude…");
     claudeComments.anchorFor(pointEl(ref)).then(function (anchor) {
       return claudeComments.sendToClaude({ anchor: anchor, text: "Question on " + ref + " (page comment " + id + " in " + AREA + viewerId + "): " + text.slice(0, 3500) });
-    }).then(function (sent) {
+    }).then(function () {
       note("Saved and sent to Claude; the answer appears in this thread.");
-      if (sent && sent.threadId) commentRef(viewerId, id).update({ claudeThread: sent.threadId }).catch(function () {});
     }, function (err) {
-      note(err && err.code === "claude_unavailable" ? "Saved, but no Claude session could receive it." : "Saved, but not sent to Claude.");
+      note("Saved. " + sendError(err));
       // Nothing is on its way, so the thread must not wait for an answer
       commentRef(viewerId, id).update({ askedClaude: false }).catch(function () {});
     });
@@ -1791,7 +1796,7 @@ dl.facts dd { margin: 0; }
       } else if (act === "resolve" || act === "reopen") {
         var root = byKey(tid);
         if (!root || root.thread) return;
-        var state = { resolved: act === "resolve", resolvedBy: viewerId, resolvedAt: new Date().toISOString() };
+        var state = { resolved: act === "resolve" };
         // A refine cannot read a teammate's first comment, so the owner's replies under it take its state
         var mine = viewerIsOwner && root.owner !== viewerId ? liveReplies(root).filter(function (r) { return r.owner === viewerId; }) : [];
         Promise.all([root].concat(mine).map(function (c) { return commentRef(c.owner, c.id).update(state); }))
@@ -1975,20 +1980,18 @@ dl.facts dd { margin: 0; }
       c.regen.disabled = true;
       c.say("Sending…");
       c.writes = c.writes.then(function () {
-        // update merges nested fields, so the last request's thread and outcome are cleared here
-        return doc.update({ regenerate: { pending: true, sentAt: sentAt, by: viewerId, claudeThread: null, doneAt: null, failedAt: null } });
+        return doc.update({ regenerate: { pending: true, sentAt: sentAt } });
       }).then(function () {
         return claudeComments.anchorFor(c.root);
       }).then(function (anchor) {
         return claudeComments.sendToClaude({ anchor: anchor, text: "Regenerate the ticket description for " + c.ref + " (tickets/" + c.ref + ")." });
-      }).then(function (sent) {
+      }).then(function () {
         c.say("");
-        if (sent && sent.threadId) return doc.update({ regenerate: { claudeThread: sent.threadId } }).catch(function () {});
       }, function (err) {
         c.regen.disabled = false;
         c.say(sendError(err));
         // Nothing is on its way, so the card must not wait for an answer
-        return doc.update({ regenerate: { pending: false, failedAt: new Date().toISOString() } }).catch(function () {});
+        return doc.update({ regenerate: { pending: false } }).catch(function () {});
       });
     }
 
@@ -2137,18 +2140,18 @@ dl.facts dd { margin: 0; }
         point.scrollIntoView({ block: "start" });
       });
       store.doc("status/refine").onSnapshot(function (snap) {
-        var d = snap.exists ? snap.data() : null;
+        var d = settledBody("status/refine", snap);
         refinePending = d && d.pending === true && typeof d.sentAt === "string" ? d : null;
         if (!showRefineBusy() && claudeComments) checkRefine(claudeComments);
       }, function () {});
       store.doc("status/owner").onSnapshot(function (snap) {
-        var d = snap.exists ? snap.data() : null;
+        var d = settledBody("status/owner", snap);
         var recorded = d && typeof d.id === "string" ? d.id : null;
         if (!viewerIsOwner) ownerId = recorded;
         // The owner records their id once, so every viewer knows which area is the owner's
         if (viewerIsOwner && viewerId && recorded !== viewerId && !ownerRecording && !(snap.metadata && snap.metadata.fromCache)) {
           ownerRecording = true;
-          store.doc("status/owner").set({ id: viewerId, recordedAt: new Date().toISOString() })
+          store.doc("status/owner").set({ id: viewerId })
             .catch(function () { ownerRecording = false; });
         }
         if (ownerId) watchArea(ownerId);
@@ -2176,6 +2179,7 @@ dl.facts dd { margin: 0; }
 
   function refresh() {
     pageComments = readComments();
+    commentIndex = indexComments(pageComments);
     if (!askTimer && pageComments.some(function (c) { return c.askedClaude; })) {
       // Re-render now and then, so an ask past its time limit frees its button again
       askTimer = setInterval(function () { if (!document.hidden) renderAll(); }, 60000);
