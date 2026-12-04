@@ -832,7 +832,7 @@
       "additionalProperties": true,
       "properties": {
         "host": {
-          "default": "127.0.0.1",
+          "default": "0.0.0.0",
           "description": "IP of the host.",
           "title": "Host",
           "type": [
@@ -862,7 +862,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "rest.1"
         },
         "token_hashes": {
           "description": "List of token hashes corresponding to the tokens that can be used to authenticate calls to this service.",
@@ -873,7 +874,8 @@
           "type": [
             "array",
             "null"
-          ]
+          ],
+          "default": []
         },
         "enable_opentelemetry": {
           "default": false,
@@ -893,7 +895,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "pcsDbVersions"
         },
         "migration_wait_sec": {
           "description": "The number of seconds to wait before checking the DB version again",
@@ -906,7 +909,8 @@
           "type": [
             "integer",
             "null"
-          ]
+          ],
+          "default": 10
         },
         "migration_max_wait_sec": {
           "anyOf": [
@@ -917,7 +921,7 @@
               "type": "null"
             }
           ],
-          "default": null,
+          "default": 600,
           "description": "The maximum number of seconds to wait for migrations to complete before raising an error.",
           "examples": [
             null,
@@ -956,7 +960,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "purges"
         },
         "file_deletion_request_type": {
           "description": "The type used for events indicating that a request to delete a file has been received.",
@@ -967,7 +972,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "file_deletion_requested"
         },
         "log_level": {
           "default": "INFO",
@@ -987,13 +993,13 @@
           ]
         },
         "service_name": {
-          "default": "pcs",
+          "default": "pcs-rest",
           "title": "Service Name",
           "type": [
             "string",
             "null"
           ],
-          "description": "NOTE: this chart's configmap.tpl always overwrites config.service_name with the value computed from `serviceName` - a value set directly under config.service_name is silently discarded. Set `serviceName` instead."
+          "description": "NOTE: this chart's configmap.tpl always overwrites config.service_name with the value computed from `serviceName` - a value set directly under config.service_name is silently discarded. Set `serviceName` instead. A deployment's `serviceNamePrefix` is put in front of it."
         },
         "log_format": {
           "anyOf": [
@@ -1201,7 +1207,7 @@
           ]
         },
         "db_name": {
-          "description": "Name of the database located on the MongoDB server. NOTE: this chart's configmap.tpl always overwrites config.db_name with the value computed from `mongodb.dbName` - a value set directly under config.db_name is silently discarded. Set `mongodb.dbName` instead.",
+          "description": "Name of the database located on the MongoDB server. NOTE: this chart's configmap.tpl always overwrites config.db_name with the value computed from `mongodb.dbName` - a value set directly under config.db_name is silently discarded. Set `mongodb.dbName` instead. A deployment's `dbNamePrefix` is put in front of it.",
           "examples": [
             "my-database"
           ],
@@ -1209,7 +1215,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "purge-controller"
         },
         "mongo_timeout": {
           "anyOf": [
@@ -1272,8 +1279,8 @@
           ]
         },
         "api_root_path": {
-          "default": "",
-          "description": "Root path at which the API is reachable. This is relative to the specified host and port. NOTE: this chart's configmap.tpl always overwrites config.api_root_path with the value computed from `apiBasePath` - a value set directly under config.api_root_path is silently discarded. Set `apiBasePath` instead.",
+          "default": "/pcs",
+          "description": "Root path at which the API is reachable. This is relative to the specified host and port. NOTE: this chart's configmap.tpl always overwrites config.api_root_path with the value computed from `apiBasePath` - a value set directly under config.api_root_path is silently discarded. Set `apiBasePath` instead. A deployment's `apiBasePathPrefix` is put in front of it.",
           "title": "Api Root Path",
           "type": [
             "string",

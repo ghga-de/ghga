@@ -18,24 +18,18 @@ for the full set of configurable values.
 
 | Name | Description | Value |
 |------|-------------|-------|
-| `config.host` | IP of the host. | `"127.0.0.1"` |
+| `config.host` | IP of the host. | `"0.0.0.0"` |
 | `config.mongo_dsn` | MongoDB connection string. Might include credentials. For more information see: https://naiveskill.com/mongodb-connection-string/ | `null` |
-| `config.db_permissions` | List of permissions that can be granted on a collection. Use `*` to signify 'all'. The format is `<db_name>.<collection_name>:<permissions>`, e.g. `db1.collection1.crud`. The permissions are `r` for read and `w` for write. `*` can be used to mean both read and write (or `rw`). Deletion is a write operation. If db_permissions are not set, no operations are allowed on any database or collection. | `[]` |
-| `config.allow_empty_prefix` | Only set to True for local testing. If False, `db_prefix` cannot be empty. This is to prevent accidental deletion of others' data in shared environments, i.e. staging. | `false` |
-| `config.db_prefix` | Prefix to add to all database names used in the SMS. | `null` |
-| `config.token_hashes` | List of token hashes corresponding to the tokens that can be used to authenticate calls to this service. Hashes are made with SHA-256. | `null` |
-| `config.log_level` | The minimum log level to capture. | `"INFO"` |
-| `config.object_storages` |  | `null` |
-| `config.vault_url` | URL for the Vault | `null` |
-| `config.vault_path` | Path without leading or trailing slashes where secrets should be stored in the vault. | `null` |
-| `config.service_name` | Short name of this service. NOTE: this chart's configmap.tpl always overwrites config.service_name with the value computed from `serviceName` - a value set directly under config.service_name is silently discarded. Set `serviceName` instead. | `"sms"` |
+| `config.db_permissions` | List of permissions that can be granted on a collection. Use `*` to signify 'all'. The format is `<db_name>.<collection_name>:<permissions>`, e.g. `db1.collection1.crud`. The permissions are `r` for read and `w` for write. `*` can be used to mean both read and write (or `rw`). Deletion is a write operation. If db_permissions are not set, no operations are allowed on any database or collection. | `["*.*:*"]` |
+| `config.allow_empty_prefix` | Only set to True for local testing. If False, `db_prefix` cannot be empty. This is to prevent accidental deletion of others' data in shared environments, i.e. staging. | `true` |
+| `config.db_prefix` | Prefix to add to all database names used in the SMS. | `""` |
+| `config.token_hashes` | List of token hashes corresponding to the tokens that can be used to authenticate calls to this service. Hashes are made with SHA-256. | `[]` |
+| `config.log_level` | The minimum log level to capture. | `"DEBUG"` |
+| `config.object_storages` |  | `{}` |
+| `config.vault_url` | URL for the Vault | `"http://vault:8200"` |
+| `config.vault_path` | Path without leading or trailing slashes where secrets should be stored in the vault. | `""` |
 | `config.service_instance_id` | A string that uniquely identifies this instance across all instances of this service. This is included in log messages. | `null` |
 | `config.kafka_servers` | A list of connection strings to connect to Kafka bootstrap servers. | `null` |
-| `config.kafka_security_protocol` | Protocol used to communicate with brokers. Valid values are: PLAINTEXT, SSL. | `"PLAINTEXT"` |
-| `config.kafka_ssl_cafile` | Certificate Authority file path containing certificates used to sign broker certificates. If a CA is not specified, the default system CA will be used if found by OpenSSL. | `""` |
-| `config.kafka_ssl_certfile` | Optional filename of client certificate, as well as any CA certificates needed to establish the certificate's authenticity. | `""` |
-| `config.kafka_ssl_keyfile` | Optional filename containing the client private key. | `""` |
-| `config.kafka_ssl_password` | Optional password to be used for the client private key. | `""` |
 | `config.generate_correlation_id` | A flag, which, if False, will result in an error when inbound requests don't possess a correlation ID. If True, requests without a correlation ID will be assigned a newly generated ID in the correlation ID middleware function. | `true` |
 | `config.kafka_max_message_size` | The largest message size that can be transmitted, in bytes, before compression. Only services that have a need to send/receive larger messages should set this. When used alongside compression, this value can be set to something greater than the broker's `message.max.bytes` field, which effectively concerns the compressed message size. | `1048576` |
 | `config.kafka_compression_type` | The compression type used for messages. Valid values are: None, gzip, snappy, lz4, and zstd. If None, no compression is applied. This setting is only relevant for the producer and has no effect on the consumer. If set to a value, the producer will compress messages before sending them to the Kafka broker. If unsure, zstd provides a good balance between speed and compression ratio. | `null` |
@@ -58,7 +52,6 @@ for the full set of configurable values.
 | `config.auto_reload` | A development feature. Set to `True` to automatically reload the server upon code changes | `false` |
 | `config.workers` | Number of workers processes to run. | `1` |
 | `config.timeout_keep_alive` | The time in seconds to keep an idle connection open for subsequent requests before closing it. This value should be higher than the timeout used by any client or reverse proxy to avoid premature connection closures. | `90` |
-| `config.api_root_path` | Root path at which the API is reachable. This is relative to the specified host and port. NOTE: this chart's configmap.tpl always overwrites config.api_root_path with the value computed from `apiBasePath` - a value set directly under config.api_root_path is silently discarded. Set `apiBasePath` instead. | `""` |
 | `config.openapi_url` | Path to get the openapi specification in JSON format. This is relative to the specified host and port. | `"/openapi.json"` |
 | `config.docs_url` | Path to host the swagger documentation. This is relative to the specified host and port. | `"/docs"` |
 | `config.cors_allowed_origins` | A list of origins that should be permitted to make cross-origin requests. By default, cross-origin requests are not allowed. You can use ['*'] to allow any origin. | `null` |
@@ -69,6 +62,18 @@ for the full set of configurable values.
 | `config.enable_opentelemetry` | If set to true, this will run necessary setup code.If set to false, no setup code is run, which leaves tracing disabled. | `false` |
 | `config.otel_trace_sampling_rate` | Determines which proportion of spans should be sampled. A value of 1.0 means all and is equivalent to the previous behaviour. Setting this to 0 will result in no spans being sampled, but this does not automatically set `enable_opentelemetry` to False. | `1.0` |
 | `config.enable_otel_metrics` | Also export metrics via OTLP. Requires `enable_opentelemetry` and a collector with a metrics pipeline. | `false` |
+
+## Kafka TLS
+
+With `kafkaUser.enabled`, the chart sets these fields to the values in the last column, which point at the certificates of the Kafka user it creates. Otherwise, set them under `config`; a value set there always wins.
+
+| Name | Description | Value | With `kafkaUser.enabled` |
+|------|-------------|-------|--------------------------|
+| `config.kafka_security_protocol` | Protocol used to communicate with brokers. Valid values are: PLAINTEXT, SSL. | `"PLAINTEXT"` | `"SSL"` |
+| `config.kafka_ssl_cafile` | Certificate Authority file path containing certificates used to sign broker certificates. If a CA is not specified, the default system CA will be used if found by OpenSSL. | `""` | `"/cluster-ca-cert/ca.crt"` |
+| `config.kafka_ssl_certfile` | Optional filename of client certificate, as well as any CA certificates needed to establish the certificate's authenticity. | `""` | `"/kafka-secrets/user.crt"` |
+| `config.kafka_ssl_keyfile` | Optional filename containing the client private key. | `""` | `"/kafka-secrets/user.key"` |
+| `config.kafka_ssl_password` | Optional password to be used for the client private key. | `""` | `""` |
 
 ## Parameters
 

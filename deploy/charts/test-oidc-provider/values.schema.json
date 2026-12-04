@@ -781,7 +781,7 @@
       "additionalProperties": true,
       "properties": {
         "host": {
-          "default": "127.0.0.1",
+          "default": "0.0.0.0",
           "description": "IP of the host.",
           "title": "Host",
           "type": [
@@ -836,8 +836,8 @@
           ]
         },
         "service_name": {
-          "default": "top",
-          "description": "Short name of this service. NOTE: this chart's configmap.tpl always overwrites config.service_name with the value computed from `serviceName` - a value set directly under config.service_name is silently discarded. Set `serviceName` instead.",
+          "default": "test-oidc-provider",
+          "description": "Short name of this service. NOTE: this chart's configmap.tpl always overwrites config.service_name with the value computed from `serviceName` - a value set directly under config.service_name is silently discarded. Set `serviceName` instead. A deployment's `serviceNamePrefix` is put in front of it.",
           "title": "Service Name",
           "type": [
             "string",
@@ -971,8 +971,8 @@
           ]
         },
         "api_root_path": {
-          "default": "",
-          "description": "Root path at which the API is reachable. This is relative to the specified host and port. NOTE: this chart's configmap.tpl always overwrites config.api_root_path with the value computed from `apiBasePath` - a value set directly under config.api_root_path is silently discarded. Set `apiBasePath` instead.",
+          "default": "/test/op",
+          "description": "Root path at which the API is reachable. This is relative to the specified host and port. NOTE: this chart's configmap.tpl always overwrites config.api_root_path with the value computed from `apiBasePath` - a value set directly under config.api_root_path is silently discarded. Set `apiBasePath` instead. A deployment's `apiBasePathPrefix` is put in front of it.",
           "title": "Api Root Path",
           "type": [
             "string",

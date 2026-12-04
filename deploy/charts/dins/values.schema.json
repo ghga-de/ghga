@@ -1043,7 +1043,7 @@
       "additionalProperties": true,
       "properties": {
         "host": {
-          "default": "127.0.0.1",
+          "default": "0.0.0.0",
           "description": "IP of the host.",
           "title": "Host",
           "type": [
@@ -1065,7 +1065,7 @@
           ]
         },
         "kafka_enable_dlq": {
-          "default": false,
+          "default": true,
           "description": "A flag to toggle the dead letter queue. If set to False, the service will crash upon exhausting retries instead of publishing events to the DLQ. If set to True, the service will publish events to the DLQ topic after exhausting all retries",
           "examples": [
             true,
@@ -1124,13 +1124,13 @@
           ]
         },
         "service_name": {
-          "default": "dins",
+          "default": "dins-consumer",
           "title": "Service Name",
           "type": [
             "string",
             "null"
           ],
-          "description": "NOTE: this chart's configmap.tpl always overwrites config.service_name with the value computed from `serviceName` - a value set directly under config.service_name is silently discarded. Set `serviceName` instead."
+          "description": "NOTE: this chart's configmap.tpl always overwrites config.service_name with the value computed from `serviceName` - a value set directly under config.service_name is silently discarded. Set `serviceName` instead. A deployment's `serviceNamePrefix` is put in front of it."
         },
         "service_instance_id": {
           "description": "A string that uniquely identifies this instance across all instances of this service. A globally unique Kafka client ID will be created by concatenating the service_name and the service_instance_id.",
@@ -1336,7 +1336,7 @@
           ]
         },
         "db_name": {
-          "description": "Name of the database located on the MongoDB server. NOTE: this chart's configmap.tpl always overwrites config.db_name with the value computed from `mongodb.dbName` - a value set directly under config.db_name is silently discarded. Set `mongodb.dbName` instead.",
+          "description": "Name of the database located on the MongoDB server. NOTE: this chart's configmap.tpl always overwrites config.db_name with the value computed from `mongodb.dbName` - a value set directly under config.db_name is silently discarded. Set `mongodb.dbName` instead. A deployment's `dbNamePrefix` is put in front of it.",
           "examples": [
             "my-database"
           ],
@@ -1344,7 +1344,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "dataset-information"
         },
         "mongo_timeout": {
           "anyOf": [
@@ -1375,7 +1376,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "accession-maps"
         },
         "file_deletion_request_topic": {
           "description": "The name of the topic to receive events informing about files to delete.",
@@ -1386,7 +1388,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "purges"
         },
         "file_deletion_request_type": {
           "description": "The type used for events indicating that a request to delete a file has been received.",
@@ -1397,7 +1400,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "file_deletion_requested"
         },
         "file_internally_registered_topic": {
           "description": "Name of the topic used for events indicating that a file has been registered for download.",
@@ -1409,7 +1413,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "internal-registrations"
         },
         "file_internally_registered_type": {
           "description": "The type used for event indicating that that a file has been registered for download.",
@@ -1420,7 +1425,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "internal_file_registered"
         },
         "dataset_change_topic": {
           "description": "Name of the topic announcing, among other things, the list of files included in a new dataset.",
@@ -1431,7 +1437,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "metadata-datasets"
         },
         "dataset_deletion_type": {
           "description": "Event type used for communicating dataset deletions",
@@ -1442,7 +1449,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "dataset_deleted"
         },
         "dataset_upsertion_type": {
           "description": "Event type used for communicating dataset upsertions",
@@ -1453,7 +1461,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "dataset_created"
         },
         "port": {
           "default": 8080,
@@ -1497,8 +1506,8 @@
           ]
         },
         "api_root_path": {
-          "default": "",
-          "description": "Root path at which the API is reachable. This is relative to the specified host and port. NOTE: this chart's configmap.tpl always overwrites config.api_root_path with the value computed from `apiBasePath` - a value set directly under config.api_root_path is silently discarded. Set `apiBasePath` instead.",
+          "default": "/dins",
+          "description": "Root path at which the API is reachable. This is relative to the specified host and port. NOTE: this chart's configmap.tpl always overwrites config.api_root_path with the value computed from `apiBasePath` - a value set directly under config.api_root_path is silently discarded. Set `apiBasePath` instead. A deployment's `apiBasePathPrefix` is put in front of it.",
           "title": "Api Root Path",
           "type": [
             "string",

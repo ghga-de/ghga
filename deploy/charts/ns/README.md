@@ -19,21 +19,19 @@ for the full set of configurable values.
 | Name | Description | Value |
 |------|-------------|-------|
 | `config.mongo_dsn` | MongoDB connection string. Might include credentials. For more information see: https://naiveskill.com/mongodb-connection-string/ | `null` |
-| `config.from_address` | The sender's address. | `null` |
-| `config.html_email_template` | The HTML template to use for email notifications | `null` |
+| `config.from_address` | The sender's address. | `"test@test.com"` |
+| `config.html_email_template` | The HTML template to use for email notifications | `"<!DOCTYPE html> <html> <head></head> <body style=\"color: #00393f;padding:12px;\"> <h2>Dear $recipient_name,</h2> <p>$plaintext_body</p> <p>Warm regards,</p> <h3>The GHGA Team</h3> </body> </html>"` |
 | `config.smtp_auth` |  | `null` |
-| `config.plaintext_email_template` | The plaintext template to use for email notifications | `null` |
-| `config.smtp_host` | The mail server host to connect to | `null` |
-| `config.smtp_port` | The port for the mail server connection | `null` |
-| `config.use_starttls` | Boolean flag indicating the use of STARTTLS | `true` |
-| `config.kafka_enable_dlq` | A flag to toggle the dead letter queue. If set to False, the service will crash upon exhausting retries instead of publishing events to the DLQ. If set to True, the service will publish events to the DLQ topic after exhausting all retries | `false` |
-| `config.db_version_collection` | The name of the collection containing DB version information for this service | `null` |
-| `config.migration_wait_sec` | The number of seconds to wait before checking the DB version again | `null` |
-| `config.migration_max_wait_sec` | The maximum number of seconds to wait for migrations to complete before raising an error. | `null` |
-| `config.db_name` | Name of the database located on the MongoDB server. NOTE: this chart's configmap.tpl always overwrites config.db_name with the value computed from `mongodb.dbName` - a value set directly under config.db_name is silently discarded. Set `mongodb.dbName` instead. | `null` |
+| `config.plaintext_email_template` | The plaintext template to use for email notifications | `"Dear $recipient_name,\n\n$plaintext_body\n\nWarm regards,\nThe GHGA Team\n"` |
+| `config.smtp_host` | The mail server host to connect to | `"127.0.0.1"` |
+| `config.smtp_port` | The port for the mail server connection | `587` |
+| `config.use_starttls` | Boolean flag indicating the use of STARTTLS | `false` |
+| `config.kafka_enable_dlq` | A flag to toggle the dead letter queue. If set to False, the service will crash upon exhausting retries instead of publishing events to the DLQ. If set to True, the service will publish events to the DLQ topic after exhausting all retries | `true` |
+| `config.db_version_collection` | The name of the collection containing DB version information for this service | `"nsDbVersions"` |
+| `config.migration_wait_sec` | The number of seconds to wait before checking the DB version again | `10` |
+| `config.migration_max_wait_sec` | The maximum number of seconds to wait for migrations to complete before raising an error. | `600` |
 | `config.mongo_timeout` | Timeout in seconds for API calls to MongoDB. The timeout applies to all steps needed to complete the operation, including server selection, connection checkout, serialization, and server-side execution. When the timeout expires, PyMongo raises a timeout exception. If set to None, the operation will not time out (default MongoDB behavior). | `null` |
 | `config.log_level` | The minimum log level to capture. | `"INFO"` |
-| `config.service_name` | NOTE: this chart's configmap.tpl always overwrites config.service_name with the value computed from `serviceName` - a value set directly under config.service_name is silently discarded. Set `serviceName` instead. | `"ns"` |
 | `config.service_instance_id` | A string that uniquely identifies this instance across all instances of this service. A globally unique Kafka client ID will be created by concatenating the service_name and the service_instance_id. | `null` |
 | `config.log_format` | If set, will replace JSON formatting with the specified string format. If not set, has no effect. In addition to the standard attributes, the following can also be specified: timestamp, service, instance, level, correlation_id, and details | `null` |
 | `config.log_traceback` | Whether to include exception tracebacks in log messages. | `true` |
@@ -44,15 +42,10 @@ for the full set of configurable values.
 | `config.lox24_auth_token_header` | The header for the authentication token | `"X-LOX24-AUTH-TOKEN"` |
 | `config.lox24_sender_id` | The sender ID to use when sending SMS messages | `"GHGA"` |
 | `config.smtp_timeout` | The maximum amount of time (in seconds) to wait for a connection to the SMTP server. If set to `None`, the operation will wait indefinitely. | `60` |
-| `config.notification_topic` | Name of the topic used for notification events. | `null` |
-| `config.email_notification_type` | The type used for email notification events. | `null` |
-| `config.sms_notification_type` | The type used for SMS notification events. | `null` |
+| `config.notification_topic` | Name of the topic used for notification events. | `"notifications"` |
+| `config.email_notification_type` | The type used for email notification events. | `"email_notification"` |
+| `config.sms_notification_type` | The type used for SMS notification events. | `"sms_notification"` |
 | `config.kafka_servers` | A list of connection strings to connect to Kafka bootstrap servers. | `null` |
-| `config.kafka_security_protocol` | Protocol used to communicate with brokers. Valid values are: PLAINTEXT, SSL. | `"PLAINTEXT"` |
-| `config.kafka_ssl_cafile` | Certificate Authority file path containing certificates used to sign broker certificates. If a CA is not specified, the default system CA will be used if found by OpenSSL. | `""` |
-| `config.kafka_ssl_certfile` | Optional filename of client certificate, as well as any CA certificates needed to establish the certificate's authenticity. | `""` |
-| `config.kafka_ssl_keyfile` | Optional filename containing the client private key. | `""` |
-| `config.kafka_ssl_password` | Optional password to be used for the client private key. | `""` |
 | `config.generate_correlation_id` | A flag, which, if False, will result in an error when trying to publish an event without a valid correlation ID set for the context. If True, a new correlation ID will be generated and used in the event header. | `true` |
 | `config.kafka_max_message_size` | The largest message size that can be transmitted, in bytes, before compression. Only services that have a need to send/receive larger messages should set this. When used alongside compression, this value can be set to something greater than the broker's `message.max.bytes` field, which effectively concerns the compressed message size. | `1048576` |
 | `config.kafka_compression_type` | The compression type used for messages. Valid values are: None, gzip, snappy, lz4, and zstd. If None, no compression is applied. This setting is only relevant for the producer and has no effect on the consumer. If set to a value, the producer will compress messages before sending them to the Kafka broker. If unsure, zstd provides a good balance between speed and compression ratio. | `null` |
@@ -62,6 +55,18 @@ for the full set of configurable values.
 | `config.enable_opentelemetry` | If set to true, this will run necessary setup code.If set to false, no setup code is run, which leaves tracing disabled. | `false` |
 | `config.otel_trace_sampling_rate` | Determines which proportion of spans should be sampled. A value of 1.0 means all and is equivalent to the previous behaviour. Setting this to 0 will result in no spans being sampled, but this does not automatically set `enable_opentelemetry` to False. | `1.0` |
 | `config.enable_otel_metrics` | Also export metrics via OTLP. Requires `enable_opentelemetry` and a collector with a metrics pipeline. | `false` |
+
+## Kafka TLS
+
+With `kafkaUser.enabled`, the chart sets these fields to the values in the last column, which point at the certificates of the Kafka user it creates. Otherwise, set them under `config`; a value set there always wins.
+
+| Name | Description | Value | With `kafkaUser.enabled` |
+|------|-------------|-------|--------------------------|
+| `config.kafka_security_protocol` | Protocol used to communicate with brokers. Valid values are: PLAINTEXT, SSL. | `"PLAINTEXT"` | `"SSL"` |
+| `config.kafka_ssl_cafile` | Certificate Authority file path containing certificates used to sign broker certificates. If a CA is not specified, the default system CA will be used if found by OpenSSL. | `""` | `"/cluster-ca-cert/ca.crt"` |
+| `config.kafka_ssl_certfile` | Optional filename of client certificate, as well as any CA certificates needed to establish the certificate's authenticity. | `""` | `"/kafka-secrets/user.crt"` |
+| `config.kafka_ssl_keyfile` | Optional filename containing the client private key. | `""` | `"/kafka-secrets/user.key"` |
+| `config.kafka_ssl_password` | Optional password to be used for the client private key. | `""` | `""` |
 
 ## Parameters
 

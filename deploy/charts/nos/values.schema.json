@@ -1044,7 +1044,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "helpdesk@ghga.de"
         },
         "helpdesk_email": {
           "description": "The email address of the GHGA Helpdesk.",
@@ -1052,10 +1053,11 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "helpdesk@ghga.de"
         },
         "kafka_enable_dlq": {
-          "default": false,
+          "default": true,
           "description": "A flag to toggle the dead letter queue. If set to False, the service will crash upon exhausting retries instead of publishing events to the DLQ. If set to True, the service will publish events to the DLQ topic after exhausting all retries",
           "examples": [
             true,
@@ -1076,7 +1078,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "nosDbVersions"
         },
         "migration_wait_sec": {
           "description": "The number of seconds to wait before checking the DB version again",
@@ -1089,7 +1092,8 @@
           "type": [
             "integer",
             "null"
-          ]
+          ],
+          "default": 10
         },
         "migration_max_wait_sec": {
           "anyOf": [
@@ -1100,7 +1104,7 @@
               "type": "null"
             }
           ],
-          "default": null,
+          "default": 600,
           "description": "The maximum number of seconds to wait for migrations to complete before raising an error.",
           "examples": [
             null,
@@ -1124,7 +1128,7 @@
           ]
         },
         "db_name": {
-          "description": "Name of the database located on the MongoDB server. NOTE: this chart's configmap.tpl always overwrites config.db_name with the value computed from `mongodb.dbName` - a value set directly under config.db_name is silently discarded. Set `mongodb.dbName` instead.",
+          "description": "Name of the database located on the MongoDB server. NOTE: this chart's configmap.tpl always overwrites config.db_name with the value computed from `mongodb.dbName` - a value set directly under config.db_name is silently discarded. Set `mongodb.dbName` instead. A deployment's `dbNamePrefix` is put in front of it.",
           "examples": [
             "my-database"
           ],
@@ -1132,7 +1136,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "notification-orchestration"
         },
         "mongo_timeout": {
           "anyOf": [
@@ -1162,7 +1167,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "notifications"
         },
         "email_notification_type": {
           "description": "The type used for email notification events.",
@@ -1173,7 +1179,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "email_notification"
         },
         "sms_notification_type": {
           "description": "The type used for SMS notification events.",
@@ -1184,7 +1191,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "sms_notification"
         },
         "access_request_topic": {
           "description": "Name of the event topic containing access request events",
@@ -1195,7 +1203,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "access-requests"
         },
         "user_topic": {
           "default": "users",
@@ -1215,7 +1224,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "auth"
         },
         "second_factor_recreated_type": {
           "description": "The event type for recreation of the second factor for authentication",
@@ -1226,7 +1236,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "second_factor_recreated"
         },
         "iva_state_changed_topic": {
           "description": "The name of the topic containing IVA events.",
@@ -1237,7 +1248,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "ivas"
         },
         "iva_state_changed_type": {
           "description": "The type to use for IVA state changed events.",
@@ -1248,7 +1260,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "iva_state_changed"
         },
         "iva_send_code_type": {
           "description": "The type to use for IVA send code events.",
@@ -1259,11 +1272,12 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "iva_send_code"
         },
         "service_name": {
-          "default": "nos",
-          "description": "The Notification Orchestration Service controls the creation of notification events. NOTE: this chart's configmap.tpl always overwrites config.service_name with the value computed from `serviceName` - a value set directly under config.service_name is silently discarded. Set `serviceName` instead.",
+          "default": "nos-consumer",
+          "description": "The Notification Orchestration Service controls the creation of notification events. NOTE: this chart's configmap.tpl always overwrites config.service_name with the value computed from `serviceName` - a value set directly under config.service_name is silently discarded. Set `serviceName` instead. A deployment's `serviceNamePrefix` is put in front of it.",
           "title": "Service Name",
           "type": [
             "string",

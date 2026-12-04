@@ -1206,10 +1206,11 @@
           "type": [
             "object",
             "null"
-          ]
+          ],
+          "default": {}
         },
         "kafka_enable_dlq": {
-          "default": false,
+          "default": true,
           "description": "A flag to toggle the dead letter queue. If set to False, the service will crash upon exhausting retries instead of publishing events to the DLQ. If set to True, the service will publish events to the DLQ topic after exhausting all retries",
           "examples": [
             true,
@@ -1239,7 +1240,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "ifrsDbVersions"
         },
         "migration_wait_sec": {
           "description": "The number of seconds to wait before checking the DB version again",
@@ -1252,7 +1254,8 @@
           "type": [
             "integer",
             "null"
-          ]
+          ],
+          "default": 10
         },
         "migration_max_wait_sec": {
           "anyOf": [
@@ -1263,7 +1266,7 @@
               "type": "null"
             }
           ],
-          "default": null,
+          "default": 600,
           "description": "The maximum number of seconds to wait for migrations to complete before raising an error.",
           "examples": [
             null,
@@ -1317,7 +1320,7 @@
             "string",
             "null"
           ],
-          "description": "NOTE: this chart's configmap.tpl always overwrites config.service_name with the value computed from `serviceName` - a value set directly under config.service_name is silently discarded. Set `serviceName` instead."
+          "description": "NOTE: this chart's configmap.tpl always overwrites config.service_name with the value computed from `serviceName` - a value set directly under config.service_name is silently discarded. Set `serviceName` instead. A deployment's `serviceNamePrefix` is put in front of it."
         },
         "service_instance_id": {
           "description": "A string that uniquely identifies this instance across all instances of this service. A globally unique Kafka client ID will be created by concatenating the service_name and the service_instance_id.",
@@ -1366,7 +1369,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "file-uploads"
         },
         "file_internally_registered_topic": {
           "description": "Name of the topic used for events indicating that a file has been registered for download.",
@@ -1378,7 +1382,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "internal-registrations"
         },
         "file_internally_registered_type": {
           "description": "The type used for event indicating that that a file has been registered for download.",
@@ -1389,7 +1394,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "internal_file_registered"
         },
         "file_deleted_topic": {
           "description": "Name of the topic used for events indicating that a file has been deleted.",
@@ -1400,7 +1406,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "file-deletions"
         },
         "file_deleted_type": {
           "description": "The type used for events indicating that a file has been deleted.",
@@ -1411,7 +1418,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "internal_file_deleted"
         },
         "file_staged_topic": {
           "description": "Name of the topic used for events indicating that a new file has been internally registered.",
@@ -1422,7 +1430,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "staged-files"
         },
         "file_staged_type": {
           "description": "The type used for events indicating that a new file has been internally registered.",
@@ -1433,7 +1442,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "internal_file_staged"
         },
         "file_deletion_request_topic": {
           "description": "The name of the topic to receive events informing about files to delete.",
@@ -1444,7 +1454,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "purges"
         },
         "file_deletion_request_type": {
           "description": "The type used for events indicating that a request to delete a file has been received.",
@@ -1455,7 +1466,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "file_deletion_requested"
         },
         "files_to_stage_topic": {
           "description": "Name of the topic used for events indicating that a download was requested for a file that is not yet available in the outbox.",
@@ -1466,7 +1478,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "staging-requests"
         },
         "files_to_stage_type": {
           "description": "The type used for non-staged file request events",
@@ -1477,7 +1490,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "file_staging_requested"
         },
         "kafka_servers": {
           "description": "A list of connection strings to connect to Kafka bootstrap servers.",
@@ -1646,7 +1660,7 @@
           ]
         },
         "db_name": {
-          "description": "Name of the database located on the MongoDB server. NOTE: this chart's configmap.tpl always overwrites config.db_name with the value computed from `mongodb.dbName` - a value set directly under config.db_name is silently discarded. Set `mongodb.dbName` instead.",
+          "description": "Name of the database located on the MongoDB server. NOTE: this chart's configmap.tpl always overwrites config.db_name with the value computed from `mongodb.dbName` - a value set directly under config.db_name is silently discarded. Set `mongodb.dbName` instead. A deployment's `dbNamePrefix` is put in front of it.",
           "examples": [
             "my-database"
           ],
@@ -1654,7 +1668,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "internal-file-registry"
         },
         "mongo_timeout": {
           "anyOf": [

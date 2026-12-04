@@ -786,10 +786,11 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "http://download-controller/download"
         },
         "host": {
-          "default": "127.0.0.1",
+          "default": "0.0.0.0",
           "description": "IP of the host.",
           "title": "Host",
           "type": [
@@ -803,7 +804,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "http://upload-controller/upload"
         },
         "wps_api_url": {
           "description": "URL to the root of the WPS API.",
@@ -811,7 +813,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "http://work-package/"
         },
         "enable_opentelemetry": {
           "default": false,
@@ -866,7 +869,7 @@
             "string",
             "null"
           ],
-          "description": "NOTE: this chart's configmap.tpl always overwrites config.service_name with the value computed from `serviceName` - a value set directly under config.service_name is silently discarded. Set `serviceName` instead."
+          "description": "NOTE: this chart's configmap.tpl always overwrites config.service_name with the value computed from `serviceName` - a value set directly under config.service_name is silently discarded. Set `serviceName` instead. A deployment's `serviceNamePrefix` is put in front of it."
         },
         "service_instance_id": {
           "description": "A string that uniquely identifies this instance across all instances of this service. This is included in log messages.",
@@ -989,8 +992,8 @@
           ]
         },
         "api_root_path": {
-          "default": "",
-          "description": "Root path at which the API is reachable. This is relative to the specified host and port. NOTE: this chart's configmap.tpl always overwrites config.api_root_path with the value computed from `apiBasePath` - a value set directly under config.api_root_path is silently discarded. Set `apiBasePath` instead.",
+          "default": "/.well-known",
+          "description": "Root path at which the API is reachable. This is relative to the specified host and port. NOTE: this chart's configmap.tpl always overwrites config.api_root_path with the value computed from `apiBasePath` - a value set directly under config.api_root_path is silently discarded. Set `apiBasePath` instead. A deployment's `apiBasePathPrefix` is put in front of it.",
           "title": "Api Root Path",
           "type": [
             "string",
