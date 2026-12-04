@@ -33,6 +33,7 @@ from hexkit.providers.akafka.testutils import KafkaFixture
 from hexkit.providers.mongodb.testutils import MongoDbFixture
 from hexkit.providers.mongokafka import MongoKafkaDaoPublisherFactory
 from hexkit.utils import now_utc_ms_prec
+from tests.fixtures.forms import MINIMAL_FORM
 from tests.test_repository import AccessGrantsDummy, SmsNotifierDummy
 
 pytestmark = pytest.mark.asyncio()
@@ -46,6 +47,7 @@ CREATION_DATA = AccessRequestCreationData(
     request_text="Can I access some dataset?",
     access_starts=datetime(2025, 5, 6, 6, 45, 29, tzinfo=UTC),
     access_ends=datetime(2025, 10, 6, 7, 45, 29, tzinfo=UTC),
+    form=MINIMAL_FORM,
 )
 
 access_request = AccessRequest(
