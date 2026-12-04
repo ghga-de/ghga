@@ -21,7 +21,7 @@ from uuid import uuid4
 
 from pydantic import UUID4
 
-from ghga_event_schemas.pydantic_ import AccessRequestDetails
+from ghga_event_schemas.pydantic_ import AccessRequestDetails, AccessRequestForm
 from hexkit.utils import now_utc_ms_prec
 
 BASE_DIR = Path(__file__).parent.resolve()
@@ -56,3 +56,88 @@ def make_access_request(
         access_ends=end,
         ticket_id="123456",
     )
+
+
+# A form with every optional and follow-up answer given
+FULL_FORM = AccessRequestForm.model_validate(
+    {
+        "requester": {
+            "institution": {
+                "name": "Example University",
+                "ror_id": "https://ror.org/04cdgtt98",
+            },
+            "department": "Department of Genomics",
+            "street": "Example Street 1",
+            "postcode": "12345",
+            "city": "Example City",
+            "country": "DE",
+            "is_responsible_investigator": False,
+            "responsible_investigator": {
+                "name": "Prof. Jane Lead",
+                "email": "lead@example.org",
+            },
+            "orcid": "0000-0002-1825-0097",
+        },
+        "project": {
+            "title": "Rare variants in early-onset disease",
+            "aims": "Find rare variants.\nCompare them with controls.",
+            "analysis": "Variant calling and burden tests.",
+            "keywords": ["rare disease", "WGS"],
+            "lay_summary": "We look for rare changes in the genome.",
+            "reporting_consent": True,
+            "purpose": "DS",
+            "disease": "Early-onset epilepsy",
+            "purpose_details": "Also a replication of an earlier family study.",
+            "commercial": False,
+        },
+        "ethics": {
+            "status": "approved",
+            "committee": "Ethics Committee of Example University",
+            # The start of 15 March 2026 in Europe/Berlin
+            "approval_date": "2026-03-14T23:00:00Z",
+            "reference": "S-123/2026",
+        },
+        "data_handling": {
+            "location": "cloud",
+            "cloud_provider": "Example Cloud",
+            "cloud_region": "eu-central-1",
+            "environment": "A dedicated, encrypted project space.",
+            "security_confirmed": True,
+            "has_data_protection_concept": True,
+            "dpo": {"name": "Dr. Data Protector", "email": "dpo@example.org"},
+            "it_security": {"name": "IT Security Team", "email": "it@example.org"},
+        },
+    }
+)
+
+# A form with no optional answers and no follow-up answers
+MINIMAL_FORM = AccessRequestForm.model_validate(
+    {
+        "requester": {
+            "institution": {"name": "Example University"},
+            "street": "Example Street 1",
+            "postcode": "12345",
+            "city": "Example City",
+            "country": "DE",
+            "is_responsible_investigator": True,
+        },
+        "project": {
+            "title": "A project",
+            "aims": "Some aims.",
+            "analysis": "Some analysis.",
+            "lay_summary": "Some summary.",
+            "reporting_consent": False,
+            "purpose": "HMB",
+            "commercial": True,
+        },
+        "ethics": {"status": "applied"},
+        "data_handling": {
+            "location": "hpc",
+            "environment": "Institutional HPC cluster.",
+            "security_confirmed": True,
+            "has_data_protection_concept": False,
+            "dpo": {"name": "Dr. Data Protector", "email": "dpo@example.org"},
+            "it_security": {"email": "it@example.org"},
+        },
+    }
+)
