@@ -525,7 +525,7 @@ class AccessRequestProject(BaseModel):
     )
     lay_summary: str = Field(..., description="Summary of the project for laypersons")
     reporting_consent: bool = Field(
-        ...,
+        default=False,
         description=(
             "Whether GHGA may use the title, institution and lay summary"
             " in reports about GHGA"
@@ -582,7 +582,7 @@ class AccessRequestDataHandling(BaseModel):
         ..., description="Description of the computing environment"
     )
     security_confirmed: bool = Field(
-        ...,
+        default=False,
         description=(
             "Whether the requester confirmed encryption at rest and the access limits"
         ),
