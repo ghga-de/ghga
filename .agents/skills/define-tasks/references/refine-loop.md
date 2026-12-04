@@ -5,9 +5,8 @@ How to act on refine requests, questions and Regenerate requests for a plan that
 ## Where comments live
 
 - **Who writes what** is in [page.md](page.md#store-layout): each comment is a document in its author's area, and a refine reads only the owner's area, `data/users/me`.
-  It holds the owner's comments, the comments the owner adopted, Claude's replies and the owner's picks.
-- **An adopted comment** is the owner's copy, with `adoptedFrom` naming its author and comment; answer and resolve it like any comment of the owner's.
-  The page shows your answer to it in the original's thread.
+  It holds the owner's comments, Claude's replies and the owner's picks.
+- **A quote** in an owner's comment is a teammate's text the owner chose to pass on, marked with its author: apply it as the owner's request, read together with the owner's words.
 - **claude.ai threads** only carry requests to the session; never read them.
 
 ## Triggers
@@ -99,9 +98,9 @@ A refine edits the page's HTML and republishes it to the same link, without `cap
    When a comment rather than a pick decides it, also write the option into the `picks` document of `data/users/me`, so the page shows it as the owner's pick: ArtifactData `update` pinned with `if_version`, or `set` when the owner has not picked yet and the document does not exist.
    A pick of B in a binary decision takes its way from the owner's comment on the decision or on its B row; without one, ask in chat and leave the decision open.
    A pick on a finding's decision follows [Finding states](#finding-states) instead.
-4. Apply each open comment in the owner's area: a first comment that is not resolved, and a reply, adopted ones included, without `applied`.
+4. Apply each open comment in the owner's area, with its quote: a first comment or a reply that is not resolved and has no `applied`.
    Change what it asks for, or explain in the plan why the plan stays as it is.
-   A reply with `threadOwner` answers a comment outside the owner's area: apply nothing from it, and ask in chat.
+   A reply with `threadOwner` but no `quote` answers a comment the refine cannot read: apply nothing from it, and ask in chat.
    If a comment allows two readings, ask in chat which one is meant.
    A comment that gives a finding a new state follows [Finding states](#finding-states).
 5. Update the ticket cards, as [Ticket cards](#ticket-cards) says.

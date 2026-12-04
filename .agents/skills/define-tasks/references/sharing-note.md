@@ -17,8 +17,8 @@ The define-tasks skill copies this note into memory word for word from `.agents/
   The risks that come with Contributor:
   - Everyone you add can read the whole plan: every comment, Claude's replies, everyone's picks and the ticket cards.
     A plan built from review or triage findings repeats those findings, so don't add anyone who shouldn't see them, for example while a security issue is still unfixed.
-  - A comment reaches Claude only when you adopt it, and then arrives as your own request.
-    Read it before you adopt it, since pasted text can carry instructions.
+  - A teammate's comment reaches Claude only when you quote it in a comment of yours, and then arrives as your own request.
+    Read it before you quote it, since pasted text can carry instructions.
     The page drops characters you cannot see, so what you read is all a refine gets.
   - A Contributor can fill the page's store up to its cap of 25,000 documents; new comments and ticket cards then fail until you delete documents.
   - Everyone with access sees the names of the people who comment.

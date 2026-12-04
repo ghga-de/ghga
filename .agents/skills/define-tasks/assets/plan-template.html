@@ -402,10 +402,10 @@ tr.thread-row > td { background: var(--bg); padding-top: 0.25rem; }
 .confirm-text { flex: 1 1 16rem; min-width: 0; }
 .removed-note { font-style: italic; color: var(--muted); }
 .hidden-note { color: var(--ink); font-weight: 600; }
-/* An adopted copy: the author's text, taken into the owner's comments */
-.msg.adopted { background: var(--ok-soft); border-left: 3px solid var(--ok); border-radius: 0 5px 5px 0; padding: 0.35rem 0.6rem; }
-.msg.reply.adopted { margin-left: 0.9rem; }
-.adopt-tag { margin-left: 0.4rem; vertical-align: 0.1em; }
+/* A teammate's text the owner quotes in their own comment, which is how it reaches a refine */
+.quote { margin: 0.2rem 0 0.35rem; background: var(--ok-soft); border-left: 3px solid var(--ok); border-radius: 0 5px 5px 0; padding: 0.35rem 0.6rem; font-size: var(--step--1); }
+.quote p { margin: 0; white-space: pre-wrap; }
+.quote .quote-by { font-weight: 600; }
 .claude-tag { margin-left: 0.4rem; vertical-align: 0.1em; }
 .pick-others { display: block; margin-top: 0.2rem; color: var(--muted); }
 
@@ -1209,7 +1209,7 @@ dl.facts dd { margin: 0; }
   // Characters a reader cannot see but a model reads: controls other than tab and newline,
   // format characters (zero-width, bidi, tags), what Unicode marks as ignorable in display
   // (variation selectors, fillers), private use and lone surrogates. The page drops them from
-  // every comment and ticket field it shows or writes, so an adopted copy holds the text the
+  // every comment and ticket field it shows or writes, so a quote holds the text the
   // owner read.
   var HIDDEN_CHARS = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F]|\p{Cf}|\p{Default_Ignorable_Code_Point}|\p{Co}|\p{Cs}/gu;
   function visibleText(text) { return text.replace(HIDDEN_CHARS, ""); }
@@ -1246,7 +1246,7 @@ dl.facts dd { margin: 0; }
   function byKey(key) { return pageComments.filter(function (x) { return keyOf(x) === key; })[0] || null; }
 
   // The page makes ids of letters and digits; any other id was written outside the page, and
-  // could carry text into the owner's area through adoptedFrom or thread
+  // could carry text into the owner's area through a quote or a thread
   var ID_PATTERN = /^[a-z0-9]{6,24}$/;
 
   function newId() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 10); }
@@ -1263,7 +1263,7 @@ dl.facts dd { margin: 0; }
         var raw = !removed && typeof d.text === "string" ? d.text.slice(0, 4000) : "";
         var text = visibleText(raw);
         if (!removed && !text.trim()) return;
-        var from = d.adoptedFrom && typeof d.adoptedFrom === "object" ? d.adoptedFrom : {};
+        var q = d.quote && typeof d.quote === "object" ? d.quote : {};
         list.push({
           id: docId.slice(2),
           owner: owner,
@@ -1278,7 +1278,8 @@ dl.facts dd { margin: 0; }
           resolved: d.resolved === true,
           removed: removed,
           applied: typeof d.applied === "number" ? d.applied : null,
-          adoptedFrom: owner === ownerId && typeof from.author === "string" && typeof from.comment === "string" ? { author: from.author, comment: from.comment } : null
+          quote: owner === ownerId && typeof q.author === "string" && typeof q.comment === "string" && ID_PATTERN.test(q.comment) && typeof q.text === "string"
+            ? { author: q.author, comment: q.comment, text: visibleText(q.text.slice(0, 4000)) } : null
         });
       });
     });
@@ -1295,34 +1296,9 @@ dl.facts dd { margin: 0; }
   // A request the page still shows as on its way to Claude
   function fresh(at) { return Date.now() - ms(at) < STALE_MS; }
 
-  // An adopted copy stays in the owner's area, where a refine reads it, and off the page while
-  // its original is there with the same text; the original carries the tag instead. When the
-  // original is gone or its text has changed since, the copy shows, so the page always holds
-  // the text a refine applies.
-  function originalOf(copy) {
-    var from = copy.adoptedFrom, original = from ? byKey(from.author + "/" + from.comment) : null;
-    return original && !original.removed ? original : null;
-  }
-
-  function hiddenCopy(c) {
-    var original = c.adoptedFrom && !c.removed ? originalOf(c) : null;
-    return !!original && original.text === c.text;
-  }
-
-  // What is said under a hidden copy, such as Claude's answer, shows in its original's thread
-  function shownReplies(root) {
-    var replies = liveReplies(root);
-    pageComments.forEach(function (copy) {
-      var original = !copy.thread && hiddenCopy(copy) ? originalOf(copy) : null;
-      if (original && (rootKeyOf(original) || keyOf(original)) === keyOf(root)) replies = replies.concat(liveReplies(copy));
-    });
-    return replies.filter(function (c) { return !hiddenCopy(c); }).sort(byTime);
-  }
-
   // A removed first comment stays only while it has replies, as a "Comment removed" line
   function threadsOf(roots) {
-    return roots.filter(function (root) { return !hiddenCopy(root); })
-      .map(function (root) { return { root: root, replies: shownReplies(root) }; })
+    return roots.map(function (root) { return { root: root, replies: liveReplies(root).sort(byTime) }; })
       .filter(function (t) { return !t.root.removed || t.replies.length > 0; });
   }
 
@@ -1336,14 +1312,8 @@ dl.facts dd { margin: 0; }
 
   // Claude replies through the owner's area, which only the owner and Claude write; a
   // byClaude flag anywhere else was dropped in readComments, so the comment reads as its author's.
-  // An adopted copy, also only in the owner's area, names the person who wrote the text.
   function authorLabel(c) {
-    if (c.adoptedFrom) return names[c.adoptedFrom.author] || "Someone";
     return c.byClaude ? "Claude" : names[c.owner] || "Someone";
-  }
-
-  function adoptTag() {
-    return el("span", "pill adopt-tag", viewerIsOwner ? "Adopted by you" : "Adopted by " + (names[ownerId] || "the owner"));
   }
 
   function when(iso) {
@@ -1365,22 +1335,14 @@ dl.facts dd { margin: 0; }
     return b;
   }
 
-  // The owner's copy of a comment; readComments keeps adoptedFrom only in the owner's area
-  function adoptionOf(c) {
-    return pageComments.filter(function (o) {
-      return !o.removed && o.adoptedFrom && o.adoptedFrom.author === c.owner && o.adoptedFrom.comment === c.id;
-    })[0] || null;
-  }
-
   function rootOf(c) {
     var root = c.thread ? byKey(rootKeyOf(c)) : null;
     return root && !root.thread ? root : null;
   }
 
-  // A teammate's first comment the owner has not adopted yet: a reply to it, adopted or the
-  // owner's own, would reach a refine without what it answers, so it is adopted along
-  function rootToAdopt(root) {
-    return root && !root.removed && root.owner !== ownerId && !adoptionOf(root) ? root : null;
+  // The quote an owner's comment carries: a teammate's text, as the page shows it
+  function quoteOf(c) {
+    return c && !c.removed && c.owner !== ownerId ? { author: c.owner, comment: c.id, text: c.text } : null;
   }
 
   function confirmRow(row, text, buttons) {
@@ -1391,41 +1353,39 @@ dl.facts dd { margin: 0; }
     return row;
   }
 
-  // The owner's actions on a comment: adopt a teammate's into the owner's area, which is
+  // The owner's actions on a comment: quote a teammate's into a comment of the owner's, which is
   // all a refine reads, and remove any comment after a confirmation on the page itself
   function ownerActions(c, p) {
     var row = el("div", "msg-actions");
     var asked = p && p.confirm && p.confirm.key === keyOf(c) ? p.confirm.kind : null;
-    if (asked === "unadopt") {
-      var n = liveReplies(adoptionOf(c) || c).length;
-      return confirmRow(row, "Undo adoption also deletes the " + n + (n > 1 ? " replies" : " reply") +
-        " under your copy, yours and Claude's, so a refine no longer applies them.", [["Undo adoption", "unadopt-confirm"]]);
-    }
     if (asked === "remove") {
-      var kept = !c.thread && !c.adoptedFrom && liveReplies(c).length > 0;
-      var dropped = c.adoptedFrom && !c.thread ? liveReplies(c).length : 0;
+      var kept = !c.thread && liveReplies(c).length > 0;
       return confirmRow(row, "Remove this comment for everyone?" +
         (kept ? " Its replies stay under a “Comment removed” line." : "") +
-        (dropped ? " This deletes your copy and the " + dropped + (dropped > 1 ? " replies" : " reply") + " under it." : "") +
         " The plan and its “What changed” list keep only the outcome, not the discussion.", [["Remove", "remove-confirm"]]);
     }
-    if (adoptionOf(c)) {
-      var undo = button("btn-link", "Undo adoption", "unadopt");
-      undo.title = "Delete your copy, so a refine no longer applies it";
-      row.appendChild(undo);
-    } else if (c.owner !== viewerId) {
-      var adopt = button("btn-link", "Adopt", "adopt");
-      adopt.title = "Copy into your comments, so a refine applies it";
-      row.appendChild(adopt);
+    if (c.owner !== viewerId && !c.byClaude) {
+      var quote = button("btn-link", "Quote", "quote");
+      quote.title = "Start a comment of yours with this text, so a refine applies it";
+      row.appendChild(quote);
     }
     row.appendChild(button("btn-link", "Remove", "remove"));
     return row;
   }
 
-  // An adopted comment is tinted and tagged; so is a copy the page shows, with the reason
+  function quoteEl(q) {
+    var box = el("div", "quote");
+    var by = el("p", "");
+    by.appendChild(el("span", "quote-by", (names[q.author] || "A teammate") + " wrote"));
+    var now = byKey(q.author + "/" + q.comment);
+    if (!now || now.removed || now.text !== q.text) by.appendChild(document.createTextNode(now && !now.removed ? " · edited since" : " · since removed"));
+    box.appendChild(by);
+    box.appendChild(el("p", "", q.text));
+    return box;
+  }
+
   function messageEl(c, isReply, p) {
-    var copy = c.adoptedFrom ? c : adoptionOf(c);
-    var msg = el("div", (isReply ? "msg reply" : "msg") + (copy ? " adopted" : ""));
+    var msg = el("div", isReply ? "msg reply" : "msg");
     msg.setAttribute("data-comment", keyOf(c));
     var meta = el("p", "msg-meta");
     if (c.removed) {
@@ -1436,16 +1396,14 @@ dl.facts dd { margin: 0; }
     meta.appendChild(el("span", "who", authorLabel(c)));
     // Only Claude's replies in the owner's area get this tag, so a teammate named "Claude" shows without it
     if (c.byClaude) meta.appendChild(el("span", "pill claude-tag", "AI reply"));
-    if (copy) meta.appendChild(adoptTag());
     var time = el("time", "", when(c.createdAt));
     time.setAttribute("datetime", c.createdAt);
     meta.appendChild(document.createTextNode(" · "));
     meta.appendChild(time);
-    var applied = copy ? copy.applied : c.applied;
-    if (applied) meta.appendChild(document.createTextNode(" · applied in revision " + applied));
-    if (c.adoptedFrom) meta.appendChild(document.createTextNode(originalOf(c) ? " · the text you adopted; the original has changed since" : " · the original was removed"));
-    if (c.hadHidden) meta.appendChild(el("span", "hidden-note", " · held hidden characters, not shown and never adopted"));
+    if (c.applied) meta.appendChild(document.createTextNode(" · applied in revision " + c.applied));
+    if (c.hadHidden) meta.appendChild(el("span", "hidden-note", " · held hidden characters, not shown and never quoted"));
     msg.appendChild(meta);
+    if (c.quote) msg.appendChild(quoteEl(c.quote));
     msg.appendChild(el("p", "msg-text", c.text));
     if (viewerIsOwner) msg.appendChild(ownerActions(c, p));
     return msg;
@@ -1553,7 +1511,7 @@ dl.facts dd { margin: 0; }
     var text = c.removed ? "Comment removed" : c.text.length > 140 ? c.text.slice(0, 140) + "…" : c.text;
     item.appendChild(el("span", "ov-text", text));
     var replies = t.replies.length;
-    var meta = (c.removed ? "" : authorLabel(c) + (c.adoptedFrom ? ", adopted" : "") + " · ") + when(c.createdAt);
+    var meta = (c.removed ? "" : authorLabel(c) + " · ") + when(c.createdAt);
     if (replies) meta += " · " + replies + (replies > 1 ? " replies" : " reply");
     if (askPending(c)) meta += " · Claude is answering…";
     item.appendChild(el("span", "ov-meta", meta));
@@ -1632,7 +1590,7 @@ dl.facts dd { margin: 0; }
 
   function refreshNames() {
     var ids = Object.keys(areaDocs);
-    pageComments.forEach(function (c) { if (c.adoptedFrom) ids.push(c.adoptedFrom.author); });
+    pageComments.forEach(function (c) { if (c.quote) ids.push(c.quote.author); });
     ids = ids.filter(function (id, i, all) { return id && all.indexOf(id) === i; });
     if (!ids.length || !viewer) return;
     viewer.profiles(ids).then(function (profiles) {
@@ -1691,13 +1649,7 @@ dl.facts dd { margin: 0; }
     });
   }
 
-  function copyOf(c, thread, at) {
-    var item = { point: c.point, thread: thread, text: c.text, createdAt: new Date(at).toISOString(), adoptedFrom: { author: c.owner, comment: c.id } };
-    if (!thread) item.resolved = false;
-    return item;
-  }
-
-  function save(ref, threadId, textarea, note, toClaude) {
+  function save(ref, threadId, textarea, note, toClaude, quote) {
     var text = visibleText(textarea.value).trim();
     if (!text) { note("Write a comment first."); return; }
     if (writing) return;
@@ -1705,57 +1657,21 @@ dl.facts dd { margin: 0; }
     if (threadId && (!root || root.thread)) { note("That thread is gone."); return; }
     writing = true;
     note("Saving…");
-    var id = newId(), at = Date.now();
-    var item = { point: ref, thread: root ? root.id : null, text: text, createdAt: new Date(at + 1).toISOString() };
-    // The owner answers a teammate under the owner's own copy, so a refine reads both
-    var copy = viewerIsOwner && root && root.owner !== viewerId ? adoptionOf(root) : null;
-    var copyId = viewerIsOwner && !copy && rootToAdopt(root) ? newId() : null;
-    if (copy || copyId) item.thread = copy ? copy.id : copyId;
-    else if (root && root.owner !== viewerId) item.threadOwner = root.owner;
+    var id = newId();
+    var item = { point: ref, thread: root ? root.id : null, text: text, createdAt: new Date().toISOString() };
+    if (root && root.owner !== viewerId) item.threadOwner = root.owner;
+    // The owner's reply to a teammate carries what it answers, so a refine reads both
+    if (viewerIsOwner) quote = quote || quoteOf(root);
+    if (viewerIsOwner && quote) item.quote = quote;
     if (!threadId) item.resolved = false;
     if (toClaude) item.askedClaude = true;
-    ensureListed().then(function () {
-      return copyId ? commentRef(viewerId, copyId).set(copyOf(root, null, at)) : null;
-    }).then(function () { return commentRef(viewerId, id).set(item); }).then(function () {
+    ensureListed().then(function () { return commentRef(viewerId, id).set(item); }).then(function () {
       writing = false;
       textarea.value = "";
+      if (!threadId && panels[ref]) setQuote(panels[ref], null);
       if (toClaude) askClaude(ref, id, text, note);
       else note("");
       if (threadId && panels[ref]) { panels[ref].replyTo = null; panels[ref].replyForm.hidden = true; }
-    }, function (err) {
-      writing = false;
-      note(writeError(err));
-    });
-  }
-
-  // Adopting copies a teammate's comment into the owner's area as a first comment on the same
-  // point, hidden while the original stands; a refine reads the owner's area alone, so this is how
-  // other people's text reaches it, fixed as the owner saw it. A reply goes under the copy of its
-  // first comment where there is one, so the refine sees what it answers.
-  function adopt(list, note) {
-    list = list.filter(function (c) { return !adoptionOf(c); });
-    if (!viewerIsOwner || writing || !list.length) return;
-    writing = true;
-    note("Adopting…");
-    var at = Date.now(), copies = {};
-    function under(c) {
-      if (!c.thread) return null;
-      if (copies[rootKeyOf(c)]) return copies[rootKeyOf(c)];
-      var first = rootOf(c), copy = first && adoptionOf(first);
-      return copy && !copy.thread ? copy.id : null;
-    }
-    ensureListed().then(function () {
-      // One write at a time, the first comment first, so its copy exists before the reply's
-      return list.reduce(function (done, c, i) {
-        return done.then(function () {
-          var id = newId(), thread = under(c);
-          copies[keyOf(c)] = id;
-          return commentRef(viewerId, id).set(copyOf(c, thread, at + i));
-        });
-      }, Promise.resolve());
-    }).then(function () {
-      writing = false;
-      note(list.length > 1 ? "Adopted with the comment it answers; a refine applies both." : "Adopted; a refine applies it.");
     }, function (err) {
       writing = false;
       note(writeError(err));
@@ -1768,12 +1684,7 @@ dl.facts dd { margin: 0; }
     if (!viewerIsOwner || writing) return;
     writing = true;
     var write;
-    if (c.adoptedFrom && !c.thread) {
-      // A refine applies the replies under a copy, so they go with it, one at a time
-      write = liveReplies(c).reduce(function (done, r) {
-        return done.then(function () { return commentRef(r.owner, r.id).delete(); });
-      }, Promise.resolve()).then(function () { return commentRef(c.owner, c.id).delete(); });
-    } else if (!c.thread && liveReplies(c).length) {
+    if (!c.thread && liveReplies(c).length) {
       write = commentRef(c.owner, c.id).update({ text: "", removed: true, removedBy: viewerId, removedAt: new Date().toISOString() });
     } else {
       var root = rootOf(c);
@@ -1797,10 +1708,21 @@ dl.facts dd { margin: 0; }
       '<button type="button" class="btn-link" data-act="cancel-reply">Cancel</button>' +
       '<span class="form-note" aria-live="polite"></span></div></form>' +
       '<form class="new-form"><label class="form-label" for="new-' + id + '">New comment on ' + ref + '</label>' +
+      '<div class="quote-slot"></div>' +
       '<textarea id="new-' + id + '" rows="3" maxlength="4000"></textarea>' +
       '<div class="form-actions"><button type="submit" class="btn-primary" value="plain">Comment</button>' +
       '<button type="submit" class="btn-secondary" value="claude" hidden>Comment and ask Claude</button>' +
       '<span class="form-note" aria-live="polite"></span></div></form>';
+  }
+
+  // The new-comment form shows the quote it will carry, with a way to drop it
+  function setQuote(p, quote) {
+    p.quote = quote;
+    var slot = p.newForm.querySelector(".quote-slot");
+    slot.textContent = "";
+    if (!quote) return;
+    slot.appendChild(quoteEl(quote));
+    slot.appendChild(button("btn-link", "Drop the quote", "drop-quote"));
   }
 
   function togglePanel(point) {
@@ -1828,13 +1750,13 @@ dl.facts dd { margin: 0; }
     var p = panels[ref] = {
       host: host, panel: panel, list: panel.querySelector(".thread-list"),
       replyForm: panel.querySelector(".reply-form"), newForm: panel.querySelector(".new-form"),
-      replyTo: null, showResolved: false, confirm: null
+      replyTo: null, showResolved: false, confirm: null, quote: null
     };
     var newNote = function (t) { p.newForm.querySelector(".form-note").textContent = t; };
     var replyNote = function (t) { p.replyForm.querySelector(".form-note").textContent = t; };
     p.newForm.addEventListener("submit", function (ev) {
       ev.preventDefault();
-      save(ref, null, p.newForm.querySelector("textarea"), newNote, !!ev.submitter && ev.submitter.value === "claude");
+      save(ref, null, p.newForm.querySelector("textarea"), newNote, !!ev.submitter && ev.submitter.value === "claude", p.quote);
     });
     p.replyForm.addEventListener("submit", function (ev) {
       ev.preventDefault();
@@ -1843,16 +1765,17 @@ dl.facts dd { margin: 0; }
     panel.addEventListener("click", function (ev) {
       var act = ev.target.getAttribute && ev.target.getAttribute("data-act");
       if (act === "cancel-reply") { p.replyTo = null; p.replyForm.hidden = true; return; }
+      if (act === "drop-quote") { setQuote(p, null); return; }
       var item = ev.target.closest && ev.target.closest("[data-comment]");
       var c = item && byKey(item.getAttribute("data-comment"));
-      if (c && (act === "adopt" || act === "unadopt" || act === "remove" || /-confirm$|^confirm-cancel$/.test(act || ""))) {
-        var mine = adoptionOf(c);
-        // Undo asks first only when replies would go with the copy
-        var ask = act === "remove" || (act === "unadopt" && mine && liveReplies(mine).length > 0);
-        p.confirm = ask ? { key: keyOf(c), kind: act } : null;
+      if (c && act === "quote") {
+        setQuote(p, quoteOf(c));
+        p.newForm.querySelector("textarea").focus();
+        return;
+      }
+      if (c && (act === "remove" || act === "remove-confirm" || act === "confirm-cancel")) {
+        p.confirm = act === "remove" ? { key: keyOf(c), kind: "remove" } : null;
         renderPanel(ref);
-        if (act === "adopt") adopt([rootToAdopt(rootOf(c)), c].filter(Boolean), newNote);
-        if (mine && (act === "unadopt-confirm" || (act === "unadopt" && !ask))) removeComment(mine, newNote);
         if (act === "remove-confirm") removeComment(c, newNote);
         return;
       }
@@ -1869,10 +1792,9 @@ dl.facts dd { margin: 0; }
         var root = byKey(tid);
         if (!root || root.thread) return;
         var state = { resolved: act === "resolve", resolvedBy: viewerId, resolvedAt: new Date().toISOString() };
-        // A refine reads the owner's copy, not the original, so the copy takes the same state
-        var copy = viewerIsOwner ? adoptionOf(root) : null;
-        commentRef(root.owner, root.id).update(state)
-          .then(function () { return copy ? commentRef(copy.owner, copy.id).update(state) : null; })
+        // A refine cannot read a teammate's first comment, so the owner's replies under it take its state
+        var mine = viewerIsOwner && root.owner !== viewerId ? liveReplies(root).filter(function (r) { return r.owner === viewerId; }) : [];
+        Promise.all([root].concat(mine).map(function (c) { return commentRef(c.owner, c.id).update(state); }))
           .catch(function (err) { newNote(writeError(err)); });
       }
     });
