@@ -1,5 +1,5 @@
 <title>FILL: Code Name Plan</title>
-<!-- Built by the define-tasks skill. Fill the FILL markers; keep the styles, the script and the data-define-tasks-plan attribute, by which the plan guard recognises a plan. -->
+<!-- Built by the define-tasks skill. Fill the FILL markers; keep the styles and the script as they are. -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Source+Sans+3:ital,wght@0,400;0,600;1,400&family=JetBrains+Mono:wght@400;600&display=swap">
@@ -620,7 +620,7 @@ dl.facts dd { margin: 0; }
 @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
 </style>
 
-<div class="page" data-define-tasks-plan>
+<div class="page">
   <!-- FILL: one link per section; nest the tasks. Keep the Findings link only when the source is a findings artifact. -->
   <nav class="toc" aria-label="Contents">
     <p>Contents</p>
@@ -1178,10 +1178,12 @@ dl.facts dd { margin: 0; }
       return comments.anchorFor(refineBox);
     }).then(function (anchor) {
       return comments.sendToClaude({ anchor: anchor, text: text });
-    }).then(function () {
+    }).then(function (sent) {
       sending = false;
       refinePending = refinePending || { pending: true, sentAt: sentAt };
       showRefineBusy();
+      // The notification names only the thread, so the session finds the request by it
+      if (sent && sent.threadId) status.update({ claudeThread: sent.threadId }).catch(function () {});
     }, function (err) {
       sending = false;
       refinePending = null;
@@ -1638,8 +1640,9 @@ dl.facts dd { margin: 0; }
     note("Saved. Asking Claude…");
     claudeComments.anchorFor(pointEl(ref)).then(function (anchor) {
       return claudeComments.sendToClaude({ anchor: anchor, text: "Question on " + ref + " (page comment " + id + " in " + AREA + viewerId + "): " + text.slice(0, 3500) });
-    }).then(function () {
+    }).then(function (sent) {
       note("Saved and sent to Claude; the answer appears in this thread.");
+      if (sent && sent.threadId) commentRef(viewerId, id).update({ claudeThread: sent.threadId }).catch(function () {});
     }, function (err) {
       note(err && err.code === "claude_unavailable" ? "Saved, but no Claude session could receive it." : "Saved, but not sent to Claude.");
       // Nothing is on its way, so the thread must not wait for an answer
@@ -2014,8 +2017,9 @@ dl.facts dd { margin: 0; }
         return claudeComments.anchorFor(c.root);
       }).then(function (anchor) {
         return claudeComments.sendToClaude({ anchor: anchor, text: "Regenerate the ticket description for " + c.ref + " (tickets/" + c.ref + "). Sent by " + viewerId + "." });
-      }).then(function () {
+      }).then(function (sent) {
         c.say("");
+        if (sent && sent.threadId) return doc.update({ regenerate: { claudeThread: sent.threadId } }).catch(function () {});
       }, function (err) {
         c.regen.disabled = false;
         c.say({

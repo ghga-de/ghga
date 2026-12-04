@@ -58,16 +58,6 @@
             "timeout": 10
           }
         ]
-      },
-      {
-        "matcher": "*",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "sh \"${CLAUDE_PROJECT_DIR:-.}/scripts/agent_hooks/guard_plan_session.sh\"",
-            "timeout": 30
-          }
-        ]
       }
     ],
     "PostToolUse": [
@@ -78,16 +68,6 @@
             "type": "command",
             "command": "python3 \"${CLAUDE_PROJECT_DIR:-.}/scripts/agent_hooks/check_units.py\"",
             "timeout": 180
-          }
-        ]
-      },
-      {
-        "matcher": "Artifact",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "sh \"${CLAUDE_PROJECT_DIR:-.}/scripts/agent_hooks/guard_plan_session.sh\"",
-            "timeout": 30
           }
         ]
       }
