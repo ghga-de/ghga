@@ -457,14 +457,23 @@ class DataLocation(StrEnum):
     OTHER = "other"
 
 
-class ContactPerson(BaseModel):
+class _FormModel(BaseModel):
+    """Base of the models that hold the answers to a form.
+
+    They are frozen, since the answers do not change once given.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+
+class ContactPerson(_FormModel):
     """A person named as a contact in an access request form."""
 
     name: str = Field(..., description="Full name of the person")
     email: EmailStr = Field(..., description="E-mail address of the person")
 
 
-class ItSecurityContact(BaseModel):
+class ItSecurityContact(_FormModel):
     """The IT security contact, which can be a team without a personal name."""
 
     name: str | None = Field(
@@ -473,7 +482,7 @@ class ItSecurityContact(BaseModel):
     email: EmailStr = Field(..., description="E-mail address of the person or team")
 
 
-class Institution(BaseModel):
+class Institution(_FormModel):
     """The institution of the requester."""
 
     name: str = Field(..., description="Name of the institution")
@@ -484,7 +493,7 @@ class Institution(BaseModel):
     )
 
 
-class AccessRequestRequester(BaseModel):
+class AccessRequestRequester(_FormModel):
     """The requester and their institution, as given in the access request form."""
 
     institution: Institution = Field(..., description="Institution of the requester")
@@ -514,7 +523,7 @@ class AccessRequestRequester(BaseModel):
     )
 
 
-class AccessRequestProject(BaseModel):
+class AccessRequestProject(_FormModel):
     """The research project, as described in the access request form."""
 
     title: str = Field(..., description="Title of the project")
@@ -525,7 +534,7 @@ class AccessRequestProject(BaseModel):
     )
     lay_summary: str = Field(..., description="Summary of the project for laypersons")
     reporting_consent: bool = Field(
-        ...,
+        default=False,
         description=(
             "Whether GHGA may use the title, institution and lay summary"
             " in reports about GHGA"
@@ -545,7 +554,7 @@ class AccessRequestProject(BaseModel):
     commercial: bool = Field(..., description="Whether the research is commercial")
 
 
-class AccessRequestEthics(BaseModel):
+class AccessRequestEthics(_FormModel):
     """The ethics approval, as given in the access request form."""
 
     status: EthicsStatus = Field(..., description="Status of the ethics approval")
@@ -566,7 +575,7 @@ class AccessRequestEthics(BaseModel):
     )
 
 
-class AccessRequestDataHandling(BaseModel):
+class AccessRequestDataHandling(_FormModel):
     """How the data will be handled, as given in the access request form."""
 
     location: DataLocation = Field(
@@ -582,7 +591,7 @@ class AccessRequestDataHandling(BaseModel):
         ..., description="Description of the computing environment"
     )
     security_confirmed: bool = Field(
-        ...,
+        default=False,
         description=(
             "Whether the requester confirmed encryption at rest and the access limits"
         ),
@@ -596,7 +605,7 @@ class AccessRequestDataHandling(BaseModel):
     )
 
 
-class AccessRequestForm(BaseModel):
+class AccessRequestForm(_FormModel):
     """The answers to the extended access request form.
 
     The rules between fields, such as a disease being required for a disease-specific

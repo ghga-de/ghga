@@ -32,8 +32,8 @@ from ghga_event_schemas.pydantic_ import (
 
 IVA_ID = "8c7e1c38-0d2a-4f1b-9a5e-3f6f4c8b2d11"
 
-# An event as published before the form existed: no IVA ID, no form, and the note
-# to the DAC under its old name
+# An event as published before the form existed: no IVA ID, no form, and the request
+# text, which is now the note to the DAC
 OLD_PAYLOAD: dict[str, Any] = {
     "user_id": "b2a6e1f4-6f3d-4c8e-9a51-0e8c2d7f4a90",
     "id": "5f0e7c2a-3b1d-4e8f-a6c9-1d2e3f4a5b6c",
@@ -147,6 +147,27 @@ def test_keywords_are_optional():
     details = AccessRequestDetails.model_validate({**OLD_PAYLOAD, "form": form})
     assert details.form is not None
     assert details.form.project.keywords == []
+
+
+def test_form_checkboxes_are_optional():
+    """Consent to reporting and the security confirmation default to unticked."""
+    form = deepcopy(FORM)
+    del form["project"]["reporting_consent"]
+    del form["data_handling"]["security_confirmed"]
+    details = AccessRequestDetails.model_validate({**OLD_PAYLOAD, "form": form})
+    assert details.form is not None
+    assert details.form.project.reporting_consent is False
+    assert details.form.data_handling.security_confirmed is False
+
+
+def test_form_is_frozen():
+    """The answers in a form cannot be changed, down to its nested models."""
+    details = AccessRequestDetails.model_validate({**OLD_PAYLOAD, "form": FORM})
+    assert details.form is not None
+    with pytest.raises(ValidationError):
+        details.form.version = 2  # type: ignore[misc]
+    with pytest.raises(ValidationError):
+        details.form.data_handling.dpo.name = "Someone else"  # type: ignore[misc]
 
 
 def test_form_keeps_purpose_details():
