@@ -61,6 +61,9 @@ describe('InstitutionPicker', () => {
     expect(value()).toEqual({ name: DKFZ.name, ror_id: DKFZ.id });
     expect(picked).toHaveBeenCalledWith(DKFZ);
     expect(screen.queryByText('Start typing, then pick from the list.')).toBeNull();
+    expect(
+      screen.getByRole('link', { name: 'Open the record (new tab)' }),
+    ).toHaveAttribute('href', DKFZ.id);
   });
 
   it('takes the name as typed if it is not in ROR', async () => {

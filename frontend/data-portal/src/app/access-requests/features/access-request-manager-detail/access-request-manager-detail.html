@@ -335,6 +335,17 @@
       </div>
     </div>
 
+    @if (ar.form; as answers) {
+      <mat-card class="smaller-mat-card-title">
+        <mat-card-header>
+          <mat-card-title><h2>Form Answers</h2></mat-card-title>
+        </mat-card-header>
+        <mat-card-content>
+          <app-access-request-form-answers [form]="answers" />
+        </mat-card-content>
+      </mat-card>
+    }
+
     <div class="mt-8 flex flex-col gap-8 sm:flex-row sm:gap-0">
       @if (ivasAreLoading() || !changeable()) {
         <button

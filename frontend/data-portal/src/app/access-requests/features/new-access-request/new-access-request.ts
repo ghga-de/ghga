@@ -4,7 +4,7 @@
  * @license Apache-2.0
  */
 
-import { Location } from '@angular/common';
+import { DatePipe, Location } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import {
   afterNextRender,
@@ -33,6 +33,7 @@ import { MatRadioModule } from '@angular/material/radio';
 import { MatSelectModule } from '@angular/material/select';
 import { Router, RouterLink } from '@angular/router';
 import {
+  AccessRequest,
   AccessRequestCreationData,
   AccessRequestForm,
   DataLocation,
@@ -63,12 +64,15 @@ import { Notifier } from '@app/shared/services/notification';
 import { COUNTRIES } from '@app/shared/utils/countries';
 import {
   DATE_INPUT_FORMAT_HINT,
+  FRIENDLY_DATE_FORMAT,
   localDateToContractIsoUtc,
 } from '@app/shared/utils/date-formats';
 import { ExternalLink } from '@app/shared/ui/external-link/external-link';
+import { FieldHelp } from '@app/shared/ui/field-help/field-help';
 import { Paragraphs } from '@app/shared/ui/paragraphs/paragraphs';
 import { plainEmail } from '@app/shared/utils/email';
 import { checkOrcid } from '@app/shared/utils/orcid';
+import { EXAMPLES, fieldHelp } from './form-help';
 
 /** The version of the form that the access request service expects */
 const FORM_VERSION = 1;
@@ -254,6 +258,55 @@ function dottedDomain({ value }: { value: () => string }) {
 }
 
 /**
+ * Take the answers that belong to the requester and their institution from an
+ * earlier request, never those about the project. The confirmation of data
+ * security is not taken either, since it must be given again for each request.
+ * @param form - the answers to the earlier request
+ * @returns the answers to copy into the new request
+ */
+function answersToCopy(form: AccessRequestForm): Partial<RequestModel> {
+  const { requester, data_handling: handling } = form;
+  const investigator = requester.responsible_investigator;
+  return {
+    institution: { ...requester.institution },
+    department: requester.department ?? '',
+    street: requester.street,
+    postcode: requester.postcode,
+    city: requester.city,
+    country: COUNTRIES.some((c) => c.code === requester.country)
+      ? requester.country
+      : '',
+    isResponsible: requester.is_responsible_investigator ? 'yes' : 'no',
+    riName: investigator?.name ?? '',
+    riEmail: investigator?.email ?? '',
+    orcid: requester.orcid ?? '',
+    location: handling.location,
+    cloudProvider: handling.cloud_provider ?? '',
+    cloudRegion: handling.cloud_region ?? '',
+    environment: handling.environment,
+    protectionConcept: handling.has_data_protection_concept ? 'yes' : 'no',
+    dpoName: handling.dpo.name,
+    dpoEmail: handling.dpo.email,
+    itName: handling.it_security.name ?? '',
+    itEmail: handling.it_security.email,
+  };
+}
+
+/**
+ * Check whether an answer is still the one copied from an earlier request
+ * @param answer - the current answer
+ * @param copied - the copied answer
+ * @returns true if the copied answer is not empty and has not been changed
+ */
+function isCopied(answer: unknown, copied: unknown): boolean {
+  if (answer && copied && typeof answer === 'object' && typeof copied === 'object') {
+    const [a, b] = [answer as Institution, copied as Institution];
+    return !!b.name && a.name === b.name && a.ror_id === b.ror_id;
+  }
+  return !!copied && answer === copied;
+}
+
+/**
  * Get the answer as text, or null if it is empty
  * @param answer - the answer as entered
  */
@@ -280,7 +333,9 @@ function splitKeywords(keywords: string): string[] {
 @Component({
   selector: 'app-new-access-request',
   imports: [
+    DatePipe,
     ExternalLink,
+    FieldHelp,
     FormField,
     InstitutionPicker,
     IvaStatePipe,
@@ -328,6 +383,8 @@ export class NewAccessRequest implements OnInit, HasPendingEdits {
   protected readonly locations = Object.entries(DataLocationLabel);
   protected readonly maxLengths = MAX_LENGTHS;
   protected readonly dateInputFormatHint = DATE_INPUT_FORMAT_HINT;
+  protected readonly friendlyDateFormat = FRIENDLY_DATE_FORMAT;
+  protected readonly examples = EXAMPLES;
   protected readonly ResearchPurpose = ResearchPurpose;
   protected readonly EthicsStatus = EthicsStatus;
   protected readonly DataLocation = DataLocation;
@@ -437,6 +494,43 @@ export class NewAccessRequest implements OnInit, HasPendingEdits {
     this.#config.accessGrantMaxDays === 730
       ? '2 years'
       : `${this.#config.accessGrantMaxDays} days`;
+
+  /** The help text of each field */
+  protected readonly help = fieldHelp(this.maxEndLabel);
+
+  /** The newest earlier request of the user with answers to the form, which can be copied */
+  protected earlierRequest = computed(() => {
+    const requests = this.#accessRequestService.userAccessRequests;
+    if (requests.error() || requests.isLoading()) return undefined;
+    return requests
+      .value()
+      .filter((request) => request.form)
+      .reduce<AccessRequest | undefined>(
+        (newest, request) =>
+          !newest ||
+          Date.parse(request.request_created) > Date.parse(newest.request_created)
+            ? request
+            : newest,
+        undefined,
+      );
+  });
+
+  /** Whether the answers of the earlier request are offered, copied or declined */
+  protected reuse = signal<'offered' | 'copied' | 'declined'>('offered');
+
+  /** The answers copied from the earlier request */
+  #copiedAnswers = signal<Partial<RequestModel>>({});
+
+  /** The fields that still hold the answer copied from the earlier request */
+  protected copied = computed(() => {
+    const model = this.model();
+    const copied: Partial<Record<FieldName, boolean>> = {};
+    for (const [name, value] of Object.entries(this.#copiedAnswers())) {
+      const field = name as FieldName;
+      copied[field] = isCopied(model[field], value);
+    }
+    return copied;
+  });
 
   protected requestForm = form(this.model, (p) => {
     validate(p.ivaId, chosen);
@@ -701,6 +795,20 @@ export class NewAccessRequest implements OnInit, HasPendingEdits {
         country && (!m.country || m.country === filled.country) ? country : m.country,
     }));
     this.#filledFromRor = { city: org.city, country };
+  }
+
+  /**
+   * Fill in the answers about the requester and the data handling from the earlier request
+   */
+  protected copyAnswers(): void {
+    const form = this.earlierRequest()?.form;
+    if (!form) return;
+    const answers = answersToCopy(form);
+    this.model.update((m) => ({ ...m, ...answers }));
+    this.#copiedAnswers.set(answers);
+    // city and country belong to the copied institution, like those filled in from ROR
+    this.#filledFromRor = { city: answers.city ?? '', country: answers.country ?? '' };
+    this.reuse.set('copied');
   }
 
   /**
