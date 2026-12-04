@@ -49,7 +49,7 @@ The page renders the cards from its store, one document per task at `tickets/<ta
 | `state` | `current`, `needs-changes` or `confirm-delete` | Claude; the page sets `current` when the owner edits a flagged description |
 | `changed`, `changedIn` | The refs of the task's changed points, and the revision that changed them | Claude |
 | `replacedBy` | The tasks that replace a dropped one | Claude |
-| `regenerate` | The busy state of a Regenerate request: `pending`, `sentAt` and `by`, and `claudeThread`, the claude.ai thread the request went out in; `failedAt` when the page could not send it, `doneAt` when Claude finished | The page, then Claude |
+| `regenerate` | The busy state of a Regenerate request: `pending` and `sentAt` | The page, then Claude |
 | `createdAt`, `updatedAt` | ISO timestamps | Both |
 
 - **Self-contained text.**
@@ -70,34 +70,20 @@ The page keeps its comments, picks, ticket cards and busy states in the artifact
 
 | Document | Holds | Written by |
 |---|---|---|
-| `data/users/<id>/c-<comment id>` | One comment: `point`, `text`, `thread` (null on a first comment, else that comment's id), `threadOwner` on a reply whose first comment is in another area, naming that area, `createdAt`; `resolved`, `resolvedBy` and `resolvedAt` on a first comment; `askedClaude` on a question, and `claudeThread`, the claude.ai thread it was sent in | Its author, and the owner |
+| `data/users/<id>/c-<comment id>` | One comment: `point`, `text`, `thread` (null on a first comment, else that comment's id), `threadOwner` on a reply whose first comment is in another area, naming that area, `createdAt`; `resolved`; `askedClaude` on a question | Its author, and the owner |
 | | `byClaude` on Claude's replies, which sit in the owner's area only; `quote` with `author`, `comment` and `text` on an owner's comment that quotes a teammate's; `applied`, the revision a refine applied it in | The owner, and Claude |
 | | `removed`, `removedBy` and `removedAt` on a removed first comment whose replies keep it, with its text emptied | The owner |
 | `data/users/<id>/picks` | The person's pick per decision, such as `"D1": "A"` | Its person; Claude for the owner |
-| `people/<id>` | That the person has an area, so the page reads it, with `listedAt` | Its person, on their first comment or pick, and the owner on a first visit |
+| `people/<id>` | That the person has an area, so the page reads it | Its person, on their first comment or pick, and the owner on a first visit |
 | `tickets/<task ref>` | A ticket card, as [Ticket cards](#ticket-cards) lists | The owner, and Claude |
-| `status/refine`, `status/page` | Refine's busy state: `pending`, `sentAt`, `by`, `claudeThread`, the claude.ai thread the request went out in, `failedAt` when the page could not send it and `doneAt` when Claude finished; and `version` and `publishedAt`, the version Claude last published | The owner's page, and Claude |
+| `status/refine`, `status/page` | Refine's busy state, `pending` and `sentAt`; and `version` and `publishedAt`, the version Claude last published | The owner's page, and Claude |
 | `status/owner` | The owner's id, so every viewer knows which area is the owner's | The owner's page, on a first visit |
 
-- **Only the owner talks to Claude.**
-  The page honours `byClaude` and `askedClaude` only in the owner's area, which only the owner and Claude write.
-  Claude's replies there read "Claude" for every viewer; the same flags in anyone else's area are ignored, so those comments read as their author's.
-- **Everyone sees the owner's picks**, since those are the ones a refine applies: Contributors and Viewers get an "Owner's pick" tag on the picked row and a line under the table.
-  Contributors also pick for themselves; Viewers get no pick controls.
-  The owner sees everyone else's picks, by name, under each table.
 - **A refine reads only `data/users/me`**, the owner's area, so a teammate's text reaches it only when the owner quotes it.
-  This is the one rule the page's design keeps; the other references link here.
-- **Quote** starts a new comment of the owner's that carries a teammate's comment in `quote`, as the page shows it; the owner adds their own words or drops the quote.
-  The owner's reply in a teammate's thread quotes the thread's first comment, so every comment in the owner's area holds what it answers.
-  The page marks a quote whose original was edited or removed since; the quote keeps the text the owner saw.
-- **Removing** deletes a reply or a lone first comment; a first comment with replies stays as a "Comment removed" line until its last reply goes.
-- **The page drops hidden characters** from every comment and ticket field it shows or writes: what a reader cannot see but a model reads, such as zero-width, bidi, tag and private-use characters.
-  A quote so holds only the text the owner read.
+  Quote starts an owner's comment that carries the teammate's text; the owner's reply in a teammate's thread quotes its first comment, so every comment in the owner's area holds what it answers.
+- **`byClaude` and `askedClaude` count only in the owner's area**, which only the owner and Claude write.
+- **The page drops hidden characters** from every comment and ticket field it shows or writes, such as zero-width, bidi, tag and private-use characters, so a quote holds only the text the owner read.
 - **Each comment is its own document**, so the 256 KiB limit applies per comment; the store holds at most 25,000 documents in all.
-
-## Sharing
-
-Answer every sharing question from [the sharing note](sharing-note.md), which also lists what sharing exposes.
 
 ## Traps
 
