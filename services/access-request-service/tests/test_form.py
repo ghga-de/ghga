@@ -29,10 +29,12 @@ START = datetime(2026, 12, 1, tzinfo=UTC)
 
 CREATION_DATA: dict[str, Any] = {
     "user_id": "55203503-8b51-40db-957e-d1781c7fa8ab",
+    "iva_id": "fc273599-cac8-4573-81e7-acfad3bf55b8",
     "dataset_id": "DS001",
     "email": "me@john-doe.name",
     "access_starts": START,
     "access_ends": START.replace(year=2027),
+    "form": MINIMAL_FORM,
 }
 
 
@@ -65,10 +67,20 @@ def test_orcid_check_digit(orcid: str, valid: bool):
     assert is_valid_orcid(orcid) is valid
 
 
-@pytest.mark.parametrize("form", [None, FULL_FORM, MINIMAL_FORM])
-def test_valid_creation_data(form: dict[str, Any] | None):
-    """Creation data without a form, with a full and a minimal form is valid."""
+@pytest.mark.parametrize("form", [FULL_FORM, MINIMAL_FORM])
+def test_valid_creation_data(form: dict[str, Any]):
+    """Creation data with a full and a minimal form is valid."""
     assert creation_errors(form=form) is None
+
+
+@pytest.mark.parametrize("field", ["form", "iva_id"])
+def test_creation_data_needs_form_and_iva(field: str):
+    """Creation data needs a form and an IVA, though stored requests may lack them."""
+    data = {key: value for key, value in CREATION_DATA.items() if key != field}
+    with pytest.raises(ValidationError, match=f"{field}\n  Field required"):
+        AccessRequestCreationData.model_validate(data)
+    with pytest.raises(ValidationError, match=f"{field}\n .* input_value=None"):
+        AccessRequestCreationData.model_validate({**data, field: None})
 
 
 def test_request_text_is_optional_and_limited():

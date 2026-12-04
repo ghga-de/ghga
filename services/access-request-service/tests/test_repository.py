@@ -57,7 +57,7 @@ from hexkit.protocols.dao import (
 from hexkit.utils import now_utc_ms_prec
 
 from .fixtures.datasets import DATASET
-from .fixtures.forms import FULL_FORM
+from .fixtures.forms import FULL_FORM, MINIMAL_FORM
 
 pytestmark = pytest.mark.asyncio()
 
@@ -482,11 +482,13 @@ async def test_can_create_request():
     access_ends = access_starts + ONE_YEAR
     creation_data = AccessRequestCreationData(
         user_id=ID_OF_JOHN_DOE,
+        iva_id=SOME_IVA_ID,
         dataset_id="DS001",
         email="me@john-doe.name",
         request_text="Can I access some dataset?",
         access_starts=access_starts,
         access_ends=access_ends,
+        form=MINIMAL_FORM,
     )
     creation_date = now_utc_ms_prec()
 
@@ -503,7 +505,9 @@ async def test_can_create_request():
     request = await repository.create(creation_data, auth_context=auth_context_doe)
 
     assert request.user_id == ID_OF_JOHN_DOE
-    assert request.iva_id is None
+    assert request.iva_id == SOME_IVA_ID
+    assert request.iva_type == IvaType.PHONE
+    assert request.iva_value == iva_value(SOME_IVA_ID)
     assert request.dataset_id == "DS001"
     assert request.email == "me@john-doe.name"
     assert request.request_text == "Can I access some dataset?"
@@ -555,41 +559,6 @@ async def test_creation_logs_no_form_answers(caplog: pytest.LogCaptureFixture):
         assert answer not in logged
 
 
-async def test_can_create_request_with_an_iva():
-    """Test that users can create an access request already specifying an IVA"""
-    access_starts = now_utc_ms_prec()
-    access_ends = access_starts + ONE_YEAR
-    creation_data = AccessRequestCreationData(
-        user_id=ID_OF_JOHN_DOE,
-        iva_id=SOME_IVA_ID,
-        dataset_id="DS001",
-        email="me@john-doe.name",
-        request_text="Can I access some dataset?",
-        access_starts=access_starts,
-        access_ends=access_ends,
-    )
-
-    # Seed dataset so `repository.create` doesn't fail when it retrieves the dataset
-    await repository.register_dataset(
-        Dataset(
-            id="DS001",
-            title="A Great Dataset",
-            description="This is a good dataset",
-            dac_alias="Some DAC",
-            dac_email="dac@org.dev",
-        )
-    )
-    request = await repository.create(creation_data, auth_context=auth_context_doe)
-
-    assert request.user_id == ID_OF_JOHN_DOE
-    assert request.iva_id == SOME_IVA_ID
-    assert request.iva_type == IvaType.PHONE
-    assert request.iva_value == iva_value(SOME_IVA_ID)
-    assert request.dataset_id == "DS001"
-
-    assert access_request_dao.last_upsert == request
-
-
 async def _create_with_iva_of_john(iva_id: UUID4) -> AccessRequest:
     """Create a request of John Doe for DS001 that names the given IVA."""
     access_starts = now_utc_ms_prec()
@@ -600,6 +569,7 @@ async def _create_with_iva_of_john(iva_id: UUID4) -> AccessRequest:
         email="me@john-doe.name",
         access_starts=access_starts,
         access_ends=access_starts + ONE_YEAR,
+        form=MINIMAL_FORM,
     )
     await repository.register_dataset(
         Dataset(
@@ -646,11 +616,13 @@ async def test_cannot_create_request_for_somebody_else():
     access_ends = access_starts + ONE_YEAR
     creation_data = AccessRequestCreationData(
         user_id=uuid4(),
+        iva_id=SOME_IVA_ID,
         dataset_id="DS001",
         email="me@john-doe.name",
         request_text="Can I access some dataset?",
         access_starts=access_starts,
         access_ends=access_ends,
+        form=MINIMAL_FORM,
     )
     with pytest.raises(repository.AccessRequestError, match="Not authorized"):
         await repository.create(creation_data, auth_context=auth_context_doe)
@@ -663,11 +635,13 @@ async def test_silently_correct_request_that_is_too_early():
     access_ends = access_starts + 1.5 * ONE_YEAR
     creation_data = AccessRequestCreationData(
         user_id=ID_OF_JOHN_DOE,
+        iva_id=SOME_IVA_ID,
         dataset_id="DS001",
         email="me@john-doe.name",
         request_text="Can I access some dataset?",
         access_starts=access_starts,
         access_ends=access_ends,
+        form=MINIMAL_FORM,
     )
 
     # Seed dataset so `repository.create` doesn't fail when it retrieves the dataset
@@ -695,11 +669,13 @@ async def test_cannot_create_request_too_much_in_advance():
     access_ends = access_starts + ONE_YEAR
     creation_data = AccessRequestCreationData(
         user_id=ID_OF_JOHN_DOE,
+        iva_id=SOME_IVA_ID,
         dataset_id="DS001",
         email="me@john-doe.name",
         request_text="Can I access some dataset?",
         access_starts=access_starts,
         access_ends=access_ends,
+        form=MINIMAL_FORM,
     )
 
     with pytest.raises(
@@ -716,11 +692,13 @@ async def test_cannot_create_request_too_short():
     access_ends = access_starts + timedelta(days=29)
     creation_data = AccessRequestCreationData(
         user_id=ID_OF_JOHN_DOE,
+        iva_id=SOME_IVA_ID,
         dataset_id="DS001",
         email="me@john-doe.name",
         request_text="Can I access some dataset?",
         access_starts=access_starts,
         access_ends=access_ends,
+        form=MINIMAL_FORM,
     )
 
     with pytest.raises(
@@ -737,11 +715,13 @@ async def test_cannot_create_request_too_long():
     access_ends = access_starts + 2.5 * ONE_YEAR
     creation_data = AccessRequestCreationData(
         user_id=ID_OF_JOHN_DOE,
+        iva_id=SOME_IVA_ID,
         dataset_id="DS001",
         email="me@john-doe.name",
         request_text="Can I access some dataset?",
         access_starts=access_starts,
         access_ends=access_ends,
+        form=MINIMAL_FORM,
     )
 
     with pytest.raises(
@@ -758,11 +738,13 @@ async def test_cannot_create_request_nonexistent_dataset():
     access_ends = access_starts + ONE_YEAR
     creation_data = AccessRequestCreationData(
         user_id=ID_OF_JOHN_DOE,
+        iva_id=SOME_IVA_ID,
         dataset_id="DS404",
         email="me@john-doe.name",
         request_text="Can I access some dataset?",
         access_starts=access_starts,
         access_ends=access_ends,
+        form=MINIMAL_FORM,
     )
 
     with pytest.raises(repository.DatasetNotFoundError):
