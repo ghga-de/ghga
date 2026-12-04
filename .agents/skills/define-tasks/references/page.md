@@ -71,7 +71,7 @@ The page keeps its comments, picks, ticket cards and busy states in the artifact
 | Document | Holds | Written by |
 |---|---|---|
 | `data/users/<id>/c-<comment id>` | One comment: `point`, `text`, `thread` (null on a first comment, else that comment's id), `threadOwner` on a reply whose first comment is in another area, naming that area, `createdAt`; `resolved`, `resolvedBy` and `resolvedAt` on a first comment; `askedClaude` on a question, and `claudeThread`, the claude.ai thread it was sent in | Its author, and the owner |
-| | `byClaude` on Claude's replies, which sit in the owner's area only; `adoptedFrom` with `author` and `comment` on a copy the owner adopted; `applied`, the revision a refine applied it in | The owner, and Claude |
+| | `byClaude` on Claude's replies, which sit in the owner's area only; `quote` with `author`, `comment` and `text` on an owner's comment that quotes a teammate's; `applied`, the revision a refine applied it in | The owner, and Claude |
 | | `removed`, `removedBy` and `removedAt` on a removed first comment whose replies keep it, with its text emptied | The owner |
 | `data/users/<id>/picks` | The person's pick per decision, such as `"D1": "A"` | Its person; Claude for the owner |
 | `people/<id>` | That the person has an area, so the page reads it, with `listedAt` | Its person, on their first comment or pick, and the owner on a first visit |
@@ -85,14 +85,14 @@ The page keeps its comments, picks, ticket cards and busy states in the artifact
 - **Everyone sees the owner's picks**, since those are the ones a refine applies: Contributors and Viewers get an "Owner's pick" tag on the picked row and a line under the table.
   Contributors also pick for themselves; Viewers get no pick controls.
   The owner sees everyone else's picks, by name, under each table.
-- **A refine reads only `data/users/me`**, the owner's area, so a teammate's text reaches it only when the owner adopts it.
+- **A refine reads only `data/users/me`**, the owner's area, so a teammate's text reaches it only when the owner quotes it.
   This is the one rule the page's design keeps; the other references link here.
-- **Adopt** copies a teammate's comment into the owner's area, with the first comment a reply answers, and the reply under that copy.
-  The owner's own reply to a teammate adopts the comment it answers the same way, so the owner's area always holds what a reply answers.
-  The page shows the copy behind a tag on the original while their texts match; Undo adoption deletes the copy and the replies under it.
+- **Quote** starts a new comment of the owner's that carries a teammate's comment in `quote`, as the page shows it; the owner adds their own words or drops the quote.
+  The owner's reply in a teammate's thread quotes the thread's first comment, so every comment in the owner's area holds what it answers.
+  The page marks a quote whose original was edited or removed since; the quote keeps the text the owner saw.
 - **Removing** deletes a reply or a lone first comment; a first comment with replies stays as a "Comment removed" line until its last reply goes.
 - **The page drops hidden characters** from every comment and ticket field it shows or writes: what a reader cannot see but a model reads, such as zero-width, bidi, tag and private-use characters.
-  An adopted copy so holds only the text the owner read.
+  A quote so holds only the text the owner read.
 - **Each comment is its own document**, so the 256 KiB limit applies per comment; the store holds at most 25,000 documents in all.
 
 ## Sharing
