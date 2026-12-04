@@ -49,7 +49,7 @@ The page renders the cards from its store, one document per task at `tickets/<ta
 | `state` | `current`, `needs-changes` or `confirm-delete` | Claude; the page sets `current` when the owner edits a flagged description |
 | `changed`, `changedIn` | The refs of the task's changed points, and the revision that changed them | Claude |
 | `replacedBy` | The tasks that replace a dropped one | Claude |
-| `regenerate` | The busy state of a Regenerate request: `pending`, `sentAt` and `by`, and `claudeThread`, the claude.ai thread the request went out in | The page, then Claude |
+| `regenerate` | The busy state of a Regenerate request: `pending`, `sentAt` and `by`, and `claudeThread`, the claude.ai thread the request went out in; `failedAt` when the page could not send it, `doneAt` when Claude finished | The page, then Claude |
 | `createdAt`, `updatedAt` | ISO timestamps | Both |
 
 - **Self-contained text.**
@@ -57,6 +57,7 @@ The page renders the cards from its store, one document per task at `tickets/<ta
   The same holds for a findings artifact: restate what a finding says in place of its ID or a link to it.
 - **A card comes with its task**, on the first publish and in every refine that adds a task.
   Write new cards with an ArtifactData `batch` of `set` writes, with `key: null`, `edited: false`, `state: "current"`, `changed: []` and `replacedBy: []`.
+  Build the batch in a file and run `scripts/hidden_chars.py strip` on it before sending, since text from a source can carry hidden characters, and a refine stops on a card that holds one.
 - **Keys from chat.**
   When the user gives keys in chat, such as `T1 GSI-2349, T2 GSI-2351`, check each against `[A-Z]+-\d+`, write the valid ones with ArtifactData `update` pinned with `if_version`, and ask again for the rest.
   `all GSI-1234` names one ticket for the whole stack: write it to every card.
@@ -70,13 +71,13 @@ The page keeps its comments, picks, ticket cards and busy states in the artifact
 
 | Document | Holds | Written by |
 |---|---|---|
-| `data/users/<id>/c-<comment id>` | One comment: `point`, `text`, `thread` (null on a first comment, else that comment's id), `threadOwner` on a reply whose first comment is in another area, naming that area, `createdAt`; `resolved` on a first comment; `askedClaude` on a question, and `claudeThread`, the claude.ai thread it was sent in | Its author, and the owner |
+| `data/users/<id>/c-<comment id>` | One comment: `point`, `text`, `thread` (null on a first comment, else that comment's id), `threadOwner` on a reply whose first comment is in another area, naming that area, `createdAt`; `resolved`, `resolvedBy` and `resolvedAt` on a first comment; `askedClaude` on a question, and `claudeThread`, the claude.ai thread it was sent in | Its author, and the owner |
 | | `byClaude` on Claude's replies, which sit in the owner's area only; `adoptedFrom` with `author` and `comment` on a copy the owner adopted; `applied`, the revision a refine applied it in | The owner, and Claude |
 | | `removed`, `removedBy` and `removedAt` on a removed first comment whose replies keep it, with its text emptied | The owner |
 | `data/users/<id>/picks` | The person's pick per decision, such as `"D1": "A"` | Its person; Claude for the owner |
-| `people/<id>` | That the person has an area, so the page reads it | Its person, and the owner on a first visit |
+| `people/<id>` | That the person has an area, so the page reads it, with `listedAt` | Its person, on their first comment or pick, and the owner on a first visit |
 | `tickets/<task ref>` | A ticket card, as [Ticket cards](#ticket-cards) lists | The owner, and Claude |
-| `status/refine`, `status/page` | Refine's busy state, with `claudeThread`, the claude.ai thread the request went out in; and the version Claude last published | The owner's page, and Claude |
+| `status/refine`, `status/page` | Refine's busy state: `pending`, `sentAt`, `by`, `claudeThread`, the claude.ai thread the request went out in, `failedAt` when the page could not send it and `doneAt` when Claude finished; and `version` and `publishedAt`, the version Claude last published | The owner's page, and Claude |
 | `status/owner` | The owner's id, so every viewer knows which area is the owner's | The owner's page, on a first visit |
 
 - **Only the owner talks to Claude.**
