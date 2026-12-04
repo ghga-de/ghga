@@ -205,6 +205,7 @@ Name and account email still come from the auth context.
 
 - `form`: the form data, with the schema of the REST API.
   The model moves to `ghga-event-schemas`, and ARS imports it from there.
+  It is frozen there, but ignores unknown keys, so that a consumer that is older than ARS during a rollout still reads the event.
 - `iva_type` (`IvaType`) and `iva_value` (`str`): the IVA the requester chose.
 
 In stage 2, `User` gains the optional field `ext_id` (`str`), the LS Login ID, under the name the auth service uses.
@@ -260,7 +261,8 @@ The access period keeps its limits from the ARS config (`access_upfront_max_days
 
 ### ARS
 
-- Add the `form` property to `AccessRequestCreationData` and `AccessRequest`, as a frozen model with `extra="forbid"`.
+- Add the `form` property to `AccessRequestCreationData` and `AccessRequest`, with the frozen model from `ghga-event-schemas`.
+  ARS rejects unknown keys in the form when it accepts a request, by validating it with `extra="forbid"`, as its other models do.
   `form.version` is `1`; a later change to the fields increments it, so stored requests stay readable.
 - No database migration is needed, since requests stored before this epic read `form` as `None`.
 - ARS knows only the ID of an IVA, and the event has to carry its type and value.
