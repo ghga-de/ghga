@@ -393,6 +393,7 @@ tr.thread-row > td { background: var(--bg); padding-top: 0.25rem; }
 .btn-secondary:hover { color: var(--accent); border-color: var(--accent); }
 .btn-link { font: inherit; font-size: var(--step--1); color: var(--accent); background: none; border: none; padding: 0; text-decoration: underline; cursor: pointer; }
 .form-note { font-size: var(--step--1); color: var(--muted); }
+.adopt-root { display: flex; gap: 0.4rem; align-items: baseline; font-size: var(--step--1); color: var(--muted); }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 /* The owner's actions on comments, removed comments, and everyone's picks */
@@ -1674,7 +1675,19 @@ dl.facts dd { margin: 0; }
     });
   }
 
-  function save(ref, threadId, textarea, note, toClaude) {
+  // The owner's reply to a teammate's first comment that is not adopted yet: a refine reads
+  // only the owner's area, so the reply alone would reach it without what it answers
+  function toAdoptOnReply(root) {
+    return viewerIsOwner && root.owner !== viewerId && !root.removed && !adoptionOf(root);
+  }
+
+  function copyOf(c, thread, at) {
+    var item = { point: c.point, thread: thread, text: c.text, createdAt: new Date(at).toISOString(), adoptedFrom: { author: c.owner, comment: c.id } };
+    if (!thread) item.resolved = false;
+    return item;
+  }
+
+  function save(ref, threadId, textarea, note, toClaude, adoptRoot) {
     var text = visibleText(textarea.value).trim();
     if (!text) { note("Write a comment first."); return; }
     if (writing) return;
@@ -1682,12 +1695,17 @@ dl.facts dd { margin: 0; }
     if (threadId && (!root || root.thread)) { note("That thread is gone."); return; }
     writing = true;
     note("Saving…");
-    var id = newId();
-    var item = { point: ref, thread: root ? root.id : null, text: text, createdAt: new Date().toISOString() };
-    if (root && root.owner !== viewerId) item.threadOwner = root.owner;
+    var id = newId(), at = Date.now();
+    var item = { point: ref, thread: root ? root.id : null, text: text, createdAt: new Date(at + 1).toISOString() };
+    var copy = root && viewerIsOwner && root.owner !== viewerId ? adoptionOf(root) : null;
+    var copyId = !copy && adoptRoot && root && toAdoptOnReply(root) ? newId() : null;
+    if (copy || copyId) item.thread = copy ? copy.id : copyId;
+    else if (root && root.owner !== viewerId) item.threadOwner = root.owner;
     if (!threadId) item.resolved = false;
     if (toClaude) item.askedClaude = true;
-    ensureListed().then(function () { return commentRef(viewerId, id).set(item); }).then(function () {
+    ensureListed().then(function () {
+      return copyId ? commentRef(viewerId, copyId).set(copyOf(root, null, at)) : null;
+    }).then(function () { return commentRef(viewerId, id).set(item); }).then(function () {
       writing = false;
       textarea.value = "";
       if (toClaude) askClaude(ref, id, text, note);
@@ -1721,9 +1739,7 @@ dl.facts dd { margin: 0; }
         return done.then(function () {
           var id = newId(), thread = under(c);
           copies[keyOf(c)] = id;
-          var item = { point: c.point, thread: thread, text: c.text, createdAt: new Date(at + i).toISOString(), adoptedFrom: { author: c.owner, comment: c.id } };
-          if (!thread) item.resolved = false;
-          return commentRef(viewerId, id).set(item);
+          return commentRef(viewerId, id).set(copyOf(c, thread, at + i));
         });
       }, Promise.resolve());
     }).then(function () {
@@ -1761,6 +1777,7 @@ dl.facts dd { margin: 0; }
     return '<div class="thread-list"></div>' +
       '<form class="reply-form" hidden><label class="sr-only" for="reply-' + id + '">Reply</label>' +
       '<textarea id="reply-' + id + '" rows="2" maxlength="4000" placeholder="Reply"></textarea>' +
+      '<label class="adopt-root" hidden><input type="checkbox" checked><span></span></label>' +
       '<div class="form-actions"><button type="submit" class="btn-primary">Reply</button>' +
       '<button type="button" class="btn-link" data-act="cancel-reply">Cancel</button>' +
       '<span class="form-note" aria-live="polite"></span></div></form>' +
@@ -1806,7 +1823,8 @@ dl.facts dd { margin: 0; }
     });
     p.replyForm.addEventListener("submit", function (ev) {
       ev.preventDefault();
-      if (p.replyTo) save(ref, p.replyTo, p.replyForm.querySelector("textarea"), replyNote, false);
+      var offer = p.replyForm.querySelector(".adopt-root");
+      if (p.replyTo) save(ref, p.replyTo, p.replyForm.querySelector("textarea"), replyNote, false, !offer.hidden && offer.querySelector("input").checked);
     });
     panel.addEventListener("click", function (ev) {
       var act = ev.target.getAttribute && ev.target.getAttribute("data-act");
@@ -1850,6 +1868,12 @@ dl.facts dd { margin: 0; }
       if (act === "reply") {
         p.replyTo = tid;
         replyNote("");
+        var answered = byKey(tid), offer = p.replyForm.querySelector(".adopt-root");
+        offer.hidden = !(answered && toAdoptOnReply(answered));
+        if (!offer.hidden) {
+          offer.querySelector("input").checked = true;
+          offer.querySelector("span").textContent = "Adopt " + (names[answered.owner] || "your teammate") + "'s comment too, so a refine sees what you answer";
+        }
         thread.appendChild(p.replyForm);
         p.replyForm.hidden = false;
         p.replyForm.querySelector("textarea").focus();

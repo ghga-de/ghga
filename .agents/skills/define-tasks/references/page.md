@@ -90,6 +90,9 @@ The page keeps its comments, picks, ticket cards and busy states in the artifact
   The page hides the copy and tags the original instead, and shows replies to the copy, such as Claude's answer, in the original's thread; `adoptedFrom` counts only in the owner's area.
   It shows the copy only when the original is gone or its text has changed since, so the page always holds the text a refine applies.
   Undo adoption, on the original, deletes the copy.
+- **The owner's reply to a teammate adopts what it answers.**
+  Replying to a teammate's comment the owner has not adopted offers, ticked, to adopt it too; the page then writes the copy first and the reply under it, so a refine reads both.
+  Unticked, the reply names the teammate's area in `threadOwner`, and a refine asks the owner what it means.
 - **A refine reads `data/users/me`**, which the store resolves to the session's user, the owner: the owner's comments, the comments the owner adopted, Claude's replies and the owner's picks.
   A refine reads no other area, so a teammate's comment reaches it only when the owner adopts it.
 - **The owner removes comments on the page.**
