@@ -94,6 +94,8 @@ The page keeps its comments, picks, ticket cards and busy states in the artifact
   A refine reads no other area, so a teammate's comment reaches it only when the owner adopts it.
 - **The owner removes comments on the page.**
   A reply, or a first comment without replies, is deleted; a first comment with replies keeps its document without text, as a "Comment removed" line, until its last reply goes.
+- **The page drops hidden characters** from every comment it shows or writes: controls other than tab and newline, format characters such as zero-width, bidi and tag characters, private use and variation selectors.
+  A reader cannot see them but a model reads them, so an adopted copy holds only the text the owner read, and a comment that held some is marked on the page.
 - **Each comment is its own document**, so the 256 KiB limit applies per comment; the store holds at most 25,000 documents in all.
 
 ## Sharing

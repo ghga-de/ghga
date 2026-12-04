@@ -111,6 +111,8 @@ Given the link of a plan this skill built, arm Refine in this session:
 1. **Watch it** with ArtifactComments `watch` and the link.
 2. **Read the page back** with Artifact `read`, since a new session holds no copy of it.
 3. **Check the version**, as [references/refine-loop.md](references/refine-loop.md#the-page-source) says, and run step 11's checks.
+   A plan without `status/page` was built by an older version of this skill, whose store layout this one cannot read.
+   Refine nothing: tell the user to build the plan again from its source with `/define-tasks`, and stop.
 4. **Report** that Refine is armed, and wait for a trigger.
 
 ## Traps

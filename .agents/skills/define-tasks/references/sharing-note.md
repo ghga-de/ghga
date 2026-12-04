@@ -19,6 +19,7 @@ The define-tasks skill copies this note into memory word for word from `.agents/
     A plan built from review or triage findings repeats those findings, so don't add anyone who shouldn't see them, for example while a security issue is still unfixed.
   - A comment reaches Claude only when you adopt it, and then arrives as your own request.
     Read it before you adopt it, since pasted text can carry instructions.
+    The page drops characters you cannot see, so what you read is all a refine gets.
   - A Contributor can fill the page's store up to its cap of 25,000 documents; new comments and ticket cards then fail until you delete documents.
   - Everyone with access sees the names of the people who comment.
 - **Strongly discouraged: every level above Contributor.**
