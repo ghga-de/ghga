@@ -16,7 +16,7 @@ ARG BASE=dhi.io/node:${NODE_BASE}
 FROM --platform=$BUILDPLATFORM ${BASE}-sfw-ent-dev AS builder
 SHELL ["/bin/ash", "-o", "pipefail", "-c"]
 # install pnpm via corepack
-RUN corepack enable && corepack prepare pnpm@12.23.0 --activate
+RUN corepack enable && corepack prepare pnpm@12.26.0 --activate
 # hadolint ignore=DL3018
 RUN apk add --no-cache jq
 # build the service
