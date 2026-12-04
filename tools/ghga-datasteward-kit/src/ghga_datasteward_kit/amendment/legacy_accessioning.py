@@ -14,10 +14,11 @@
 # limitations under the License.
 
 """Mint accessions in the flat scheme 'prefix + digits' that predates study PIDs, for
-amending a submission accessioned under it.
+amending a submission accessioned under it and for submitting one whose study was
+promised a flat accession.
 
-Amendment is the only user, so this module goes with it: metldata keeps the flat
-accessions in the store's `legacy` list but does not mint them.
+Only the kit uses them, so this module lives here: metldata keeps the flat accessions
+in the store's `legacy` list but does not mint them.
 """
 
 from collections import Counter
@@ -26,13 +27,13 @@ from string import digits
 from metldata.accession_registry.accession_registry import (
     MAX_RANDOM_ATTEMPTS,
     AccessionRegistry,
-    AccessionRegistryConfig,
 )
 from metldata.accession_registry.accession_registry_utils import generate_random_block
 from metldata.accession_registry.accession_store import AccessionStore
 from metldata.custom_types import Json
 from metldata.metadata_utils import lookup_self_id
 from metldata.model_utils.anchors import AnchorPoint
+from metldata.model_utils.config import ModelClassesConfig
 from metldata.model_utils.metadata_validator import raise_on_errors
 
 # the prefix per class and the suffix length the flat scheme minted with
@@ -93,6 +94,10 @@ class LegacyAccessionStore(AccessionStore):
         def __init__(self, *, accession: str):
             super().__init__(f"The accession '{accession}' already exists.")
 
+    def has_legacy(self, *, accession: str) -> bool:
+        """Tell whether the flat accession is registered."""
+        return accession in self._load().legacy
+
     def save_legacy(self, *, accession: str) -> None:
         """Save a new flat accession.
 
@@ -111,11 +116,19 @@ class LegacyAccessionRegistry(AccessionRegistry):
     """Accession registry minting flat accessions instead of study-PID ones."""
 
     def __init__(
-        self, *, config: AccessionRegistryConfig, accession_store: LegacyAccessionStore
+        self, *, config: ModelClassesConfig, accession_store: LegacyAccessionStore
     ):
-        """Initialize with config."""
+        """Initialize with the study and dataset classes and the accession store,
+        which also takes flat accessions.
+        """
         super().__init__(config=config, accession_store=accession_store)
         self._legacy_store = accession_store
+
+    def stores_accession(self, class_name: str) -> bool:
+        """Tell that the accessions of every class are kept in the accession map,
+        since flat accessions cannot be derived from the study accession.
+        """
+        return True
 
     def generate_accession(
         self, *, class_name: str, alias: str, study_pid: str, used_accessions: set[str]
@@ -152,4 +165,30 @@ class LegacyAccessionRegistry(AccessionRegistry):
         raise self.AccessionGenerationError(
             f"No unused accession with the prefix '{prefix}' was drawn in"
             + f" {MAX_RANDOM_ATTEMPTS} attempts."
+        )
+
+
+def check_flat_prefixes(
+    *,
+    content: Json,
+    anchor_points_by_target: dict[str, AnchorPoint],
+    study_class_name: str,
+) -> None:
+    """Check that every class with resources in the content, the study aside, has a
+    flat prefix, so that such a class is refused before anything is minted.
+
+    Raises:
+        AccessionGenerationError: naming every class without a flat prefix.
+    """
+    missing = sorted(
+        class_name
+        for class_name, anchor_point in anchor_points_by_target.items()
+        if class_name != study_class_name
+        and class_name not in LEGACY_PREFIXES
+        and content.get(anchor_point.root_slot)
+    )
+    if missing:
+        raise LegacyAccessionRegistry.AccessionGenerationError(
+            f"The classes {missing} have no flat accession prefix, so they cannot be"
+            + " accessioned in a flat-accessioned submission."
         )

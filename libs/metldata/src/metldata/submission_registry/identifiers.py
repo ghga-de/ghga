@@ -125,6 +125,15 @@ def get_aliases_for_resources(
         )
 
 
+def lookup_study_pid(*, anchor: str, accession_map: AccessionMap) -> str | None:
+    """Lookup the study PID held in the accession map under the provided study
+    anchor. If none is held, None is returned.
+    """
+    # only the first PID, since a submission holds exactly one study; not looked up
+    # by alias, since a new alias does not make it a new study
+    return next(iter(accession_map.get(anchor, {}).values()), None)
+
+
 def get_study_pid(
     *,
     content: SubmissionContent,
@@ -147,15 +156,27 @@ def get_study_pid(
         if not params.accession_registry.is_study_class(class_name) or not resources:
             continue
 
-        # only the first PID, since a submission holds exactly one study; not looked
-        # up by alias, since a new alias does not make it a new study
-        existing_pids = params.accession_map.get(anchor, {}).values()
         return (
-            next(iter(existing_pids), None)
+            lookup_study_pid(anchor=anchor, accession_map=params.accession_map)
             or params.accession_registry.generate_study_accession()
         )
 
     raise MissingStudyError("The submission content holds no study.")
+
+
+def get_pid_anchors(
+    *,
+    accession_registry: AccessionRegistry,
+    anchor_points_by_target: dict[str, AnchorPoint],
+) -> set[str]:
+    """Get the anchors of the classes whose accessions the accession registry keeps
+    in the accession map.
+    """
+    return {
+        anchor_point.root_slot
+        for class_name, anchor_point in anchor_points_by_target.items()
+        if accession_registry.stores_accession(class_name)
+    }
 
 
 def generate_accession_map(
@@ -165,7 +186,9 @@ def generate_accession_map(
     accession_registry: AccessionRegistry,
     anchor_points_by_target: dict[str, AnchorPoint],
 ) -> AccessionMap:
-    """Generate an accession map for the provided content.
+    """Generate an accession map for the provided content, holding the study PID
+    and the dataset PIDs only. Every other accession is composed from the study PID
+    and its alias by the `add_accessions` transformation.
 
     If an existing accession map is provided, an updated version is returned. Thereby,
     new accessions are added for new content resources. Existing accessions are kept if
@@ -196,6 +219,11 @@ def generate_accession_map(
         for accession in accessions_by_alias.values()
     }
 
+    pid_anchors = get_pid_anchors(
+        accession_registry=accession_registry,
+        anchor_points_by_target=anchor_points_by_target,
+    )
+
     accession_map = {
         anchor: {
             alias: get_accession(
@@ -213,5 +241,6 @@ def generate_accession_map(
             )
         }
         for anchor, resources in content.items()
+        if anchor in pid_anchors
     }
     return accession_map

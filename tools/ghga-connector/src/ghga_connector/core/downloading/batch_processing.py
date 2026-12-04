@@ -15,41 +15,20 @@
 """Module for batch processing related code"""
 
 from collections.abc import AsyncGenerator
-from dataclasses import dataclass, field
 from pathlib import Path
 from time import perf_counter, sleep
 
 from ghga_connector import exceptions
 from ghga_connector.config import Config, get_download_api_url
-from ghga_connector.constants import C4GH
-from ghga_connector.core import CLIMessageDisplay, WorkPackageClient, utils
+from ghga_connector.core import CLIMessageDisplay, utils
 from ghga_connector.core.api_calls import is_service_healthy
 
 from .api_calls import DownloadClient
-from .structs import FileInfo, RetryResponse
+from .structs import FileInfo, RetryResponse, completed_file_name
 
 
-@dataclass
 class CliIoHandler:
-    """Convenience class to hold both input and output handlers"""
-
-    file_ids_with_extension: dict[str, str] = field(default_factory=dict, init=False)
-
-    def check_output(self, *, location: Path) -> list[str]:
-        """Check for and return existing files in output directory."""
-        existing_files = []
-
-        # check local files with and without extension
-        for file_id, file_extension in self.file_ids_with_extension.items():
-            if file_extension:
-                file = location / f"{file_id}{file_extension}{C4GH}"
-            else:
-                file = location / f"{file_id}{C4GH}"
-
-            if file.exists():
-                existing_files.append(file_id)
-
-        return existing_files
+    """Asks the user on the command line and handles the answer"""
 
     def get_input(self, *, message: str) -> str:
         """Simple user input handling."""
@@ -69,19 +48,19 @@ class FileStager:
         *,
         wanted_files: dict[str, str],
         output_dir: Path,
-        work_package_client: WorkPackageClient,
         download_client: DownloadClient,
         config: Config,
+        overwrite: bool = False,
     ):
         """Initialize the FileStager."""
         self._io_handler = CliIoHandler()
-        existing_file_ids = set(self._io_handler.check_output(location=output_dir))
-        self._file_ids_with_extensions = wanted_files
         self._output_dir = output_dir
+        self._file_ids_with_extensions = self._select_files(
+            wanted_files, overwrite=overwrite
+        )
         self._download_api_url = get_download_api_url()
         if not is_service_healthy(self._download_api_url):
             raise exceptions.ApiNotReachableError(api_url=self._download_api_url)
-        self._work_package_client = work_package_client
         self._download_client = download_client
         self._max_wait_time = config.max_wait_time
         self._started_waiting = now = perf_counter()
@@ -91,12 +70,41 @@ class FileStager:
         self._staged_files: list[FileInfo] = []
 
         # Files that are currently being staged with retry times:
-        self._unstaged_retry_times = {
-            file_id: now for file_id in wanted_files if file_id not in existing_file_ids
-        }
+        self._unstaged_retry_times = dict.fromkeys(self._file_ids_with_extensions, now)
         # Files that could not be staged because they cannot be found:
         self._missing_files: list[str] = []
         self._ignore_failed = False
+
+    def _select_files(
+        self, wanted_files: dict[str, str], *, overwrite: bool
+    ) -> dict[str, str]:
+        """Return the files to stage, telling the user which ones are left out.
+
+        A file already in the output directory is downloaded again only with
+        `overwrite`, so that it is not staged for nothing.
+        """
+        selected: dict[str, str] = {}
+        existing: list[str] = []
+        for file_id, file_extension in wanted_files.items():
+            name = completed_file_name(file_id, file_extension)
+            if (self._output_dir / name).exists():
+                existing.append(name)
+                if not overwrite:
+                    continue
+            selected[file_id] = file_extension
+
+        if existing and overwrite:
+            CLIMessageDisplay.display(
+                f"Replacing {len(existing)} file(s) already in '{self._output_dir}':"
+                + f" {utils.summarize_names(existing)}"
+            )
+        elif existing:
+            CLIMessageDisplay.display(
+                f"Skipping {len(existing)} file(s) already in '{self._output_dir}':"
+                + f" {utils.summarize_names(existing)}. Run the command again with"
+                + " --overwrite to download them again."
+            )
+        return selected
 
     async def get_staged_files(self) -> list[FileInfo]:
         """Get files that are already staged.
@@ -196,18 +204,13 @@ class FileStager:
         self._missing_files = []  # reset list of missing files
         return True
 
-    async def manage_file_downloads(self, overwrite: bool) -> AsyncGenerator[FileInfo]:
-        """Manages file downloads by checking for existing files before download,
-        printing messages to the display, and renaming files after they are downloaded.
-
-        Yields file information.
-        """
+    async def manage_file_downloads(self) -> AsyncGenerator[FileInfo]:
+        """Yield each staged file for download, then move it to its final name."""
         while not self.finished:
             staged_files = await self.get_staged_files()
             for file_info in staged_files:
-                utils.check_for_existing_file(file_info=file_info, overwrite=overwrite)
                 yield file_info
-                file_info.path_during_download.rename(file_info.path_once_complete)
+                file_info.path_during_download.replace(file_info.path_once_complete)
                 CLIMessageDisplay.success(
                     f"File with id '{file_info.file_id}' has been successfully downloaded."
                 )

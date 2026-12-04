@@ -21,11 +21,13 @@ from pathlib import Path
 
 import typer
 
-from ghga_datasteward_kit import metadata
-from ghga_datasteward_kit.amendment import amendment
+from ghga_datasteward_kit import metadata, study_pid_reservation
+from ghga_datasteward_kit import submit_pending as submit_pending_module
+from ghga_datasteward_kit.amendment import amendment, legacy_submission
 from ghga_datasteward_kit.amendment.amendment import AccessionChanges
 from ghga_datasteward_kit.amendment.exceptions import AmendmentAbortedError
 from ghga_transpiler.cli import transpile
+from metldata.submission_registry.submission_registry import SubmissionRegistry
 
 cli = typer.Typer(no_args_is_help=True)
 
@@ -51,7 +53,7 @@ def submit(
         help="Path to a config YAML.",
         exists=True,
         file_okay=True,
-        dir_okay=True,
+        dir_okay=False,
         readable=True,
     ),
 ):
@@ -62,6 +64,223 @@ def submit(
         submission_description=submission_description,
         metadata_path=metadata_path,
         config_path=config_path,
+    )
+
+
+@cli.command(no_args_is_help=True)
+def submit_legacy(
+    submission_title: str = typer.Option(..., help="The title of the submission."),
+    submission_description: str = typer.Option(
+        ..., help="The description of the submission."
+    ),
+    study_accession: str = typer.Option(
+        ...,
+        help="The flat accession pre-assigned to the study: 'GHGAS' and 14 digits.",
+    ),
+    metadata_path: Path = typer.Option(
+        ...,
+        help="The path to the metadata JSON file.",
+        exists=True,
+        dir_okay=False,
+        file_okay=True,
+        readable=True,
+    ),
+    config_path: Path = typer.Option(
+        ...,
+        help="Path to a config YAML.",
+        exists=True,
+        file_okay=True,
+        dir_okay=False,
+        readable=True,
+    ),
+):
+    """Submit metadata for a study that was promised a flat accession.
+
+    Use this instead of 'submit' when the study's accession was handed out under the
+    flat scheme before its metadata arrived: the study gets that accession, and every
+    other resource gets a new flat one instead of one derived from a study PID.
+
+    The accession must not be the study accession of a stored submission yet.
+    """
+    logging.basicConfig(level=logging.CRITICAL)
+    submission_id = legacy_submission.submit_legacy_metadata_from_path(
+        submission_title=submission_title,
+        submission_description=submission_description,
+        study_accession=study_accession,
+        metadata_path=metadata_path,
+        config_path=config_path,
+    )
+    # only reached once the submission is written and its source event published
+    typer.echo(f"Submission {submission_id} submitted.")
+
+
+@cli.command(no_args_is_help=True)
+def reserve_study_pid(
+    submission_title: str = typer.Option(
+        ..., help="The internal name of the study, until its metadata arrives."
+    ),
+    submission_description: str | None = typer.Option(
+        None, help="An optional description of the reservation."
+    ),
+    config_path: Path = typer.Option(
+        ...,
+        help="Path to a config YAML.",
+        exists=True,
+        file_okay=True,
+        dir_okay=False,
+        readable=True,
+    ),
+):
+    """Reserve a study PID for a study whose metadata has not arrived yet.
+
+    The PID is kept in a new pending submission without content. Hand the PID to the
+    submitter, and keep the submission ID: 'submit-pending' needs both once the
+    metadata arrives.
+    """
+    logging.basicConfig(level=logging.CRITICAL)
+    submission_id, study_pid = study_pid_reservation.reserve_study_pid_from_path(
+        submission_title=submission_title,
+        submission_description=submission_description,
+        config_path=config_path,
+    )
+    typer.echo(f"Study PID {study_pid} reserved in submission {submission_id}.")
+
+
+@cli.command(no_args_is_help=True)
+def submit_pending(  # noqa: PLR0913
+    submission_id: str = typer.Option(
+        ..., help="The ID of the pending submission, as 'reserve-study-pid' printed it."
+    ),
+    study_pid: str = typer.Option(
+        ..., help="The study PID the pending submission holds."
+    ),
+    submission_title: str = typer.Option(..., help="The title of the submission."),
+    submission_description: str = typer.Option(
+        ..., help="The description of the submission."
+    ),
+    metadata_path: Path = typer.Option(
+        ...,
+        help="The path to the metadata JSON file.",
+        exists=True,
+        dir_okay=False,
+        file_okay=True,
+        readable=True,
+    ),
+    config_path: Path = typer.Option(
+        ...,
+        help="Path to a config YAML.",
+        exists=True,
+        file_okay=True,
+        dir_okay=False,
+        readable=True,
+    ),
+):
+    """Submit metadata to a pending submission, such as a reserved study PID, and
+    complete it.
+
+    The study keeps the PID the submission holds, and the datasets get PIDs derived
+    from it. Both the submission ID and the study PID are asked for, so that a
+    mixed-up ID is refused. A submission that is not pending is refused too.
+
+    Before writing, it shows the current title of the submission and asks whether
+    the metadata belongs there; it must run in a terminal to be answered.
+    """
+    logging.basicConfig(level=logging.CRITICAL)
+
+    def confirm(current_title: str) -> bool:
+        return _confirm_submit_pending(
+            current_title,
+            submission_id=submission_id,
+            study_pid=study_pid,
+            submission_title=submission_title,
+            metadata_path=metadata_path,
+        )
+
+    try:
+        reserved_title = submit_pending_module.submit_pending_metadata_from_path(
+            submission_id=submission_id,
+            study_pid=study_pid,
+            submission_title=submission_title,
+            submission_description=submission_description,
+            metadata_path=metadata_path,
+            config_path=config_path,
+            confirm=confirm,
+        )
+    # the refusals for a mixed-up or already submitted ID, and a declined
+    # confirmation, all of which write nothing
+    except (
+        SubmissionRegistry.SubmissionDoesNotExistError,
+        SubmissionRegistry.StudyPidMismatchError,
+        SubmissionRegistry.StatusError,
+        submit_pending_module.SubmitPendingAbortedError,
+    ) as error:
+        typer.echo(str(error))
+        raise typer.Abort() from error
+    else:
+        # only reached once the submission is completed and its source event published
+        typer.echo(f"Submission {submission_id} ('{reserved_title}') submitted.")
+
+
+@cli.command(no_args_is_help=True)
+def list_pending(
+    config_path: Path = typer.Option(
+        ...,
+        help="Path to a config YAML.",
+        exists=True,
+        file_okay=True,
+        dir_okay=False,
+        readable=True,
+    ),
+):
+    """List the pending submissions, one per line: study PID, submission ID, title.
+
+    A pending submission is a reserved study PID, or a 'submit' or 'submit-pending'
+    run that stopped before completing; 'submit-pending' fills or finishes one that
+    holds a study PID. One shown with '-' stopped before its metadata was stored
+    and cannot be finished.
+    """
+    logging.basicConfig(level=logging.CRITICAL)
+    pending_submissions = submit_pending_module.list_pending_submissions_from_path(
+        config_path=config_path
+    )
+    if not pending_submissions:
+        typer.echo("No pending submissions.")
+        return
+
+    rows = [(pid or "-", sid, title) for pid, sid, title in pending_submissions]
+    width = max(len(pid) for pid, _, _ in rows)
+    for pid, submission_id, title in rows:
+        typer.echo(f"{pid:<{width}}  {submission_id}  {title}")
+
+
+def _confirm_submit_pending(
+    current_title: str,
+    *,
+    submission_id: str,
+    study_pid: str,
+    submission_title: str,
+    metadata_path: Path,
+) -> bool:
+    """Show the submission the metadata is about to fill and ask whether it belongs
+    there, since the ID and PID alone cannot tell that the metadata is the right one.
+
+    As for `amend`, the question is never answered without a terminal, so that a piped
+    `y` cannot answer for a person who never saw it.
+    """
+    typer.echo(
+        f"Submission {submission_id} with study PID {study_pid} is titled"
+        f" '{current_title}'."
+    )
+
+    if not sys.stdin.isatty():
+        typer.echo(
+            "Submitting needs confirmation, but stdin is not a terminal."
+            " Re-run it interactively."
+        )
+        return False
+
+    return typer.confirm(
+        f"Submit {metadata_path} to it as '{submission_title}'?", default=False
     )
 
 
@@ -114,7 +333,7 @@ def amend(
         help="Path to a config YAML.",
         exists=True,
         file_okay=True,
-        dir_okay=True,
+        dir_okay=False,
         readable=True,
     ),
 ):

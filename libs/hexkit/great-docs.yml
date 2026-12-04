@@ -290,10 +290,11 @@ reference:
       - protocols.dao.UniqueConstraintViolationError
       - protocols.dao.PreconditionFailedError
       - protocols.dao.FindError
-      - protocols.dao.InvalidMappingError
+      - protocols.dao.InvalidFilterError
       - protocols.dao.MultipleHitsFoundError
       - protocols.dao.NoHitsFoundError
       - protocols.dao.DbTimeoutError
+      - protocols.dao.BatchOperationError
       - protocols.dao.race_condition_retries
       - protocols.dao.RaceConditionAttempt
 

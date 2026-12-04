@@ -23,6 +23,7 @@ import typer
 
 from ghga_service_commons.api import run_server
 from hexkit.log import configure_logging
+from hexkit.opentelemetry import configure_opentelemetry
 from metldata.combined import get_app
 from metldata.config import Config
 
@@ -45,5 +46,7 @@ async def run_api() -> None:
     """Run the combined loader and query API."""
     config = Config()
     configure_logging(config=config)
+    # Must run before the FastAPI app exists, so that it gets instrumented
+    configure_opentelemetry(service_name=config.service_name, config=config)
     async with get_app(config=config) as app:
         await run_server(app=app, config=config)

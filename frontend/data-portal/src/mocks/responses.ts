@@ -18,6 +18,7 @@ import {
   getDatasetDetails,
   getDatasetSummary,
   metadataGlobalSummary,
+  savedUploadBoxPriority,
   searchResults,
   storageLabels,
   studyData,
@@ -30,6 +31,7 @@ import {
   uploadBox6Uploads,
   uploadBoxes,
   uploadBoxFileStateCounts,
+  uploadBoxPriority,
   pediatricLeukemiaDatasetDetails,
   pediatricLeukemiaFileIds,
   pediatricLeukemiaStudyData,
@@ -179,11 +181,9 @@ export const responses: { [endpoint: string]: ResponseValue } = {
    * MASS API
    */
 
-  'GET /api/mass/search*': {
-    facets: searchResults.facets,
-    count: searchResults.count,
-    hits: searchResults.hits,
-  },
+  // Pinning the limit serves the fixture as a canned page: the handler would
+  // otherwise paginate it and replace its total count with the number of items.
+  'GET /api/mass/search?limit=10': searchResults,
 
   /**
    * DINS API
@@ -241,6 +241,9 @@ export const responses: { [endpoint: string]: ResponseValue } = {
 
   // Patch an access request
   'PATCH /api/ars/access-requests/*': 204,
+  'POST /api/ars/access-requests/*/verification-sms': {
+    internal_note: 'Verification code sent.',
+  },
 
   /**
    * RTS API
@@ -332,6 +335,16 @@ export const responses: { [endpoint: string]: ResponseValue } = {
 
   // Unknown upload box (catch-all, must stay after nested routes above)
   'GET /api/rs/upload-boxes/*': 404,
+
+  /**
+   * RS Upload Box Priority API
+   */
+
+  // Fetch the priority order of the upload boxes
+  'GET /api/rs/upload-box-priority': uploadBoxPriority,
+
+  // Replace the priority order
+  'PUT /api/rs/upload-box-priority': savedUploadBoxPriority,
 
   /**
    * RS Upload Grants API

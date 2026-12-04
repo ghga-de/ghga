@@ -112,7 +112,7 @@ Since MongoDB stores datetimes with millisecond precision, truncate them accordi
 
 Field types without a BSON equivalent (such as `pathlib.Path`) need a `field_serializer` on the DTO model that converts them to something storable; the provider raises an error otherwise.
 
-You never interact with `_id` yourself: in DTOs, find mappings, sort specifications, and index definitions, always use the field name from your model.
+You never interact with `_id` yourself: in DTOs, filters, sort specifications, and index definitions, always use the field name from your model.
 
 ### CRUD Operations
 
@@ -153,7 +153,7 @@ async for book in book_dao.find_all(filter_={"author": "Martin Fowler"}):
     print(book.title)
 ```
 
-Filter keys are validated against the DTO model, and unknown field names raise an `InvalidMappingError`.
+Filter keys are validated against the DTO model, and unknown field names raise an `InvalidFilterError`.
 Two MongoDB-specific extensions pass through this validation:
 
 - **Dot notation** reaches into nested documents.
@@ -175,8 +175,8 @@ either = book_dao.find_all(
 )
 ```
 
-Keep in mind that operator-based mappings tie the calling code to MongoDB.
-That is a perfectly reasonable trade-off inside a translator, but if you want your code to stay provider-agnostic, stick to plain equality mappings.
+Keep in mind that operator-based filters tie the calling code to MongoDB.
+That is a perfectly reasonable trade-off inside a translator, but if you want your code to stay provider-agnostic, stick to plain equality filters.
 The [in-memory mock DAO](testing.qmd) understands a subset of these operators, so most operator-based queries remain testable without a database.
 
 For pagination and sorting, `find_all` accepts `skip`, `limit`, and `sort` arguments, and returns a [`FindResult`](../../reference/protocols.dao.FindResult.qmd) that also reports the total number of matches:
@@ -225,6 +225,22 @@ The `properties` dictionary is forwarded to pymongo's [`create_index()`](https:/
 
 A unique index is also the mechanism behind `UniqueConstraintViolationError`: writes that would break a unique index over non-ID fields raise it, letting you enforce uniqueness of, say, an email address at the database level.
 
+### Batch Operations
+
+The [batch operations](../protocols/dao.qmd#batch-operations) of the DAO protocol each send one bulk command per batch.
+The pymongo driver splits the writes of `insert_many`, `upsert_many` and `update_many` above 100,000 operations or 48 MB into several messages, so only smaller batches take a single round-trip.
+`delete_many` and the lookups of `update_many` send every ID in one filter, which MongoDB caps at 16 MB, a few hundred thousand IDs; a larger batch raises `DaoError`.
+
+A batch is not atomic, and there are no transactions yet to make it so.
+A `BatchOperationError` names every failed, unconfirmed and skipped ID.
+A write concern error names every resource it leaves unconfirmed, with `DbTimeoutError` when it timed out and `DaoError` otherwise; those writes stay stored unless a failover rolls them back.
+A retryable write concern error, such as one after a failover, is the exception: the driver stops the batch at it and sends none of a split batch's later messages, so the batch raises a plain `DaoError` and its outcome is unknown.
+Any other error leaves the outcome unknown, such as a timeout, a lost connection or a failure after the driver sent part of a split batch; `find_all` shows what arrived.
+`upsert_many` can then be repeated safely.
+To undo a partial `insert_many`, delete the batch's IDs minus `error.errors` and `error.not_attempted`; an ID in `errors` may belong to a resource stored before.
+After a write concern error or a timeout, `find_all` shows what arrived, but not which of it the batch wrote.
+The other batch operations overwrite stored resources, which only a copy taken before can restore.
+
 ### Error Handling
 
 The provider translates pymongo's errors into the exception types of the [DAO protocol](../protocols/dao.qmd#error-handling), so calling code never needs to import from pymongo:
@@ -234,9 +250,10 @@ The provider translates pymongo's errors into the exception types of the [DAO pr
 | `get_by_id`, `update`, or `delete` on a missing ID | `ResourceNotFoundError` |
 | `insert` with an already existing ID | `ResourceAlreadyExistsError` |
 | Write breaking a unique index over non-ID fields | `UniqueConstraintViolationError` |
-| Find mapping with unknown field names | `InvalidMappingError` |
+| Filter with unknown field names | `InvalidFilterError` |
 | `find_one` matching zero / more than one document | `NoHitsFoundError` / `MultipleHitsFoundError` |
 | Operation exceeding the configured `mongo_timeout` | `DbTimeoutError` |
+| Some resources of a batch failing | `BatchOperationError`, holding one of the errors above per ID |
 | Any other driver-level failure | `DaoError` |
 
 All of these derive from `DaoError`, so `except DaoError` is a safe catch-all for database problems.

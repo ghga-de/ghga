@@ -832,6 +832,32 @@ async def test_remove_file_upload_when_upload_missing(rig: JointRig):
         )
 
 
+async def test_cross_box_deletion(rig: JointRig):
+    """Test that deleting a FileUpload through a box it doesn't belong to raises
+    FileUploadNotFound and leaves the FileUpload untouched.
+    """
+    # Create two boxes and put a FileUpload in the first one
+    owning_box_id = await rig.create_default_box()
+    other_box_id = await rig.create_default_box()
+    file_id, _ = await rig.controller.initiate_file_upload(
+        box_id=owning_box_id,
+        alias="test_file",
+        decrypted_size=DECRYPTED_SIZE,
+        encrypted_size=ENCRYPTED_SIZE,
+        part_size=PART_SIZE,
+    )
+
+    # Try to delete the FileUpload through the other box
+    with pytest.raises(UploadControllerPort.FileUploadNotFound):
+        await rig.controller.remove_file_upload(
+            box_id=other_box_id, file_id=file_id, require_unlocked=True
+        )
+
+    # Verify the FileUpload was not cancelled
+    file_upload = await rig.file_upload_dao.get_by_id(file_id)
+    assert file_upload.state == "init"
+
+
 async def test_delete_file_upload_with_s3_error(rig: JointRig):
     """Test for error handling when the user tries to delete a FileUpload
     but gets an S3 error in the process of aborting an ongoing upload.
@@ -1351,14 +1377,10 @@ async def test_get_part_upload_url_with_unknown_storage_alias(rig: JointRig):
     assert "unknown_storage_alias" in str(exc_info.value)
 
 
-async def test_get_part_upload_url_when_s3_upload_not_found(
-    rig: JointRig, caplog: pytest.LogCaptureFixture
-):
-    """Test for error handling when getting a part URL but S3 raises an error saying
-    that it can't find the corresponding multipart upload on its end, while the
-    FileUpload is still in the 'init' state.
+async def test_get_part_upload_url_skips_upload_check(rig: JointRig):
+    """Test that a part URL is presigned without asking S3 whether the multipart
+    upload still exists.
     """
-    # Create a FileUploadBox and a FileUpload
     controller = rig.controller
     box_id = await rig.create_default_box()
     file_id, _ = await controller.initiate_file_upload(
@@ -1368,43 +1390,29 @@ async def test_get_part_upload_url_when_s3_upload_not_found(
         encrypted_size=ENCRYPTED_SIZE,
         part_size=PART_SIZE,
     )
-
-    # Set the mock to raise a MultiPartUploadNotFoundError
-    # This simulates S3 not being able to find the multipart upload
-    # Try to get a part upload URL - should raise S3UploadNotFoundError
     storage = rig.object_storages.for_alias("test")[1]
+    calls: list[dict] = []
 
-    async def do_error(*args, **kwargs):
-        raise ObjectStorageProtocol.MultiPartUploadNotFoundError("", "", "")
+    async def record(**kwargs):
+        calls.append(kwargs)
+        return "https://s3.invalid/part"
 
-    storage.get_part_upload_url = do_error
+    storage.get_part_upload_url = record
 
-    caplog.clear()
-    with (
-        caplog.at_level(logging.WARNING, logger="ucs.core.controller"),
-        pytest.raises(UploadControllerPort.UploadSessionNotFoundError) as exc_info,
-    ):
-        await controller.get_part_upload_url(file_id=file_id, part_no=1)
+    url = await controller.get_part_upload_url(file_id=file_id, part_no=1)
 
-    # Verify the exception contains the S3 upload ID
-    s3_upload_id = rig.file_upload_dao.latest.s3_upload_id
-    assert s3_upload_id in str(exc_info.value)
-
-    # Verify a warning, not an error, was logged.
-    warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
-    assert len(warnings) == 1
-    assert s3_upload_id in warnings[0].getMessage()
-    assert str(file_id) in warnings[0].getMessage()
+    assert url == "https://s3.invalid/part"
+    [call] = calls
+    assert call["verify_upload"] is False
 
 
-async def test_get_part_upload_url_when_s3_upload_not_found_and_state_not_init(
-    rig: JointRig, caplog: pytest.LogCaptureFixture
+@pytest.mark.parametrize("state", ["cancelled", "failed", "inbox"])
+async def test_get_part_upload_url_refuses_upload_not_in_progress(
+    rig: JointRig, state: str
 ):
-    """Test for error handling when getting a part URL but S3 raises an error saying
-    that it can't find the corresponding multipart upload on its end, while the
-    FileUpload has already moved past the 'init' state.
+    """Test that no part URL is issued once the FileUpload left the 'init' state,
+    since its multipart upload is gone, and that S3 is not asked.
     """
-    # Create a FileUploadBox and a FileUpload
     controller = rig.controller
     box_id = await rig.create_default_box()
     file_id, _ = await controller.initiate_file_upload(
@@ -1414,38 +1422,18 @@ async def test_get_part_upload_url_when_s3_upload_not_found_and_state_not_init(
         encrypted_size=ENCRYPTED_SIZE,
         part_size=PART_SIZE,
     )
-
-    # Move the FileUpload past the 'init' state
     file_upload = rig.file_upload_dao.latest
-    file_upload.state = "cancelled"
+    file_upload.state = state
     await rig.file_upload_dao.update(file_upload)
-
-    # Set the mock to raise a MultiPartUploadNotFoundError
     storage = rig.object_storages.for_alias("test")[1]
 
-    async def do_error(*args, **kwargs):
-        raise ObjectStorageProtocol.MultiPartUploadNotFoundError("", "", "")
+    async def fail(**kwargs):
+        raise AssertionError("S3 must not be asked")
 
-    storage.get_part_upload_url = do_error
+    storage.get_part_upload_url = fail
 
-    caplog.clear()
-    with (
-        caplog.at_level(logging.INFO, logger="ucs.core.controller"),
-        pytest.raises(UploadControllerPort.UploadSessionNotFoundError) as exc_info,
-    ):
+    with pytest.raises(UploadControllerPort.UploadSessionNotFoundError):
         await controller.get_part_upload_url(file_id=file_id, part_no=1)
-
-    # Verify the exception contains the S3 upload ID
-    s3_upload_id = rig.file_upload_dao.latest.s3_upload_id
-    assert s3_upload_id in str(exc_info.value)
-
-    # The controller itself should log this at INFO only, not WARNING/ERROR
-    controller_records = [r for r in caplog.records if r.name == "ucs.core.controller"]
-    assert not [r for r in controller_records if r.levelno > logging.INFO]
-    infos = [r for r in controller_records if r.levelno == logging.INFO]
-    assert len(infos) == 1
-    assert s3_upload_id in infos[0].getMessage()
-    assert str(file_id) in infos[0].getMessage()
 
 
 async def test_get_file_ids_for_non_existent_box(rig: JointRig):
@@ -2628,9 +2616,10 @@ class OrphanCleanupSpy:
 
     async def abort_multipart_upload(
         self, *, storage_alias: str, object_id: str, s3_upload_id: str, **kwargs
-    ) -> None:
+    ) -> bool:
         """Record the S3 upload ID passed for abortion."""
         self.aborted_s3_upload_ids.append(s3_upload_id)
+        return True
 
 
 @pytest.fixture()

@@ -59,6 +59,7 @@ from metldata.model_utils.metadata_validator import MetadataValidator
 from metldata.submission_registry.event_publisher import SourceEventPublisher
 from metldata.submission_registry.identifiers import (
     generate_accession_map,
+    lookup_study_pid,
 )
 from metldata.submission_registry.models import Submission, SubmissionStatus
 from metldata.submission_registry.submission_store import SubmissionStore
@@ -347,8 +348,8 @@ def _check_legacy_study_accession(
             when the study accession is not a flat one.
     """
     study_anchor = anchor_points_by_target[study_class_name].root_slot
-    study_accession = next(
-        iter(submission.accession_map.get(study_anchor, {}).values()), None
+    study_accession = lookup_study_pid(
+        anchor=study_anchor, accession_map=submission.accession_map
     )
     if study_accession is None:
         raise StudyAccessionMissingError(submission_id=submission.id)
@@ -445,6 +446,7 @@ def amend_metadata(
     if confirm is not None and not confirm(changes):
         raise AmendmentAbortedError()
 
+    # the legacy registry stores every class, so the map stays flat
     updated_accession_map = generate_accession_map(
         content=metadata,
         existing_accession_map=submission.accession_map,

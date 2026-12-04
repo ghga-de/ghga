@@ -540,7 +540,21 @@ class UploadController(UploadControllerPort):
             )
             raise error from err
 
-        s3_upload_id = file_upload.s3_upload_id
+        # S3 is not asked whether the multipart upload exists, reject outright for incompatible states
+        if file_upload.state != "init":
+            session_error = self.UploadSessionNotFoundError(
+                bucket_id=file_upload.bucket_id, s3_upload_id=file_upload.s3_upload_id
+            )
+            log.info(
+                session_error,
+                extra={
+                    "file_id": file_id,
+                    "part_no": part_no,
+                    "state": file_upload.state,
+                },
+            )
+            raise session_error
+
         try:
             return await self._s3_client.get_part_upload_url(
                 file_upload=file_upload, part_no=part_no
@@ -548,40 +562,6 @@ class UploadController(UploadControllerPort):
         except S3ClientPort.UnknownStorageAliasError as err:
             raise self.UnknownStorageAliasError(
                 storage_alias=file_upload.storage_alias
-            ) from err
-        except S3ClientPort.S3UploadNotFoundError as err:
-            log_extra = {
-                "s3_upload_id": s3_upload_id,
-                "file_id": file_id,
-                "bucket_id": file_upload.bucket_id,
-                "part_no": part_no,
-                "storage_alias": file_upload.storage_alias,
-                "state": file_upload.state,
-            }
-            if file_upload.state == "init":
-                # The DB expects this S3 multipart upload to exist, so its
-                # disappearance is a genuine inconsistency that leaves the FileUpload
-                # stuck and unable to complete.
-                log.warning(
-                    "S3 multipart upload %s for file ID %s could not be found, but"
-                    " the FileUpload is still in the 'init' state.",
-                    s3_upload_id,
-                    file_id,
-                    extra=log_extra,
-                )
-            else:
-                # A missing multipart upload is expected once the FileUpload has moved on
-                # (e.g. cancelled, or the multipart upload was cleaned up/expired).
-                log.info(
-                    "S3 multipart upload %s for file ID %s could not be found. The"
-                    " corresponding FileUpload is in the '%s' state.",
-                    s3_upload_id,
-                    file_id,
-                    file_upload.state,
-                    extra=log_extra,
-                )
-            raise self.UploadSessionNotFoundError(
-                bucket_id=file_upload.bucket_id, s3_upload_id=s3_upload_id
             ) from err
         except S3ClientPort.BucketNotFoundError as err:
             raise self.BucketMissingError(bucket_id=file_upload.bucket_id) from err
@@ -926,6 +906,19 @@ class UploadController(UploadControllerPort):
             error = self.FileUploadNotFound(file_id=file_id)
             log.info(error)
             raise error from err
+
+        # Make sure the file upload actually belongs to this box
+        if file_upload.box_id != box_id:
+            log.warning(
+                "The request to delete file %s is invalid because it does not belong"
+                + " to this box ID.",
+                extra={
+                    "file_id": file_id,
+                    "given_box_id": box_id,
+                    "actual_box_id": file_upload.box_id,
+                },
+            )
+            raise self.FileUploadNotFound(file_id=file_id)
 
         # Remove the file from S3 only if it's still in the inbox state OR if
         #  it failed interrogation. After that point, the bucket ID and object
