@@ -401,6 +401,7 @@ tr.thread-row > td { background: var(--bg); padding-top: 0.25rem; }
 .msg-actions.confirm { padding: 0.45rem 0.6rem; background: var(--accent-soft); border-radius: 5px; font-size: var(--step--1); }
 .confirm-text { flex: 1 1 16rem; min-width: 0; }
 .removed-note { font-style: italic; color: var(--muted); }
+.hidden-note { color: var(--ink); font-weight: 600; }
 /* An adopted copy: the author's text, taken into the owner's comments */
 .msg.adopted { background: var(--ok-soft); border-left: 3px solid var(--ok); border-radius: 0 5px 5px 0; padding: 0.35rem 0.6rem; }
 .msg.reply.adopted { margin-left: 0.9rem; }
@@ -1206,6 +1207,13 @@ dl.facts dd { margin: 0; }
   // and the owner write, so the area names the author. A thread is a first comment
   // (thread: null) plus the replies naming its id; people/<id> lists whose areas to read.
   var AREA = "data/users/";
+
+  // Characters a reader cannot see but a model reads: controls other than tab and newline,
+  // format characters (zero-width, bidi, tags), private use and variation selectors. The page
+  // drops them from every comment it shows or writes, so an adopted copy holds the text the
+  // owner read.
+  var HIDDEN_CHARS = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F\uFE00-\uFE0F\u{E0100}-\u{E01EF}]|\p{Cf}|\p{Co}/gu;
+  function visibleText(text) { return text.replace(HIDDEN_CHARS, ""); }
   // A view holds at most 64 subscriptions; the rest go to people, tickets, status and picks
   var MAX_AREAS = 56;
   var store = null;
@@ -1242,13 +1250,16 @@ dl.facts dd { margin: 0; }
         var d = docs[docId] || {};
         if (docId.indexOf("c-") !== 0 || typeof d.point !== "string" || !pointEl(d.point)) return;
         var removed = d.removed === true;
-        if (!removed && (typeof d.text !== "string" || !d.text.trim())) return;
+        var raw = !removed && typeof d.text === "string" ? d.text.slice(0, 4000) : "";
+        var text = visibleText(raw);
+        if (!removed && !text.trim()) return;
         var from = d.adoptedFrom && typeof d.adoptedFrom === "object" ? d.adoptedFrom : {};
         list.push({
           id: docId.slice(2),
           owner: owner,
           point: d.point,
-          text: removed ? "" : d.text.slice(0, 4000),
+          text: text,
+          hadHidden: text !== raw,
           thread: typeof d.thread === "string" ? d.thread : null,
           byClaude: d.byClaude === true && owner === ownerId,
           askedClaude: d.askedClaude === true && owner === ownerId,
@@ -1414,6 +1425,7 @@ dl.facts dd { margin: 0; }
     var applied = copy ? copy.applied : c.applied;
     if (applied) meta.appendChild(document.createTextNode(" · applied in revision " + applied));
     if (c.adoptedFrom) meta.appendChild(document.createTextNode(originalOf(c) ? " · the text you adopted; the original has changed since" : " · the original was removed"));
+    if (c.hadHidden) meta.appendChild(el("span", "hidden-note", " · held hidden characters, not shown and never adopted"));
     msg.appendChild(meta);
     msg.appendChild(el("p", "msg-text", c.text));
     if (viewerIsOwner) msg.appendChild(ownerActions(c, p));
@@ -1651,7 +1663,7 @@ dl.facts dd { margin: 0; }
   }
 
   function save(ref, threadId, textarea, note, toClaude) {
-    var text = textarea.value.trim();
+    var text = visibleText(textarea.value).trim();
     if (!text) { note("Write a comment first."); return; }
     if (writing) return;
     writing = true;
