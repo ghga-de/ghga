@@ -721,7 +721,7 @@ class UploadController(UploadControllerPort):
         will be removed from the S3 inbox bucket.
 
         Raises:
-        - `FileUploadNotFound` if the FileUpload isn't found.
+        - `FileUploadNotFound` if the FileUpload isn't found or belongs to another box.
         - `BoxNotFoundError` if the FileUploadBox isn't found.
         - `UnknownStorageAliasError` if the storage alias is not known.
         - `UploadCompletionError` if there's an error while telling S3 to complete the upload.
@@ -732,13 +732,8 @@ class UploadController(UploadControllerPort):
         """
         extra: dict[str, Any] = {"box_id": box_id, "file_id": file_id}  # just 4 logging
 
-        # Get the FileUpload from the DB
-        try:
-            file_upload = await self._file_upload_dao.get_by_id(file_id)
-        except ResourceNotFoundError as err:
-            error: Exception = self.FileUploadNotFound(file_id=file_id)
-            log.info(error, extra=extra)
-            raise error from err
+        # Get the FileUpload from the DB, making sure it belongs to this box
+        file_upload = await self._get_box_file_upload(box_id=box_id, file_id=file_id)
 
         if file_upload.state in ("cancelled", "failed", "failed_interrogation"):
             error = self.FileUploadStateError(

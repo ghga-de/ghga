@@ -351,7 +351,7 @@ class UploadControllerPort(ABC):
         will be removed from the S3 inbox bucket.
 
         Raises:
-        - `FileUploadNotFound` if the FileUpload isn't found.
+        - `FileUploadNotFound` if the FileUpload isn't found or belongs to another box.
         - `FileUploadStateError` if the FileUpload is in a cancelled, failed, or
           failed_interrogation state.
         - `BoxNotFoundError` if the FileUploadBox isn't found.
