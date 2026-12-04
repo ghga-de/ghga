@@ -401,6 +401,13 @@ class User(UserID):
         description="Preferred e-mail address of the user",
         examples=["user@home.org"],
     )
+    # Optional, since events published before this field existed lack it
+    ext_id: str | None = Field(
+        default=None,
+        title="External ID",
+        description="The LS Login ID of the user",
+        examples=["user@lifescience-ri.eu"],
+    )
 
 
 class IvaType(StrEnum):
