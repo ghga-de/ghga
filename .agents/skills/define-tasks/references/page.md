@@ -49,7 +49,7 @@ The page renders the cards from its store, one document per task at `tickets/<ta
 | `state` | `current`, `needs-changes` or `confirm-delete` | Claude; the page sets `current` when the owner edits a flagged description |
 | `changed`, `changedIn` | The refs of the task's changed points, and the revision that changed them | Claude |
 | `replacedBy` | The tasks that replace a dropped one | Claude |
-| `regenerate` | The busy state of a Regenerate request: `pending`, `sentAt` and `by` | The page, then Claude |
+| `regenerate` | The busy state of a Regenerate request: `pending`, `sentAt` and `by`, and `claudeThread`, the claude.ai thread the request went out in | The page, then Claude |
 | `createdAt`, `updatedAt` | ISO timestamps | Both |
 
 - **Self-contained text.**
@@ -70,13 +70,13 @@ The page keeps its comments, picks, ticket cards and busy states in the artifact
 
 | Document | Holds | Written by |
 |---|---|---|
-| `data/users/<id>/c-<comment id>` | One comment: `point`, `text`, `thread` (null on a first comment, else that comment's id), `createdAt`; `resolved` on a first comment; `askedClaude` on a question | Its author, and the owner |
+| `data/users/<id>/c-<comment id>` | One comment: `point`, `text`, `thread` (null on a first comment, else that comment's id), `createdAt`; `resolved` on a first comment; `askedClaude` on a question, and `claudeThread`, the claude.ai thread it was sent in | Its author, and the owner |
 | | `byClaude` on Claude's replies, which sit in the owner's area only; `adoptedFrom` with `author` and `comment` on a copy the owner adopted; `applied`, the revision a refine applied it in | The owner, and Claude |
 | | `removed`, `removedBy` and `removedAt` on a removed first comment whose replies keep it, with its text emptied | The owner |
 | `data/users/<id>/picks` | The person's pick per decision, such as `"D1": "A"` | Its person; Claude for the owner |
 | `people/<id>` | That the person has an area, so the page reads it | Its person, and the owner on a first visit |
 | `tickets/<task ref>` | A ticket card, as [Ticket cards](#ticket-cards) lists | The owner, and Claude |
-| `status/refine`, `status/page` | Refine's busy state, and the version Claude last published | The owner's page, and Claude |
+| `status/refine`, `status/page` | Refine's busy state, with `claudeThread`, the claude.ai thread the request went out in; and the version Claude last published | The owner's page, and Claude |
 | `status/owner` | The owner's id, so every viewer knows which area is the owner's | The owner's page, on a first visit |
 
 - **Only the owner talks to Claude.**
@@ -91,23 +91,10 @@ The page keeps its comments, picks, ticket cards and busy states in the artifact
   It shows the copy only when the original is gone or its text has changed since, so the page always holds the text a refine applies.
   Undo adoption, on the original, deletes the copy.
 - **A refine reads `data/users/me`**, which the store resolves to the session's user, the owner: the owner's comments, the comments the owner adopted, Claude's replies and the owner's picks.
-  The plan guard refuses every other area, so a teammate's comment reaches a refine only when the owner adopts it.
+  A refine reads no other area, so a teammate's comment reaches it only when the owner adopts it.
 - **The owner removes comments on the page.**
   A reply, or a first comment without replies, is deleted; a first comment with replies keeps its document without text, as a "Comment removed" line, until its last reply goes.
 - **Each comment is its own document**, so the 256 KiB limit applies per comment; the store holds at most 25,000 documents in all.
-
-## Moving a plan to this layout
-
-A plan published before this layout keeps each person's comments in `comments/<id>` under `items`, and their picks in `preferences/<id>`.
-Move it once, before sharing it, in a session the user starts with `GHGA_PLAN_GUARD=off`, so the guard lets the session publish with capabilities:
-
-1. **Save the old documents to files:** ArtifactData `list` on `comments` and on `preferences`, each with an `out_dir` in the scratchpad, so the comment text goes to files and stays out of the session.
-2. **Reshape them:** run `python3 .agents/skills/define-tasks/scripts/migrate_store.py <out_dir> <new_dir>`.
-   It writes one file per new document, and `batches.json`: the ArtifactData batches that write them and delete the old documents, naming files, not text.
-3. **Send the batches** with ArtifactData `batch`, one entry of `batches.json` at a time.
-4. **Bring the page up to date:** replace its `<style>` and `<script>` blocks with the current template's, add the `data-define-tasks-plan` attribute to its `.page` element, and publish it with the full capabilities from the skill's publish step.
-
-Then end the session; the next one works on the plan under the guard.
 
 ## Sharing
 
@@ -127,13 +114,10 @@ Before they decide, name what sharing exposes:
   A point's button opens a thread panel under the point, so every viewer sees each thread where it belongs.
   Each comment sits in its author's area, as [Store layout](#store-layout) lists, which the access rules let only them and the owner write, so authorship cannot be forged.
   The claude.ai comment channel only notifies the session, through `sendToClaude` from the Refine button and "Comment and ask Claude"; leave its comment box and markers unused, since they detach or hide threads.
-- **Keep the `data-define-tasks-plan` attribute and the template's script.**
-  The plan guard recognises a plan by the attribute, and refuses a publish whose script differs from every committed version of the template.
 - **`sendToClaude` needs the full comments form.**
   Declare `comments: {}`; with `composer_only`, `canSendToClaude` answers `off`.
 - **Capabilities on a republish:** omit `capabilities` to keep them, since a non-empty object replaces the whole set.
   A rule at the prefix of a `{self}` rule must set both `read` and `write`.
-  A plan published before the per-comment layout lacks its rules; move it as [Moving a plan to this layout](#moving-a-plan-to-this-layout) says, then create any missing ticket cards.
 - **A local preview hides the controls and the ticket cards**, since it has no `window.claude`; add the class `can-pick` to `<html>` to see the pick controls.
 - **The page's own writes show before the server confirms them**, and that pending view can hold only the fields just written.
   The script merges it over the document's last confirmed body in `settledBody`; read every store document through it, or a reply hides its thread until the server confirms.
