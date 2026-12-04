@@ -70,7 +70,7 @@ The page keeps its comments, picks, ticket cards and busy states in the artifact
 
 | Document | Holds | Written by |
 |---|---|---|
-| `data/users/<id>/c-<comment id>` | One comment: `point`, `text`, `thread` (null on a first comment, else that comment's id), `createdAt`; `resolved` on a first comment; `askedClaude` on a question, and `claudeThread`, the claude.ai thread it was sent in | Its author, and the owner |
+| `data/users/<id>/c-<comment id>` | One comment: `point`, `text`, `thread` (null on a first comment, else that comment's id), `threadOwner` on a reply whose first comment is in another area, naming that area, `createdAt`; `resolved` on a first comment; `askedClaude` on a question, and `claudeThread`, the claude.ai thread it was sent in | Its author, and the owner |
 | | `byClaude` on Claude's replies, which sit in the owner's area only; `adoptedFrom` with `author` and `comment` on a copy the owner adopted; `applied`, the revision a refine applied it in | The owner, and Claude |
 | | `removed`, `removedBy` and `removedAt` on a removed first comment whose replies keep it, with its text emptied | The owner |
 | `data/users/<id>/picks` | The person's pick per decision, such as `"D1": "A"` | Its person; Claude for the owner |
@@ -94,7 +94,7 @@ The page keeps its comments, picks, ticket cards and busy states in the artifact
   A refine reads no other area, so a teammate's comment reaches it only when the owner adopts it.
 - **The owner removes comments on the page.**
   A reply, or a first comment without replies, is deleted; a first comment with replies keeps its document without text, as a "Comment removed" line, until its last reply goes.
-- **The page drops hidden characters** from every comment it shows or writes: controls other than tab and newline, format characters such as zero-width, bidi and tag characters, private use and variation selectors.
+- **The page drops hidden characters** from every comment and ticket field it shows or writes: controls other than tab and newline, format characters such as zero-width, bidi and tag characters, the characters Unicode marks as ignorable in display, such as variation selectors and fillers, private use and lone surrogates.
   A reader cannot see them but a model reads them, so an adopted copy holds only the text the owner read, and a comment that held some is marked on the page.
 - **Each comment is its own document**, so the 256 KiB limit applies per comment; the store holds at most 25,000 documents in all.
 
