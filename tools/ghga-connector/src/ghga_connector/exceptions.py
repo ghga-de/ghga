@@ -491,7 +491,29 @@ class S3UploadMissingError(RuntimeError):
     """
 
     def __init__(self):
-        msg = "According to the Upload API, the expected multipart upload wasn't found in S3"
+        msg = "The expected multipart upload wasn't found in S3"
+        super().__init__(msg)
+
+
+class S3PartUploadError(RuntimeError):
+    """Raised when S3 refuses a part upload for another reason than a missing upload."""
+
+    def __init__(self, reason: str):
+        super().__init__(f"S3 refused the part upload ({reason})")
+
+
+class TooManyOpenUploadsError(RuntimeError):
+    """Raised when the Upload API refuses a new upload because the box already holds
+    the most open uploads it accepts.
+
+    Unlike other 429 answers it is not retried: only an upload that ends frees room.
+    """
+
+    def __init__(self, *, file_alias: str | None):
+        msg = (
+            "The upload box holds the most open uploads it accepts, so the upload for"
+            + f" {file_alias} cannot start until another one ends."
+        )
         super().__init__(msg)
 
 

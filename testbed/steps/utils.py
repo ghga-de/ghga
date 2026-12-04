@@ -116,6 +116,15 @@ EXPECTED_NOTIFICATIONS = {
     "iva_code_transmitted": "Contact Address Verification Code Transmitted",
 }
 
+# The phone numbers of the SMS addresses the suite creates, by the word the features
+# use for them: feature 110 verifies the main one and keeps it, and feature 501 asks
+# for consent before an SMS to the other one, from the US block reserved for fiction,
+# and deletes it again
+USER_PHONE_NUMBERS = {
+    "main": "+491710000001",
+    "other": "+12025550123",
+}
+
 IVA_TYPE_NAMES = {
     "Phone": "SMS",
     "InPerson": "In Person",
@@ -208,11 +217,11 @@ def verify_named_file(
             assert alias.startswith(first_line)
 
 
-def search_dataset(  # noqa: C901
+def search_dataset(
     fixtures: JointFixture,
     query: str | None = None,
     filters: Mapping[str, str | int | list[str | int]] | None = None,
-    sorts: Mapping[str, str] | None = None,
+    sort: str | None = None,
     limit: int | None = None,
     skip: int | None = None,
     class_name: str = "EmbeddedDataset",
@@ -239,13 +248,7 @@ def search_dataset(  # noqa: C901
             value = value[0]
         params["filter_by"] = filter_by
         params["value"] = value
-    if sorts:
-        order_by: Any = list(sorts)
-        sort: Any = list(sorts.values())
-        if len(order_by) == 1:
-            order_by = order_by[0]
-            sort = sort[0]
-        params["order_by"] = order_by
+    if sort:
         params["sort"] = sort
     url = f"{fixtures.config.mass_url}/search"
     return fixtures.http.get(url, params=params)
@@ -294,10 +297,13 @@ def parse_notifications(raw_data: dict) -> list[Notification]:
     ]
 
 
-def reset_user_token_counter(sub: str, fixtures: JointFixture) -> None:
+def reset_user_token_counter(
+    sub: str, fixtures: JointFixture, *, keep_failed_attempts: bool = False
+) -> None:
     """Forget the previous TOTP logins for the user with the given sub.
 
     This allows logging in again with the same TOTP counter.
+    Keep the failed attempts to reset only what limits the logins per time step.
     """
     config, mongo = fixtures.config, fixtures.mongo
 
@@ -322,7 +328,9 @@ def reset_user_token_counter(sub: str, fixtures: JointFixture) -> None:
 
     totp_token = user_token_document["totp_token"]
     assert {"last_counter", "counter_attempts", "total_attempts"}.issubset(totp_token)
-    totp_token.update({"last_counter": -1, "counter_attempts": -1, "total_attempts": 0})
+    totp_token.update({"last_counter": -1, "counter_attempts": -1})
+    if not keep_failed_attempts:
+        totp_token["total_attempts"] = 0
 
     # Update the TOTP token counter directly in the database
     mongo.upsert_document(
@@ -337,6 +345,11 @@ def reset_user_token_counter(sub: str, fixtures: JointFixture) -> None:
         timeout=1,
     )
     assert document
+
+    # the auth service accepts a code of the same time step again now
+    token = fixtures.state.get_state(f"totp-token-{sub}")
+    if token:
+        fixtures.auth.forget_used_totp(token)
 
 
 def get_alias_from_ega_accession(state: StateStorage, ega_accession):

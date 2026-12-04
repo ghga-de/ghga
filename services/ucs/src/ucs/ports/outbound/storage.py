@@ -19,6 +19,7 @@ from abc import ABC, abstractmethod
 
 from pydantic import UUID4
 
+from ghga_service_commons.utils.utc_dates import UTCDatetime
 from hexkit.protocols.objstorage import (  # noqa: F401
     ObjectStorageProtocol as ObjectStoragePort,
 )
@@ -35,16 +36,6 @@ class S3ClientPort(ABC):
             msg = (
                 f"An S3 multipart upload already exists for file ID {file_id} and"
                 + f" bucket ID {bucket_id}."
-            )
-            super().__init__(msg)
-
-    class S3UploadNotFoundError(RuntimeError):
-        """Raised when the local DB has a record of an S3 multipart upload but S3 itself doesn't."""
-
-        def __init__(self, *, bucket_id: str, s3_upload_id: str):
-            msg = (
-                "S3 object storage does not contain a multipart upload with ID"
-                + f" {s3_upload_id} in bucket ID {bucket_id}."
             )
             super().__init__(msg)
 
@@ -141,9 +132,10 @@ class S3ClientPort(ABC):
     ) -> str:
         """Get a pre-signed URL to upload a specific part of a multipart upload.
 
+        S3 is not asked whether the multipart upload still exists.
+
         Raises:
             `UnknownStorageAliasError` if the storage alias is not known.
-            `S3UploadNotFoundError` if the multipart upload can't be found in S3.
             `BucketNotFoundError` if the configured bucket does not exist in S3.
             `S3OperationError` if S3 returns any other unexpected error.
         """
@@ -215,14 +207,25 @@ class S3ClientPort(ABC):
         """
 
     @abstractmethod
-    async def cleanup_orphaned_objects(
-        self, *, storage_alias: str, known_object_ids: set[str]
-    ):
-        """Clean out all orphaned object IDs in the inbox bucket.
-
-        When finished, log basic stats for deleted objects.
+    async def list_object_ids(self, *, storage_alias: str) -> set[str]:
+        """Return the IDs of all objects in the inbox bucket for the alias.
 
         Raises:
             `UnknownStorageAliasError` if the storage alias is not known.
             `BucketNotFoundError` if the configured bucket does not exist in S3.
+            `S3OperationError` if S3 returns any other unexpected error.
+        """
+
+    @abstractmethod
+    async def delete_orphaned_objects(
+        self, *, storage_alias: str, object_ids: set[str], cutoff: UTCDatetime
+    ) -> None:
+        """Delete the given objects from the inbox bucket if they were last modified
+        before `cutoff`. Younger objects, and objects without a last-modified time,
+        are kept.
+
+        Each deletion is logged, and a summary with counts is logged when finished.
+
+        Raises:
+            `UnknownStorageAliasError` if the storage alias is not known.
         """

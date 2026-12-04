@@ -33,6 +33,7 @@ from ghga_event_schemas.pydantic_ import (
     InterrogationFailure,
     InterrogationSuccess,
 )
+from ghga_service_commons.utils.utc_dates import UTCDatetime
 from hexkit.protocols.dao import ResourceNotFoundError, UniqueConstraintViolationError
 from hexkit.protocols.objstorage import ObjectStorageProtocol
 from hexkit.utils import now_utc_ms_prec
@@ -831,6 +832,32 @@ async def test_remove_file_upload_when_upload_missing(rig: JointRig):
         )
 
 
+async def test_cross_box_deletion(rig: JointRig):
+    """Test that deleting a FileUpload through a box it doesn't belong to raises
+    FileUploadNotFound and leaves the FileUpload untouched.
+    """
+    # Create two boxes and put a FileUpload in the first one
+    owning_box_id = await rig.create_default_box()
+    other_box_id = await rig.create_default_box()
+    file_id, _ = await rig.controller.initiate_file_upload(
+        box_id=owning_box_id,
+        alias="test_file",
+        decrypted_size=DECRYPTED_SIZE,
+        encrypted_size=ENCRYPTED_SIZE,
+        part_size=PART_SIZE,
+    )
+
+    # Try to delete the FileUpload through the other box
+    with pytest.raises(UploadControllerPort.FileUploadNotFound):
+        await rig.controller.remove_file_upload(
+            box_id=other_box_id, file_id=file_id, require_unlocked=True
+        )
+
+    # Verify the FileUpload was not cancelled
+    file_upload = await rig.file_upload_dao.get_by_id(file_id)
+    assert file_upload.state == "init"
+
+
 async def test_delete_file_upload_with_s3_error(rig: JointRig):
     """Test for error handling when the user tries to delete a FileUpload
     but gets an S3 error in the process of aborting an ongoing upload.
@@ -1350,14 +1377,10 @@ async def test_get_part_upload_url_with_unknown_storage_alias(rig: JointRig):
     assert "unknown_storage_alias" in str(exc_info.value)
 
 
-async def test_get_part_upload_url_when_s3_upload_not_found(
-    rig: JointRig, caplog: pytest.LogCaptureFixture
-):
-    """Test for error handling when getting a part URL but S3 raises an error saying
-    that it can't find the corresponding multipart upload on its end, while the
-    FileUpload is still in the 'init' state.
+async def test_get_part_upload_url_skips_upload_check(rig: JointRig):
+    """Test that a part URL is presigned without asking S3 whether the multipart
+    upload still exists.
     """
-    # Create a FileUploadBox and a FileUpload
     controller = rig.controller
     box_id = await rig.create_default_box()
     file_id, _ = await controller.initiate_file_upload(
@@ -1367,43 +1390,29 @@ async def test_get_part_upload_url_when_s3_upload_not_found(
         encrypted_size=ENCRYPTED_SIZE,
         part_size=PART_SIZE,
     )
-
-    # Set the mock to raise a MultiPartUploadNotFoundError
-    # This simulates S3 not being able to find the multipart upload
-    # Try to get a part upload URL - should raise S3UploadNotFoundError
     storage = rig.object_storages.for_alias("test")[1]
+    calls: list[dict] = []
 
-    async def do_error(*args, **kwargs):
-        raise ObjectStorageProtocol.MultiPartUploadNotFoundError("", "", "")
+    async def record(**kwargs):
+        calls.append(kwargs)
+        return "https://s3.invalid/part"
 
-    storage.get_part_upload_url = do_error
+    storage.get_part_upload_url = record
 
-    caplog.clear()
-    with (
-        caplog.at_level(logging.WARNING, logger="ucs.core.controller"),
-        pytest.raises(UploadControllerPort.UploadSessionNotFoundError) as exc_info,
-    ):
-        await controller.get_part_upload_url(file_id=file_id, part_no=1)
+    url = await controller.get_part_upload_url(file_id=file_id, part_no=1)
 
-    # Verify the exception contains the S3 upload ID
-    s3_upload_id = rig.file_upload_dao.latest.s3_upload_id
-    assert s3_upload_id in str(exc_info.value)
-
-    # Verify a warning, not an error, was logged.
-    warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
-    assert len(warnings) == 1
-    assert s3_upload_id in warnings[0].getMessage()
-    assert str(file_id) in warnings[0].getMessage()
+    assert url == "https://s3.invalid/part"
+    [call] = calls
+    assert call["verify_upload"] is False
 
 
-async def test_get_part_upload_url_when_s3_upload_not_found_and_state_not_init(
-    rig: JointRig, caplog: pytest.LogCaptureFixture
+@pytest.mark.parametrize("state", ["cancelled", "failed", "inbox"])
+async def test_get_part_upload_url_refuses_upload_not_in_progress(
+    rig: JointRig, state: str
 ):
-    """Test for error handling when getting a part URL but S3 raises an error saying
-    that it can't find the corresponding multipart upload on its end, while the
-    FileUpload has already moved past the 'init' state.
+    """Test that no part URL is issued once the FileUpload left the 'init' state,
+    since its multipart upload is gone, and that S3 is not asked.
     """
-    # Create a FileUploadBox and a FileUpload
     controller = rig.controller
     box_id = await rig.create_default_box()
     file_id, _ = await controller.initiate_file_upload(
@@ -1413,38 +1422,18 @@ async def test_get_part_upload_url_when_s3_upload_not_found_and_state_not_init(
         encrypted_size=ENCRYPTED_SIZE,
         part_size=PART_SIZE,
     )
-
-    # Move the FileUpload past the 'init' state
     file_upload = rig.file_upload_dao.latest
-    file_upload.state = "cancelled"
+    file_upload.state = state
     await rig.file_upload_dao.update(file_upload)
-
-    # Set the mock to raise a MultiPartUploadNotFoundError
     storage = rig.object_storages.for_alias("test")[1]
 
-    async def do_error(*args, **kwargs):
-        raise ObjectStorageProtocol.MultiPartUploadNotFoundError("", "", "")
+    async def fail(**kwargs):
+        raise AssertionError("S3 must not be asked")
 
-    storage.get_part_upload_url = do_error
+    storage.get_part_upload_url = fail
 
-    caplog.clear()
-    with (
-        caplog.at_level(logging.INFO, logger="ucs.core.controller"),
-        pytest.raises(UploadControllerPort.UploadSessionNotFoundError) as exc_info,
-    ):
+    with pytest.raises(UploadControllerPort.UploadSessionNotFoundError):
         await controller.get_part_upload_url(file_id=file_id, part_no=1)
-
-    # Verify the exception contains the S3 upload ID
-    s3_upload_id = rig.file_upload_dao.latest.s3_upload_id
-    assert s3_upload_id in str(exc_info.value)
-
-    # The controller itself should log this at INFO only, not WARNING/ERROR
-    controller_records = [r for r in caplog.records if r.name == "ucs.core.controller"]
-    assert not [r for r in controller_records if r.levelno > logging.INFO]
-    infos = [r for r in controller_records if r.levelno == logging.INFO]
-    assert len(infos) == 1
-    assert s3_upload_id in infos[0].getMessage()
-    assert str(file_id) in infos[0].getMessage()
 
 
 async def test_get_file_ids_for_non_existent_box(rig: JointRig):
@@ -2417,6 +2406,14 @@ async def test_orphaned_abort_failure_does_not_stop_cleanup(
     """Test that a failure aborting one orphaned S3 upload does not prevent the cleanup
     job from attempting to abort the remaining orphaned uploads.
     """
+    # Any FileUpload will do, so that the empty-database safeguard does not trip
+    await rig.controller.initiate_file_upload(
+        box_id=await rig.create_default_box(),
+        alias="test-file",
+        decrypted_size=DECRYPTED_SIZE,
+        encrypted_size=ENCRYPTED_SIZE,
+        part_size=PART_SIZE,
+    )
     bucket_id, object_storage = rig.object_storages.for_alias("test")
 
     # Create two orphaned S3 multipart uploads (no corresponding FileUpload records)
@@ -2485,8 +2482,9 @@ async def test_cleanup_skips_alias_when_s3_connection_fails(
         orphan_cleanup_calls += 1
 
     monkeypatch.setattr(rig.s3_client, "list_all_multipart_uploads", failing_list)
+    monkeypatch.setattr(rig.s3_client, "list_object_ids", counting_orphan_cleanup)
     monkeypatch.setattr(
-        rig.s3_client, "cleanup_orphaned_objects", counting_orphan_cleanup
+        rig.s3_client, "delete_orphaned_objects", counting_orphan_cleanup
     )
 
     caplog.clear()
@@ -2520,15 +2518,15 @@ async def test_cleanup_continues_with_remaining_aliases(
 
     cleaned_aliases: list[str] = []
 
-    async def record_orphan_cleanup(*, storage_alias: str, known_object_ids: set[str]):
+    async def record_orphan_cleanup(
+        *, storage_alias: str, object_ids: set[str], cutoff: UTCDatetime
+    ):
         cleaned_aliases.append(storage_alias)
 
     monkeypatch.setattr(
         rig.s3_client, "list_all_multipart_uploads", failing_for_first_alias
     )
-    monkeypatch.setattr(
-        rig.s3_client, "cleanup_orphaned_objects", record_orphan_cleanup
-    )
+    monkeypatch.setattr(rig.s3_client, "delete_orphaned_objects", record_orphan_cleanup)
 
     await rig.controller.cleanup_stale_uploads()
 
@@ -2552,15 +2550,15 @@ async def test_cleanup_skips_unknown_storage_alias(
 
     cleaned_aliases: list[str] = []
 
-    async def record_orphan_cleanup(*, storage_alias: str, known_object_ids: set[str]):
+    async def record_orphan_cleanup(
+        *, storage_alias: str, object_ids: set[str], cutoff: UTCDatetime
+    ):
         cleaned_aliases.append(storage_alias)
 
     monkeypatch.setattr(
         rig.s3_client, "list_all_multipart_uploads", failing_for_first_alias
     )
-    monkeypatch.setattr(
-        rig.s3_client, "cleanup_orphaned_objects", record_orphan_cleanup
-    )
+    monkeypatch.setattr(rig.s3_client, "delete_orphaned_objects", record_orphan_cleanup)
 
     caplog.clear()
     with caplog.at_level(logging.ERROR, logger="ucs.core.controller"):
@@ -2588,7 +2586,7 @@ async def test_cleanup_tolerates_orphaned_object_cleanup_failure(
         )
 
     monkeypatch.setattr(
-        rig.s3_client, "cleanup_orphaned_objects", failing_orphan_cleanup
+        rig.s3_client, "delete_orphaned_objects", failing_orphan_cleanup
     )
 
     caplog.clear()
@@ -2601,6 +2599,248 @@ async def test_cleanup_tolerates_orphaned_object_cleanup_failure(
         "Could not clean up orphaned objects for alias 'test'"
         in warnings[0].getMessage()
     )
+
+
+class OrphanCleanupSpy:
+    """Records the calls the cleanup job makes to remove orphans."""
+
+    def __init__(self) -> None:
+        self.deleted_object_ids: list[set[str]] = []
+        self.aborted_s3_upload_ids: list[str] = []
+
+    async def delete_orphaned_objects(
+        self, *, storage_alias: str, object_ids: set[str], cutoff: UTCDatetime
+    ) -> None:
+        """Record the object IDs passed for deletion."""
+        self.deleted_object_ids.append(object_ids)
+
+    async def abort_multipart_upload(
+        self, *, storage_alias: str, object_id: str, s3_upload_id: str, **kwargs
+    ) -> bool:
+        """Record the S3 upload ID passed for abortion."""
+        self.aborted_s3_upload_ids.append(s3_upload_id)
+        return True
+
+
+@pytest.fixture()
+def orphan_spy(rig: JointRig, monkeypatch: pytest.MonkeyPatch) -> OrphanCleanupSpy:
+    """Replace the S3 client's orphan removal methods with a spy."""
+    spy = OrphanCleanupSpy()
+    monkeypatch.setattr(
+        rig.s3_client, "delete_orphaned_objects", spy.delete_orphaned_objects
+    )
+    monkeypatch.setattr(
+        rig.s3_client, "abort_multipart_upload", spy.abort_multipart_upload
+    )
+    return spy
+
+
+def list_objects_returning(object_ids: set[str]):
+    """Return a stand-in for `S3Client.list_object_ids` that lists `object_ids`."""
+
+    async def list_object_ids(*, storage_alias: str) -> set[str]:
+        return object_ids
+
+    return list_object_ids
+
+
+async def init_orphaned_s3_upload(rig: JointRig) -> str:
+    """Start a multipart upload in the inbox bucket that has no FileUpload."""
+    bucket_id, object_storage = rig.object_storages.for_alias("test")
+    return await object_storage.init_multipart_upload(
+        bucket_id=bucket_id, object_id=str(uuid4())
+    )
+
+
+async def test_cleanup_safeguard_blocks_orphans_when_db_empty(
+    rig: JointRig,
+    orphan_spy: OrphanCleanupSpy,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+):
+    """Test that an empty FileUpload collection blocks all orphan removal.
+
+    This is the case of a second deployment that shares the inbox bucket but not the
+    database, where every object in the bucket looks orphaned.
+    """
+    await init_orphaned_s3_upload(rig)
+    monkeypatch.setattr(
+        rig.s3_client, "list_object_ids", list_objects_returning({str(uuid4())})
+    )
+
+    caplog.clear()
+    with caplog.at_level(logging.ERROR, logger="ucs.core.controller"):
+        await rig.controller.cleanup_stale_uploads()
+
+    assert orphan_spy.deleted_object_ids == []
+    assert orphan_spy.aborted_s3_upload_ids == []
+    errors = [r for r in caplog.records if r.levelno == logging.ERROR]
+    assert len(errors) == 1
+    assert "the FileUpload collection is empty" in errors[0].getMessage()
+
+
+async def test_cleanup_without_orphans_logs_no_error_when_db_empty(
+    rig: JointRig, orphan_spy: OrphanCleanupSpy, caplog: pytest.LogCaptureFixture
+):
+    """Test that a fresh deployment with an empty DB and an empty bucket does not
+    trip the empty-database safeguard.
+    """
+    caplog.clear()
+    with caplog.at_level(logging.ERROR, logger="ucs.core.controller"):
+        await rig.controller.cleanup_stale_uploads()
+
+    assert [r for r in caplog.records if r.levelno == logging.ERROR] == []
+    assert orphan_spy.deleted_object_ids == [set()]
+
+
+@pytest.mark.parametrize("ignore_safeguards", [False, True])
+async def test_cleanup_safeguard_limits_orphaned_objects(
+    rig: JointRig,
+    orphan_spy: OrphanCleanupSpy,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    ignore_safeguards: bool,
+):
+    """Test that more orphaned objects than `max_orphaned_objects` blocks both their
+    deletion and the abortion of orphaned multipart uploads, unless the safeguards
+    are ignored.
+    """
+    box_id = await rig.create_default_box()
+    file_id, _ = await rig.controller.initiate_file_upload(
+        box_id=box_id,
+        alias="test-file",
+        decrypted_size=DECRYPTED_SIZE,
+        encrypted_size=ENCRYPTED_SIZE,
+        part_size=PART_SIZE,
+    )
+    known_object_id = str((await rig.file_upload_dao.get_by_id(file_id)).object_id)
+    orphaned_s3_upload_id = await init_orphaned_s3_upload(rig)
+    orphaned_object_ids = {str(uuid4()) for _ in range(3)}
+    monkeypatch.setattr(
+        rig.controller,
+        "_config",
+        rig.config.model_copy(update={"max_orphaned_objects": 2}),
+    )
+    monkeypatch.setattr(
+        rig.s3_client,
+        "list_object_ids",
+        list_objects_returning({known_object_id, *orphaned_object_ids}),
+    )
+
+    caplog.clear()
+    with caplog.at_level(logging.WARNING, logger="ucs.core.controller"):
+        await rig.controller.cleanup_stale_uploads(ignore_safeguards=ignore_safeguards)
+
+    expected_level = logging.WARNING if ignore_safeguards else logging.ERROR
+    records = [r for r in caplog.records if r.levelno == expected_level]
+    assert len(records) == 1
+    assert "3 orphaned objects exceed the limit of 2" in records[0].getMessage()
+    if ignore_safeguards:
+        assert orphan_spy.deleted_object_ids == [orphaned_object_ids]
+        assert orphan_spy.aborted_s3_upload_ids == [orphaned_s3_upload_id]
+    else:
+        assert orphan_spy.deleted_object_ids == []
+        assert orphan_spy.aborted_s3_upload_ids == []
+
+
+@pytest.mark.parametrize("ignore_safeguards", [False, True])
+async def test_cleanup_safeguard_blocks_s3_upload_abort_when_listing_fails(
+    rig: JointRig,
+    orphan_spy: OrphanCleanupSpy,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    ignore_safeguards: bool,
+):
+    """Test that orphaned multipart uploads are not aborted if the objects in the
+    bucket can't be listed, unless the safeguards are ignored.
+
+    Without the object list, the orphaned object count can't be checked against
+    `max_orphaned_objects`.
+    """
+    box_id = await rig.create_default_box()
+    await rig.controller.initiate_file_upload(
+        box_id=box_id,
+        alias="test-file",
+        decrypted_size=DECRYPTED_SIZE,
+        encrypted_size=ENCRYPTED_SIZE,
+        part_size=PART_SIZE,
+    )
+    orphaned_s3_upload_id = await init_orphaned_s3_upload(rig)
+
+    async def failing_listing(*, storage_alias: str) -> set[str]:
+        raise SimulatedConnectionError("Connection reset while listing objects")
+
+    monkeypatch.setattr(rig.s3_client, "list_object_ids", failing_listing)
+
+    caplog.clear()
+    with caplog.at_level(logging.ERROR, logger="ucs.core.controller"):
+        await rig.controller.cleanup_stale_uploads(ignore_safeguards=ignore_safeguards)
+
+    errors = [r for r in caplog.records if r.levelno == logging.ERROR]
+    if ignore_safeguards:
+        assert orphan_spy.aborted_s3_upload_ids == [orphaned_s3_upload_id]
+        assert errors == []
+    else:
+        assert orphan_spy.aborted_s3_upload_ids == []
+        assert len(errors) == 1
+        assert "the objects in the bucket could not be listed" in errors[0].getMessage()
+
+
+async def test_cleanup_lists_s3_before_reading_db(
+    rig: JointRig, orphan_spy: OrphanCleanupSpy, monkeypatch: pytest.MonkeyPatch
+):
+    """Test that an upload whose FileUpload is created while the bucket is being
+    listed is not treated as orphaned.
+
+    The bucket must be listed before the database is read, so that every listed
+    object already has its FileUpload when the known IDs are collected.
+    """
+    box_id = await rig.create_default_box()
+
+    async def list_while_upload_starts(*, storage_alias: str) -> set[str]:
+        file_id, _ = await rig.controller.initiate_file_upload(
+            box_id=box_id,
+            alias="test-file",
+            decrypted_size=DECRYPTED_SIZE,
+            encrypted_size=ENCRYPTED_SIZE,
+            part_size=PART_SIZE,
+        )
+        file_upload = await rig.file_upload_dao.get_by_id(file_id)
+        return {str(file_upload.object_id)}
+
+    monkeypatch.setattr(rig.s3_client, "list_object_ids", list_while_upload_starts)
+
+    await rig.controller.cleanup_stale_uploads()
+
+    assert orphan_spy.deleted_object_ids == [set()]
+
+
+async def test_cleanup_keeps_s3_upload_that_completes_during_listing(
+    rig: JointRig, orphan_spy: OrphanCleanupSpy, monkeypatch: pytest.MonkeyPatch
+):
+    """Test that a multipart upload whose FileUpload moves to 'inbox' after the
+    multipart uploads were listed is not aborted as orphaned.
+    """
+    box_id = await rig.create_default_box()
+    file_id, _ = await rig.controller.initiate_file_upload(
+        box_id=box_id,
+        alias="test-file",
+        decrypted_size=DECRYPTED_SIZE,
+        encrypted_size=ENCRYPTED_SIZE,
+        part_size=PART_SIZE,
+    )
+
+    async def list_while_upload_completes(*, storage_alias: str) -> set[str]:
+        file_upload = await rig.file_upload_dao.get_by_id(file_id)
+        file_upload.state = "inbox"
+        await rig.file_upload_dao.update(file_upload)
+        return {str(file_upload.object_id)}
+
+    monkeypatch.setattr(rig.s3_client, "list_object_ids", list_while_upload_completes)
+
+    await rig.controller.cleanup_stale_uploads()
+
+    assert orphan_spy.aborted_s3_upload_ids == []
 
 
 async def test_refresh_activity_warns_and_recreates_when_missing(rig: JointRig):

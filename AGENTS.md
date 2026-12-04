@@ -71,7 +71,7 @@ Further rules:
 - **Chart tests** are defined in [deploy/AGENTS.md](deploy/AGENTS.md).
 - **Test bed** (`just testbed`) is defined in [testbed/AGENTS.md](testbed/AGENTS.md).
   It is the only level that can verify a cross-service flow end to end, so a test whose outcome depends on backend state changing belongs there.
-- **Front-end levels** (Vitest unit tests, Playwright smoke tests against MSW mocks) are defined in [frontend/data-portal/AGENTS.md](frontend/data-portal/AGENTS.md).
+- **Front-end levels** (Vitest unit tests, mocked E2E tests with Playwright) are defined in [frontend/data-portal/AGENTS.md](frontend/data-portal/AGENTS.md).
 
 ## Execution policy
 
@@ -81,6 +81,8 @@ Further rules:
   When they are, read [branching](docs/conventions.md#branching) and [names](docs/conventions.md#names-branches-prs-commits) first.
   Cut the branch from `dev` and target `dev`; `main` carries the latest release and takes hotfixes only.
   Name the branch, the pull request and the commit as the grammar there says.
+- Changing a required check changes a ruleset; see [branching](docs/conventions.md#branching).
+- A pull request description ends in `Upgrade:` lines, or `Upgrade: none`, when it changes config, API or chart values files, and in `Upgrade:` lines for any other action an upgrade requires; the [names](docs/conventions.md#names-branches-prs-commits) section says which files and what counts as one.
 - Never put a `Co-authored-by:` line for yourself in a commit message, whatever your own guidance says.
   Credit yourself in the pull request description instead, and only as far as you actually contributed — the [names](docs/conventions.md#names-branches-prs-commits) section says in which words.
 

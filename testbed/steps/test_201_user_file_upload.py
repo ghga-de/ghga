@@ -38,7 +38,12 @@ from .conftest import (
     when,
     write_upload_tsv,
 )
-from .conftest_2x import _read_stable_box, _session_headers
+from .conftest_2x import (
+    _create_upload_work_package,
+    _read_stable_box,
+    _session_headers,
+    _store_upload_token,
+)
 from .utils import has_reached
 
 scenarios("../features/201_user_file_upload.feature")
@@ -50,23 +55,7 @@ scenarios("../features/201_user_file_upload.feature")
 )
 def create_work_package(full_name: str, fixtures: JointFixture, storage_name: str):
     """Create an upload work package for the specified storage scope."""
-    rdub = fixtures.state.get_state(f"rdub_{storage_name}")
-    rdub_state = rdub.get("state")
-    assert rdub_state == "open", (
-        f"Expected active upload box for {storage_name}, got {rdub_state}"
-    )
-    data = {
-        "type": "upload",
-        "research_data_upload_box_id": rdub["id"],
-        "user_public_crypt4gh_key": fixtures.config.user_public_crypt4gh_key,
-    }
-    url = f"{fixtures.config.wps_url}/work-packages"
-
-    session = fixtures.auth.get_saved_session(
-        name=full_name, state_store=fixtures.state
-    )
-    headers = fixtures.auth.headers(session=session)
-    return fixtures.http.post(url, headers=headers, json=data)
+    return _create_upload_work_package(fixtures, full_name, storage_name)
 
 
 def _as_list(payload):
@@ -85,12 +74,7 @@ def _as_list(payload):
 @then(parse('the response contains an upload token for "{storage_name}" storage'))
 def check_upload_token(fixtures: JointFixture, response: Response, storage_name: str):
     """Check that the response contains an upload token and save it in the state."""
-    data = response.json()
-    assert set(data) == {"id", "token", "expires"}
-    id_, token = data["id"], data["token"]
-    assert 20 <= len(id_) < 40 and 80 < len(token) < 120
-    id_and_token = f"{id_}:{token}"
-    fixtures.state.set_state(f"upload token for {storage_name}", id_and_token)
+    _store_upload_token(fixtures, response, storage_name)
 
 
 @given("no upload work packages have been created yet")
@@ -191,8 +175,11 @@ def start_and_interrupt_upload(
     later steps can re-upload it, assert on it, and finally delete it, all without
     naming it in the Gherkin.
     """
-    # Any file works as long as the choice is consistent across runs.
-    object_id, file_path = max(file_fixture[dataset_alias].file_info)
+    # The largest file keeps its part upload in flight the longest.
+    object_id, file_path = max(
+        file_fixture[dataset_alias].file_info,
+        key=lambda info: info[1].stat().st_size,
+    )
     fixtures.connector.config.file_metadata_dir.mkdir(exist_ok=True)
     upload_token = fixtures.state.get_state(f"upload token for {storage_name}")
     assert upload_token is not None, f"No upload token found for {storage_name}"
@@ -200,8 +187,8 @@ def start_and_interrupt_upload(
     tsv_path = write_upload_tsv(
         [(object_id, file_path)], fixtures.connector.config.work_dir
     )
-    cmd = ["ghga-connector", "batch-upload", "--tsv", str(tsv_path)]
-    # Capture the connector output so we can watch for the upload to start.
+    # The debug log announces each part just before its PUT is sent.
+    cmd = ["ghga-connector", "batch-upload", "--tsv", str(tsv_path), "--debug"]
     process = subprocess.Popen(  # nosec B607, B603
         cmd,
         cwd=fixtures.connector.config.work_dir,
@@ -214,20 +201,21 @@ def start_and_interrupt_upload(
         assert process.stdin is not None
         process.stdin.write(f"{upload_token}\n")
         process.stdin.flush()
-        # Read output until the upload starts, then interrupt it, leaving a
-        # cancellable, incomplete upload in the box.
+        # Read output until a part is being sent, then interrupt the PUT, leaving
+        # a cancellable, incomplete upload in the box.
         assert process.stdout is not None
         for line in process.stdout:
-            if "uploading file" in line.lower():
+            if "Uploading file part number" in line:
                 break
     finally:
         # Interrupt with SIGINT so the connector can abort the in-flight upload.
         process.send_signal(signal.SIGINT)
         try:
-            process.wait(timeout=30)
+            # Drain the output, or a full pipe blocks the debug-logging connector.
+            process.communicate(timeout=30)
         except subprocess.TimeoutExpired:
             process.kill()
-            process.wait()
+            process.communicate()
 
     # Start a fresh worklist of files to be deleted at the end of the scenario.
     fixtures.state.set_state(
@@ -318,7 +306,11 @@ def upload_another_file(
 ):
     """Upload an additional file and wait for it to complete."""
     # Any file other than the interrupted one works as long as it is consistent.
-    object_id, file_path = min(file_fixture[dataset_alias].file_info)
+    uploaded = fixtures.state.get_state("last_uploaded_files") or []
+    taken = {upload["object_id"] for upload in uploaded}
+    object_id, file_path = min(
+        info for info in file_fixture[dataset_alias].file_info if info[0] not in taken
+    )
     fixtures.connector.config.file_metadata_dir.mkdir(exist_ok=True)
     upload_token = fixtures.state.get_state(f"upload token for {storage_name}")
     assert upload_token is not None, f"No upload token found for {storage_name}"
@@ -328,7 +320,6 @@ def upload_another_file(
         upload_token=upload_token,
     )
     assert "Successfully uploaded" in completed_upload.stdout
-    uploaded = fixtures.state.get_state("last_uploaded_files") or []
     uploaded.append({"object_id": object_id, "file_path": str(file_path)})
     fixtures.state.set_state("last_uploaded_files", uploaded)
 

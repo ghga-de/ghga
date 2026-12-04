@@ -38,6 +38,8 @@ Look at the stored data, not the event, when choosing between the outbox and the
 - Give each inbound prepare function an optional override of the core port, compared with `is not None`, so tests can run the real adapter against a mock core.
 - Each entrypoint creates the config, calls `configure_logging` exactly once (a second call duplicates every line), and uses one prepare function.
   Call `configure_opentelemetry` before any app or client is constructed: a FastAPI app created earlier is silently left untraced.
+  Metrics need `enable_otel_metrics` as well as `enable_opentelemetry`.
+  Never query the database in an observable gauge's callback: it runs on the exporter thread and cannot await; read on the event loop and let the callback report the cached value ([Metrics](https://ghga-de.github.io/ghga/hexkit/user-guide/observability_tools/opentelemetry.md#metrics)).
 
 ## Configuration
 
@@ -52,7 +54,9 @@ Look at the stored data, not the event, when choosing between the outbox and the
 
 - Bind each DAO to a frozen Pydantic DTO that carries its own ID (`UUID4Field()` generates one); change a resource with `model_copy(update=...)` and write it back.
 - `insert` fails on an existing ID, `update` and `delete` on a missing one; use `upsert` only where create-or-replace is meant.
-- Filter with `filter_=`; the old `mapping=` still works with a `DeprecationWarning` and goes in hexkit 11.
+- `insert_many`, `update_many` and `upsert_many` write a batch in one call; they are not atomic, and their `BatchOperationError` maps each failed ID to the error that `insert`, `update` or `upsert` raises.
+  `delete_many` ignores unknown IDs.
+- Filter with `filter_=`; hexkit 11 removed `mapping=`.
 - `find_all` is not awaited: it returns a lazy `FindResult` with `to_list()` and `total_count()`.
   Always pass `sort` with `skip` and `limit`.
 - For read-modify-write under concurrent writers, pass `precondition=` to `update` and wrap the read and the update in `race_condition_retries` from `hexkit.protocols.dao`, which retries on `PreconditionFailedError`; do not write a retry loop of your own.
@@ -70,6 +74,7 @@ Look at the stored data, not the event, when choosing between the outbox and the
 - Delivery is at least once, so every translator is idempotent.
 - Let an exception propagate from the translator: it triggers the retries (`kafka_max_retries`, `kafka_retry_backoff`) and then the dead letter queue (`kafka_enable_dlq`), which needs a `dlq_publisher` passed to `construct()` ([Dead Letter Queue](https://ghga-de.github.io/ghga/hexkit/user-guide/arch_concepts/dlq.md)).
   A caught and logged exception commits the offset, and the event is lost.
+- A record whose key is not ASCII or whose value is not a JSON object never reaches the translator: it goes to the DLQ wrapped, or, with the DLQ off, raises `MalformedRecordError` ([Malformed Records](https://ghga-de.github.io/ghga/hexkit/user-guide/providers/kafka/subscriber.md#malformed-records)).
 - One subscriber takes one translator; combine several, outbox translators included, with `ComboTranslator`.
 - `service_name` is the consumer group, so all instances of a service share the events.
 - Correlation IDs travel with events and logs on their own; set one only where work starts without a request or event, such as a job, with `set_new_correlation_id()` ([Correlation IDs](https://ghga-de.github.io/ghga/hexkit/user-guide/observability_tools/correlation_ids.md)).
@@ -82,6 +87,10 @@ Look at the stored data, not the event, when choosing between the outbox and the
 - A deleted resource keeps a stub with a `__metadata__` field in the collection; read and write it only through the DAO.
 - Read and write a collection only through Outbox DAOs with the same model, topic and `dto_to_event`, never also through a plain DAO or directly: such access publishes nothing and breaks the outbox metadata.
   A consumer's copy in its own database is a different collection and may use any DAO ([One DAO per collection](https://ghga-de.github.io/ghga/hexkit/user-guide/providers/mongokafka.md#one-dao-per-collection)).
+- A batch publishes its events one by one after its write and raises at the first failed one, as a single write does; `publish_pending()` sends what is left.
+  When the write failed for some IDs, the batch logs the failed publish and raises its `BatchOperationError` instead.
+  The publisher's `delete_many` raises one too, for the IDs it could not tombstone.
+  Publishing takes milliseconds per resource, so expect seconds for thousands ([Publishing a batch](https://ghga-de.github.io/ghga/hexkit/user-guide/providers/mongokafka.md#publishing-a-batch)).
 - Offer `publish_pending()` and `republish()` as a command, such as `publish-events`, run as a job: it publishes what failed to publish, and fills a new consumer.
 - On the consuming side, implement `changed()` as an upsert and let `deleted()` accept a resource that is already gone.
 

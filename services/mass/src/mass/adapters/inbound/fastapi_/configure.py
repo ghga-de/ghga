@@ -17,6 +17,7 @@
 
 from email.utils import parseaddr
 
+import fastapi
 from fastapi import FastAPI
 
 from ghga_service_commons.api import configure_app
@@ -37,7 +38,10 @@ def get_configured_app(*, config: Config) -> FastAPI:
     license_info = {"name": license} if license else None
     version = metadata["Version"]
 
-    app = FastAPI(
+    # When using OpenTelemetry, FastAPI is replaced with an instrumented version on the
+    # module level. Instantiating directly from the imported `FastAPI` would create an
+    # uninstrumented version based on the original class
+    app = fastapi.FastAPI(
         contact=contact,
         license_info=license_info,
         summary=summary,

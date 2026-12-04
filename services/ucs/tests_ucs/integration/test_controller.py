@@ -439,6 +439,38 @@ async def test_s3_upload_complete_fails(joint_fixture: JointFixture):
     assert file_uploads[0]["state"] in ["inbox", "archived"]
 
 
+async def test_part_for_aborted_s3_upload_fails_at_s3(joint_fixture: JointFixture):
+    """With part URLs issued unchecked, a URL for an S3 upload that no longer exists
+    is still issued and S3 rejects the part.
+    """
+    controller = joint_fixture.upload_controller
+    async with set_correlation_id(uuid4()):
+        box_id = await controller.create_file_upload_box(
+            storage_alias="test", max_size=utils.TEST_MAX_BOX_SIZE
+        )
+        file_id, _ = await controller.initiate_file_upload(
+            box_id=box_id,
+            alias="test-file",
+            decrypted_size=DECRYPTED_SIZE,
+            encrypted_size=ENCRYPTED_SIZE,
+            part_size=utils.PART_SIZE,
+        )
+    db = joint_fixture.mongodb.client[joint_fixture.config.db_name]
+    [upload] = (
+        db[FILE_UPLOADS_COLLECTION].find({"__metadata__.deleted": False}).to_list()
+    )
+    await joint_fixture.s3.storage.abort_multipart_upload(
+        bucket_id="test-inbox",
+        object_id=str(upload["object_id"]),
+        upload_id=upload["s3_upload_id"],
+    )
+
+    url = await controller.get_part_upload_url(file_id=file_id, part_no=1)
+    response = await upload_to_s3(url, CONTENT)
+    assert response.status_code == 404
+    assert "<Code>NoSuchUpload</Code>" in response.text
+
+
 async def test_orphaned_s3_upload_in_file_create(joint_fixture: JointFixture, caplog):
     """A test for the scenario where a crash occurs in the `init_file_upload` method
     between creating the S3 upload and inserting the FileUpload.
@@ -1092,12 +1124,22 @@ async def test_cleanup_cancels_despite_s3_abort_failure(
 
 @pytest.mark.parametrize("simulate_errors", [True, False])
 async def test_cleanup_of_orphaned_files(
-    joint_fixture: JointFixture, simulate_errors: bool, caplog
+    joint_fixture: JointFixture,
+    simulate_errors: bool,
+    caplog,
+    monkeypatch: pytest.MonkeyPatch,
 ):
     """Test that orphaned files are deleted from the inbox by the cleanup job."""
     controller = joint_fixture.upload_controller
     s3_storage = joint_fixture.s3.storage
     bucket_id = joint_fixture.bucket_id
+
+    # The objects are created just now, so drop the minimum age for deletion
+    monkeypatch.setattr(
+        controller,
+        "_config",
+        joint_fixture.config.model_copy(update={"orphaned_object_min_age_hours": 0}),
+    )
 
     # Create a box and initiate a file upload
     async with set_correlation_id(uuid4()):
@@ -1160,7 +1202,7 @@ async def test_cleanup_of_orphaned_files(
 
     # Set the inbox and cancelled docs to the desired states but leave init as is to
     #  simulate race condition
-    file_inbox_doc["inbox"] = "inbox"
+    file_inbox_doc["state"] = "inbox"
     file_cancelled_doc["state"] = "cancelled"
     collection.replace_one(filter={"_id": file_inbox_id}, replacement=file_inbox_doc)
     collection.replace_one(
@@ -1218,14 +1260,17 @@ async def test_cleanup_of_orphaned_files(
         await controller.cleanup_stale_uploads()
 
     deleted_count = 2 if simulate_errors else 3
-    log_msg = (
-        f"Cleaned up {deleted_count} orphaned object(s) from bucket {bucket_id}"
-        + " in storage alias test."
-    )
-
-    if simulate_errors:
-        log_msg += " An additional 1 object(s) could not be deleted."
-    assert log_msg in caplog.messages
+    failed_count = 1 if simulate_errors else 0
+    summaries = [
+        message
+        for message in caplog.messages
+        if message.startswith(
+            f"Cleaned up {deleted_count} orphaned object(s) from bucket {bucket_id}"
+            + " in storage alias test. Kept 0 object(s)"
+        )
+    ]
+    assert len(summaries) == 1
+    assert summaries[0].endswith(f" {failed_count} object(s) could not be deleted.")
 
     # Verify that the orphaned and cancelled files are gone, but init and inbox remain
     all_object_ids = await s3_storage.list_all_object_ids(bucket_id=bucket_id)

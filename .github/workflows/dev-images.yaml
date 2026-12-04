@@ -131,7 +131,7 @@ jobs:
       # arm64 is emulated so one buildx call pushes the multi-platform index; native arm64
       # runners (ubuntu-24.04-arm) would need a job per platform and a manifest merge.
       - name: Set up QEMU
-        uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3.7.0
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
         with:
           platforms: arm64
       # The default (docker-driver) builder shares the daemon's storage but can't export
@@ -228,8 +228,15 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      # ghcr.io can answer the tag lookup right after the manifest upload with a 404;
+      # re-pushing the same version is harmless, so retry.
       - name: Push
         run: |
+          target="oci://${CHART_REGISTRY}"
           for chart in dist/*.tgz; do
-            helm push "$chart" "oci://${CHART_REGISTRY}"
+            for wait in 2 4 8 16; do
+              helm push "$chart" "$target" && continue 2
+              sleep "$wait"
+            done
+            helm push "$chart" "$target"
           done
