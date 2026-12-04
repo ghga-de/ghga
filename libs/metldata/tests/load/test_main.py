@@ -511,6 +511,60 @@ async def test_governance_records_follow_full_state(
     assert await _stored_governance_records(joint_fixture) == []
 
 
+@pytest.mark.parametrize(
+    "failing_write",
+    ["load_artifact_resources_using_dao", "load_whole_artifacts_using_dao"],
+    ids=["resource_write_fails", "whole_artifact_write_fails"],
+)
+async def test_failed_artifact_write_keeps_governance_records(
+    joint_fixture: JointFixture,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    failing_write: str,
+):
+    """Test that a load whose artifact write fails leaves extra governance records,
+    never missing ones: the new records are upserted before the artifacts are
+    written, and the stale records are deleted only after.
+    """
+    # Load a first study:
+    governance_artifact_name = joint_fixture.config.governance_artifact_name
+    first_load = deepcopy(joint_fixture.artifact_resources)
+    first_study = first_load[governance_artifact_name][0]
+    await _load(joint_fixture, first_load)
+
+    # Simulate a database that fails on the given artifact write:
+    async def fail_write(**_kwargs) -> None:
+        raise ConnectionError("MongoDB went away")
+
+    monkeypatch.setattr(f"metldata.load.api.{failing_write}", fail_write)
+
+    # Load only a second study, which drops the files of the first:
+    second_study = copy_as_other_study(first_study, prefix="SECOND_")
+    second_load = deepcopy(first_load)
+    second_load[governance_artifact_name] = [second_study]
+    with pytest.raises(ConnectionError):
+        await joint_fixture.client.post(
+            "/rpc/load-artifacts",
+            json=second_load,
+            headers={"Authorization": f"Bearer {joint_fixture.token}"},
+        )
+
+    # The records of both studies are stored:
+    assert await _stored_governance_records(
+        joint_fixture
+    ) == _expected_governance_records(
+        joint_fixture, {governance_artifact_name: [first_study, second_study]}
+    )
+
+    # Retry the second load with a working database:
+    monkeypatch.undo()
+    await _load(joint_fixture, second_load)
+
+    # The retry leaves only the records of the second study:
+    assert await _stored_governance_records(
+        joint_fixture
+    ) == _expected_governance_records(joint_fixture, second_load)
+
+
 async def test_invalid_governance_rejected(
     joint_fixture: JointFixture,  # noqa: F811
 ):

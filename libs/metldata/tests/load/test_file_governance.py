@@ -28,8 +28,9 @@ from metldata.governance import (
     resolve_files_governance,
 )
 from metldata.load.file_governance import (
-    load_governance_records_using_dao,
+    delete_stale_governance_records,
     resolve_governance_records,
+    upsert_governance_records,
 )
 from metldata.load.models import (
     ArtifactJson,
@@ -186,10 +187,17 @@ def test_invalid_governance_rejected(
         resolve_at_load(artifacts)
 
 
+def _by_file_accession(
+    records: list[FileGovernanceRecord],
+) -> dict[str, FileGovernanceRecord]:
+    """Key the given records by file accession, to compare them in any order."""
+    return {record.file_accession: record for record in records}
+
+
 @pytest.mark.asyncio
-async def test_failed_write_keeps_old_records(monkeypatch: pytest.MonkeyPatch):
-    """Test that a load whose governance write fails leaves the records of the
-    earlier load in place instead of deleting them.
+async def test_upsert_keeps_records_until_stale_delete():
+    """Test that upserting the records of a load keeps the records of the files it
+    drops, and that the stale delete then removes only those.
     """
     # Store the records of a first study:
     first_study = load_artifact()
@@ -197,21 +205,22 @@ async def test_failed_write_keeps_old_records(monkeypatch: pytest.MonkeyPatch):
         dto_model=FileGovernanceRecord, id_field="file_accession"
     )()
     first_records = resolve_at_load([first_study])
-    await load_governance_records_using_dao(records=first_records, dao=dao)
+    await upsert_governance_records(records=first_records, dao=dao)
 
-    # Simulate a database that fails on every upsert:
-    async def fail_upsert(_dto: FileGovernanceRecord) -> None:
-        raise ConnectionError("MongoDB went away")
-
-    monkeypatch.setattr(dao, "upsert", fail_upsert)
-
-    # A load of only a second study would replace every record:
+    # Upsert the records of a load of only a second study:
     second_study = copy_as_other_study(first_study, prefix="SECOND_")
-    with pytest.raises(ConnectionError):
-        await load_governance_records_using_dao(
-            records=resolve_at_load([second_study]), dao=dao
-        )
+    second_records = resolve_at_load([second_study])
+    await upsert_governance_records(records=second_records, dao=dao)
 
-    # The records of the first study are all still stored:
+    # The records of both studies are stored:
     stored_records = [record async for record in dao.find_all(filter_={})]
-    assert stored_records == first_records
+    assert _by_file_accession(stored_records) == _by_file_accession(
+        first_records + second_records
+    )
+
+    # Delete the records of the files the second load dropped:
+    await delete_stale_governance_records(records=second_records, dao=dao)
+
+    # Only the records of the second study are left:
+    stored_records = [record async for record in dao.find_all(filter_={})]
+    assert _by_file_accession(stored_records) == _by_file_accession(second_records)

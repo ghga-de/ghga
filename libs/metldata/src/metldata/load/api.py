@@ -33,9 +33,10 @@ from metldata.load.auth import check_token
 from metldata.load.config import ArtifactLoaderAPIConfig
 from metldata.load.event_publisher import EventPubTranslator
 from metldata.load.file_governance import (
+    delete_stale_governance_records,
     get_file_governance_dao,
-    load_governance_records_using_dao,
     resolve_governance_records,
+    upsert_governance_records,
 )
 from metldata.load.load import (
     load_artifact_resources_using_dao,
@@ -136,9 +137,9 @@ async def rest_api_factory(  # noqa: PLR0913
         except ArtifactResourcesInvalid as error:
             raise HTTPException(status_code=422, detail=str(error)) from error
 
-        # written before the artifacts and their events, so that no loaded file is
+        # upserted before the artifacts and their events, so that no loaded file is
         # served without governance:
-        await load_governance_records_using_dao(
+        await upsert_governance_records(
             records=governance_records, dao=file_governance_dao
         )
 
@@ -159,6 +160,10 @@ async def rest_api_factory(  # noqa: PLR0913
                 artifact_resources=artifact_resources,
                 event_publisher=event_publisher,
                 dao_collection=dao_collection,
+            )
+
+            await delete_stale_governance_records(
+                records=governance_records, dao=file_governance_dao
             )
 
             await create_stats_using_aggregator(

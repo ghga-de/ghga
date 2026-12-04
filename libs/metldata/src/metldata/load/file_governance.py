@@ -111,22 +111,36 @@ def resolve_governance_records(
     return records
 
 
-async def load_governance_records_using_dao(
+async def upsert_governance_records(
     *, records: list[FileGovernanceRecord], dao: FileGovernanceDao
 ) -> None:
-    """Store the given governance records as the full state: upsert the new or
-    changed records, then delete the records of files that are no longer loaded.
+    """Upsert the given governance records, skipping those stored unchanged.
 
-    Upserting first means a failed write leaves stale records, never none.
+    Records of files that are no longer loaded stay in place, so that a load that
+    fails after this call leaves extra records, never missing ones. Remove them with
+    `delete_stale_governance_records` once the artifacts are written.
     """
     existing_records = {
         record.file_accession: record async for record in dao.find_all(filter_={})
     }
-    loaded_file_accessions = {record.file_accession for record in records}
 
     for record in records:
         if existing_records.get(record.file_accession) != record:
             await dao.upsert(record)
 
-    for file_accession in existing_records.keys() - loaded_file_accessions:
+
+async def delete_stale_governance_records(
+    *, records: list[FileGovernanceRecord], dao: FileGovernanceDao
+) -> None:
+    """Delete the stored records of files that are not among the given records,
+    which hold the full state of a load.
+    """
+    loaded_file_accessions = {record.file_accession for record in records}
+    stale_file_accessions = [
+        record.file_accession
+        async for record in dao.find_all(filter_={})
+        if record.file_accession not in loaded_file_accessions
+    ]
+
+    for file_accession in stale_file_accessions:
         await dao.delete(file_accession)
