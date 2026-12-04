@@ -17,6 +17,7 @@
 in the API.
 """
 
+from typing import Any
 from uuid import uuid4
 
 from pydantic import (
@@ -121,6 +122,18 @@ class AccessRequestCreationData(AccessRequestData):
         description="Note from the requester to the Data Access Committee,"
         " empty if the requester left none",
     )
+
+    @field_validator("form", mode="before")
+    @classmethod
+    def form_has_no_unknown_keys(cls, form: Any) -> Any:
+        """Reject keys the form does not know, down to its nested sections.
+
+        The form model is shared with the event consumers, which must ignore unknown
+        keys, so a client's form is checked strictly here instead.
+        """
+        if isinstance(form, dict):
+            return AccessRequestForm.model_validate(form, extra="forbid")
+        return form
 
     @field_validator("form")
     @classmethod
