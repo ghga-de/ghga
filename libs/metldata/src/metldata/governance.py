@@ -455,13 +455,19 @@ def resolve_file_governance(
     Files match by their own accession and by their reused accession. With
     `follow_reuse_chain`, every file in the reuse chain of the accession matches.
 
-    The result covers every document in `metadata`, so callers choose the documents:
-    - Loader: metadata from the artifact being loaded only, querying its own file
-      accessions.
-    - Submit-path governance finding: "new" is metadata from the new submission
-      only, querying the reused accession. "Before" is metadata from prior
-      submissions only, querying the reused accession with
-      `follow_reuse_chain=True`.
+    The result covers every document in `metadata`, and its entries do not name the
+    file they came from, so callers choose the documents:
+    - Loader: one `GovernanceMetadata` per loaded artifact, built from that artifact
+      alone, querying each of the artifact's own file accessions.
+    - Submit-path governance check (not written yet): two calls per reused
+      accession, both querying it. The first uses a `GovernanceMetadata` built from
+      the new submission alone and returns the governance the file would get. The
+      second uses one built from the prior submissions, with
+      `follow_reuse_chain=True`, and returns the governance that applied before.
+      The caller compares the two results by content and reports the data access
+      committees found only in the first, because those would gain authority over
+      the file. A single call over all submissions would merge both into one list
+      that cannot be split again.
 
     Returns an empty list if no file matches. Raises a GovernanceResolutionError if
     a reference is dangling.

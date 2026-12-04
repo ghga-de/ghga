@@ -32,14 +32,18 @@ from metldata.load.aggregator import DbAggregator
 from metldata.load.auth import check_token
 from metldata.load.config import ArtifactLoaderAPIConfig
 from metldata.load.event_publisher import EventPubTranslator
+from metldata.load.file_governance import (
+    get_file_governance_dao,
+    load_governance_records_using_dao,
+    resolve_governance_records,
+)
 from metldata.load.load import (
-    ArtifactResourcesInvalid,
-    check_artifact_resources,
     load_artifact_resources_using_dao,
     load_whole_artifacts_using_dao,
 )
 from metldata.load.models import ArtifactResourceDict
 from metldata.load.stats import create_stats_using_aggregator
+from metldata.load.validate import ArtifactResourcesInvalid, validate_artifacts
 
 
 class LoaderTokenAuthContext(BaseModel):
@@ -85,6 +89,14 @@ async def rest_api_factory(  # noqa: PLR0913
         artifact_infos=artifact_infos,
         publishable_artifacts=config.publishable_artifacts,
     )
+    # A name without an artifact info would resolve no governance and so delete
+    # every stored record at each load:
+    if config.governance_artifact_name not in artifact_info_dict:
+        raise ValueError(
+            f"governance_artifact_name '{config.governance_artifact_name}' names"
+            + " none of the configured artifact_infos."
+        )
+    file_governance_dao = await get_file_governance_dao(dao_factory=dao_factory)
 
     async def require_token_context(
         credentials: HTTPAuthorizationCredentials = Depends(
@@ -108,13 +120,27 @@ async def rest_api_factory(  # noqa: PLR0913
     ):
         """Load artifacts into services for querying via user-accessible API."""
         try:
-            check_artifact_resources(
+            validate_artifacts(
                 artifact_resources=artifact_resources,
                 artifact_infos=artifact_info_dict,
                 publishable_artifacts=config.publishable_artifacts,
+                governance_artifact_name=config.governance_artifact_name,
+            )
+            # resolved before anything is written, so that a failure leaves the
+            # database untouched:
+            governance_records = resolve_governance_records(
+                artifact_resources=artifact_resources,
+                artifact_info_dict=artifact_info_dict,
+                governance_artifact_name=config.governance_artifact_name,
             )
         except ArtifactResourcesInvalid as error:
             raise HTTPException(status_code=422, detail=str(error)) from error
+
+        # written before the artifacts and their events, so that no loaded file is
+        # served without governance:
+        await load_governance_records_using_dao(
+            records=governance_records, dao=file_governance_dao
+        )
 
         async with KafkaEventPublisher.construct(config=config) as event_pub_provider:
             event_publisher = EventPubTranslator(

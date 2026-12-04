@@ -207,6 +207,7 @@ docs_url: /docs
 enable_opentelemetry: false
 enable_otel_metrics: false
 generate_correlation_id: true
+governance_artifact_name: added_accessions
 host: 127.0.0.1
 kafka_compression_type: null
 kafka_dlq_topic: dlq
