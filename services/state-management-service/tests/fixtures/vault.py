@@ -20,8 +20,9 @@ from contextlib import suppress
 
 import hvac
 import pytest
+import requests
 from hvac.api.auth_methods import Kubernetes
-from hvac.exceptions import InvalidPath
+from hvac.exceptions import InvalidPath, VaultError
 from testcontainers.core.generic import DockerContainer
 
 from sms.core.secrets_handler import VaultConfig
@@ -33,6 +34,7 @@ DEFAULT_PORT = 8200
 VAULT_PATH = DEFAULT_TEST_CONFIG.vault_path
 VAULT_TOKEN = "dev-token"
 VAULT_MOUNT_POINT = DEFAULT_TEST_CONFIG.vault_secrets_mount_point
+VAULT_STARTUP_TIMEOUT = 30
 
 
 class VaultFixture:
@@ -175,11 +177,36 @@ def vault_fixture(
     yield vault
 
 
+def wait_for_vault(client: hvac.Client, timeout: float = VAULT_STARTUP_TIMEOUT) -> None:
+    """Wait until the dev server has mounted its default secrets engine.
+
+    Docker publishes the port before Vault listens on it, so an early request is reset,
+    and a fixed sleep is too short on a slow runner. Waiting for the "secret/" mount
+    waits for exactly what `configure_vault` relies on first.
+
+    Raises:
+        RuntimeError: if the mount does not appear before `timeout` elapses.
+    """
+    deadline = time.monotonic() + timeout
+    delay = 0.25
+    while True:
+        try:
+            mounts = client.sys.list_mounted_secrets_engines()
+            if "secret/" in mounts["data"]:
+                return
+        except requests.exceptions.ConnectionError, VaultError:
+            pass
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise RuntimeError(f"Vault was not ready within {timeout} seconds")
+        time.sleep(min(delay, remaining))
+        delay = min(delay * 2, 2.0)
+
+
 def configure_vault(*, host: str, port: int):
     """Configure vault using direct interaction with hvac.Client"""
     client = hvac.Client(url=f"http://{host}:{port}", token=VAULT_TOKEN)
-    # client needs some time after creation
-    time.sleep(2)
+    wait_for_vault(client)
 
     # use a non-default secret engine to test configured secrets mount point
     client.sys.move_backend("secret", VAULT_MOUNT_POINT)

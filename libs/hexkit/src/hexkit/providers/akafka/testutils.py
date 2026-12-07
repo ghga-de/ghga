@@ -435,7 +435,7 @@ class EventRecorder:
 
 # How long `clear_topics` keeps retrying a deletion the broker still refuses because a
 # compacted topic's switch to the delete policy has not taken effect, and how often
-CLEAR_TOPIC_POLICY_TIMEOUT = 10.0
+CLEAR_TOPIC_POLICY_TIMEOUT = 5.0
 CLEAR_TOPIC_POLICY_POLL_INTERVAL = 0.1
 
 

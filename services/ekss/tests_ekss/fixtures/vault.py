@@ -77,6 +77,7 @@ def wait_for_vault(client: hvac.Client, timeout: float = VAULT_STARTUP_TIMEOUT) 
         RuntimeError: if the mount does not appear before `timeout` elapses.
     """
     deadline = time.monotonic() + timeout
+    delay = 0.25
     while True:
         try:
             mounts = client.sys.list_mounted_secrets_engines()
@@ -84,9 +85,11 @@ def wait_for_vault(client: hvac.Client, timeout: float = VAULT_STARTUP_TIMEOUT) 
                 return
         except requests.exceptions.ConnectionError, hvac.exceptions.VaultError:
             pass
-        if time.monotonic() > deadline:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
             raise RuntimeError(f"Vault was not ready within {timeout} seconds")
-        time.sleep(0.25)
+        time.sleep(min(delay, remaining))
+        delay = min(delay * 2, 2.0)
 
 
 def configure_vault(*, host: str, port: int):
