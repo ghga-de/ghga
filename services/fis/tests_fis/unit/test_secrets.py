@@ -106,8 +106,8 @@ async def test_deposition_rejected(
     status_code: int,
     exception_id: str,
 ):
-    """Test that an unusable secret raises SecretRejectedError and logs only the
-    exception ID
+    """Test that an unusable secret raises SecretRejectedError and logs nothing,
+    as the route logs the rejection
     """
     description = "Free text from EKSS"
     ekss.on_deposit_secret = respond(
@@ -122,8 +122,7 @@ async def test_deposition_rejected(
         await client.deposit_secret(secret=SECRET_BYTES)
 
     assert exc_info.value.exception_id == exception_id
-    assert exception_id in caplog.text
-    assert description not in caplog.text
+    assert not caplog.records
 
 
 @pytest.mark.parametrize(

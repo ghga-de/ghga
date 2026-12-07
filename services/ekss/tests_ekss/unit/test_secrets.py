@@ -121,6 +121,30 @@ def test_deposit_secret_failure_logs(
     assert "0xfe" not in caplog.text
 
 
+def test_deposit_secret_decode_failure_logs(
+    keypair: KeypairFixture, caplog: pytest.LogCaptureFixture
+):
+    """Test that a failed base64 decoding logs the decoder's message as cause"""
+    config = get_config([keypair.config])
+    vault_client = AsyncMock(spec=VaultClientPort)
+    secrets_handler = SecretsHandler(config=config, vault_client=vault_client)
+
+    # Five base64 characters can't be decoded
+    sealed = SealedBox(PublicKey(keypair.ekss_pk)).encrypt(b"abcde")
+    encrypted = base64.b64encode(sealed).decode("ascii")
+
+    with (
+        caplog.at_level(logging.ERROR, logger="ekss.core.secrets"),
+        pytest.raises(SecretsHandlerPort.SecretDecodeError),
+    ):
+        secrets_handler.deposit_secret(encrypted_secret=encrypted)
+
+    assert len(caplog.records) == 1
+    record = caplog.records[0]
+    assert record.getMessage() == str(SecretsHandlerPort.SecretDecodeError())
+    assert "cannot be 1 more than a multiple of 4" in record.__dict__["cause"]
+
+
 def test_delete_secret(keypair: KeypairFixture):
     """Test the .delete_secret() method for both error handling and success case"""
     config = get_config([keypair.config])

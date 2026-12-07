@@ -100,11 +100,6 @@ class SecretsClient(SecretsClientPort):
 
         status_code = response.status_code
         if 400 <= status_code < 500 and (cause := _rejection_cause(response)):
-            log.error(
-                "EKSS rejected the secret with status code %i (%s).",
-                status_code,
-                cause,
-            )
             raise self.SecretRejectedError(exception_id=cause)
         if status_code != 201:
             log.error(

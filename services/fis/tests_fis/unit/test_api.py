@@ -807,6 +807,7 @@ async def test_post_interrogation_report_secret_rejected(
     records = [r for r in caplog.records if r.name == ROUTES_LOGGER]
     assert len(records) == 1
     record = records[0]
+    assert record.__dict__["file_id"] == file.id
     assert record.__dict__["storage_alias"] == HUB1
     assert record.__dict__["cause"] == "decryptionError"
     assert record.exc_info is None

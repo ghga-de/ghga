@@ -432,16 +432,33 @@ async def get_removable_files(
 @router.post(
     "/storages/{storage_alias}/interrogation-reports",
     summary="Accepts an InterrogationReport for a file",
-    description=(
-        "Post an InterrogationReport. A 422 can also mean that GHGA Central could"
-        + " not decrypt the file secret."
-    ),
     operation_id="postInterrogationReport",
     tags=["FileIngestService"],
     status_code=status.HTTP_201_CREATED,
     responses={
         status.HTTP_404_NOT_FOUND: {"description": "No such file exists"},
         status.HTTP_409_CONFLICT: {"description": "Report conflicts with database"},
+        # Declaring 422 replaces FastAPI's validation response, so list both shapes
+        status.HTTP_422_UNPROCESSABLE_CONTENT: {
+            "description": (
+                "The report is invalid (detail is a list), or GHGA Central could not"
+                + " decrypt or decode the file secret (detail is a string)"
+            ),
+            "content": {
+                "application/json": {
+                    "schema": {
+                        "anyOf": [
+                            {"$ref": "#/components/schemas/HTTPValidationError"},
+                            {
+                                "type": "object",
+                                "properties": {"detail": {"type": "string"}},
+                                "required": ["detail"],
+                            },
+                        ]
+                    }
+                }
+            },
+        },
     },
 )
 @TRACER.start_as_current_span("routes.post_interrogation_report")
@@ -480,7 +497,11 @@ async def post_interrogation_report(
             report.file_id,
             storage_alias,
             err.cause,
-            extra={"storage_alias": storage_alias, "cause": err.cause},
+            extra={
+                "file_id": report.file_id,
+                "storage_alias": storage_alias,
+                "cause": err.cause,
+            },
         )
         raise HTTPException(
             status_code=422,

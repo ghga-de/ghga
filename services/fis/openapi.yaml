@@ -362,8 +362,7 @@ paths:
       - FileIngestService
   /storages/{storage_alias}/interrogation-reports:
     post:
-      description: Post an InterrogationReport. A 422 can also mean that GHGA Central
-        could not decrypt the file secret.
+      description: Post an InterrogationReport
       operationId: postInterrogationReport
       parameters:
       - in: path
@@ -392,8 +391,16 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
+                anyOf:
+                - $ref: '#/components/schemas/HTTPValidationError'
+                - properties:
+                    detail:
+                      type: string
+                  required:
+                  - detail
+                  type: object
+          description: The report is invalid (detail is a list), or GHGA Central could
+            not decrypt or decode the file secret (detail is a string)
       security:
       - HTTPBearer: []
       summary: Accepts an InterrogationReport for a file

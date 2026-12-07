@@ -90,7 +90,7 @@ class SecretsHandler(SecretsHandlerPort):
             file_secret = base64.urlsafe_b64decode(base64_file_secret)
         except Exception as err:
             error = self.SecretDecodeError()
-            log.error(error)
+            log.error(error, extra={"cause": str(err)})
             raise error from err
 
         try:
