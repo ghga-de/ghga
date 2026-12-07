@@ -18,13 +18,14 @@
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager, nullcontext
 
+from ghga_service_commons.metrics import refresh_gauge
 from ghga_service_commons.utils.multinode_storage import S3ObjectStorages
 from hexkit.providers.akafka import (
     ComboTranslator,
     KafkaEventPublisher,
     KafkaEventSubscriber,
 )
-from hexkit.providers.mongodb import MongoDbDaoFactory
+from hexkit.providers.mongodb import ConfiguredMongoClient, MongoDbDaoFactory
 from hexkit.providers.mongokafka import PersistentKafkaPublisher
 from ifrs.adapters.inbound.event_sub import (
     EventSubTranslator,
@@ -32,6 +33,7 @@ from ifrs.adapters.inbound.event_sub import (
 )
 from ifrs.adapters.outbound import dao
 from ifrs.adapters.outbound.event_pub import EventPubTranslator
+from ifrs.adapters.outbound.file_counts import count_registered_files
 from ifrs.config import Config
 from ifrs.core.file_registry import FileRegistry
 from ifrs.ports.inbound.file_registry import FileRegistryPort
@@ -129,3 +131,22 @@ async def prepare_event_subscriber(
             ) as kafka_event_subscriber,
         ):
             yield kafka_event_subscriber
+
+
+@asynccontextmanager
+async def report_registered_files(*, config: Config) -> AsyncGenerator[None]:
+    """Report the number of registered files per bucket as a gauge while open."""
+    async with ConfiguredMongoClient(config=config) as client:
+
+        async def read():
+            return await count_registered_files(client=client, db_name=config.db_name)
+
+        async with refresh_gauge(
+            name="ifrs.registered_files",
+            description="Files registered in permanent storage, per storage alias"
+            + " and bucket",
+            unit="{file}",
+            read=read,
+            interval=300,
+        ):
+            yield

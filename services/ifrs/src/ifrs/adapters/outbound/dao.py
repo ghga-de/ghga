@@ -19,11 +19,13 @@ from hexkit.protocols.dao import DaoFactoryProtocol
 from ifrs.core.models import FileMetadata
 from ifrs.ports.outbound.dao import FileMetadataDao
 
+FILE_METADATA_COLLECTION = "file_metadata"
+
 
 async def get_file_dao(*, dao_factory: DaoFactoryProtocol) -> FileMetadataDao:
     """Setup the DAOs using the specified provider of the DaoFactoryProtocol."""
     return await dao_factory.get_dao(
-        name="file_metadata",
+        name=FILE_METADATA_COLLECTION,
         dto_model=FileMetadata,
         id_field="id",
     )

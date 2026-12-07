@@ -19,7 +19,11 @@ from hexkit.log import configure_logging
 from hexkit.opentelemetry import configure_opentelemetry
 from hexkit.providers.mongodb.migrations import MigrationManager
 from ifrs.config import Config
-from ifrs.inject import get_persistent_publisher, prepare_event_subscriber
+from ifrs.inject import (
+    get_persistent_publisher,
+    prepare_event_subscriber,
+    report_registered_files,
+)
 from ifrs.migrations import MIGRATION_MAP
 
 DB_VERSION = 3
@@ -35,7 +39,10 @@ async def consume_events(run_forever: bool = True):
     configure_logging(config=config)
     configure_opentelemetry(service_name=config.service_name, config=config)
 
-    async with prepare_event_subscriber(config=config) as event_subscriber:
+    async with (
+        report_registered_files(config=config),
+        prepare_event_subscriber(config=config) as event_subscriber,
+    ):
         await event_subscriber.run(forever=run_forever)
 
 
