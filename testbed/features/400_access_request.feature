@@ -17,6 +17,7 @@ Feature: 320 Access Request
     When "Dr. John Doe" requests access to the test dataset "DS_A"
     Then the response status code is "201"
     And "Access Request Created" email was sent to "Central Data Steward"
+    And the email lists the form answers
     And "Access Request Registered" email was sent to "Dr. John Doe"
 
   Scenario: Requesting access to the dataset B

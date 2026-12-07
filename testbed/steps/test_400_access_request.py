@@ -23,6 +23,7 @@ from ghga_service_commons.utils.utc_dates import now_as_utc
 
 from .conftest import (
     JointFixture,
+    Notification,
     Response,
     StateStorage,
     fetch_data_stewardship,
@@ -128,6 +129,27 @@ def request_access_for_dataset(full_name: str, alias: str, fixtures: JointFixtur
     }
 
     return fixtures.http.post(url, headers=headers, json=data)
+
+
+@then("the email lists the form answers")
+def check_form_answers_in_email(fixtures: JointFixture, notification: Notification):
+    """Check that the email lists the answers, the IVA and the note to the DAC."""
+    text = notification.body_text
+    iva = fixtures.state.get_state("Phone iva")
+    expected_lines = [
+        f"IVA ID: {iva['id']}",
+        "Institution: German Cancer Research Center (https://ror.org/04cdgtt98)",
+        "Responsible investigator: name: Prof. Dr. Erika Example",
+        "Project title: Germline variants and response to chemotherapy",
+        "Disease: breast cancer (MONDO:0007254)",
+        # The start of the day in Europe/Berlin, which is the day before in UTC
+        "Approval date: 2026-03-15",
+        "Cloud provider: de.NBI Cloud",
+        "IT security officer: email: it@uni-example.de",
+        "Note to the DAC:\nCan I access the test dataset?",
+    ]
+    for line in expected_lines:
+        assert line in text, f"{line!r} is missing in the email:\n{text}"
 
 
 @when(
