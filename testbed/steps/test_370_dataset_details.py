@@ -83,17 +83,36 @@ def check_dataset_details(ega_accession: str, response: Response, state: StateSt
         datasets = state.set_state("all available datasets", datasets)
 
 
-@then(parse('no file with alias "{alias}" is listed'))
-def check_file_not_listed(alias: str, response: Response):
-    result = response.json()
+@then(parse('the file "{alias}" is listed as excluded from the submission'))
+def check_file_listed_as_excluded(
+    alias: str, response: Response, config: Config, http: HttpClient
+):
+    details = response.json()
+    excluded = details["research_data_files_excluded"]
+    assert len(excluded) == 1
+    accession = excluded[0]
+
+    # the file is kept as a resource
+    url = (
+        f"{config.metldata_url}/artifacts/"
+        f"embedded_public/classes/ResearchDataFile/resources/{accession}"
+    )
+    file_response = http.get(url)
+    assert file_response.status_code == 200
+    assert file_response.json()["alias"] == alias
+
+    # the merged list holds plain accessions, the other lists embedded files
     listed = {
-        file_["alias"]
-        for key, files in result.items()
-        if key.endswith("_files")
+        file_ if isinstance(file_, str) else file_["accession"]
+        for key, files in details.items()
+        if key == "files" or key.endswith("_files")
         for file_ in files
     }
-    assert listed  # otherwise the check passes on a response without file lists
-    assert alias not in listed
+    assert listed
+    assert accession not in listed
+
+    # what is inferred through the excluded file stays linked to the dataset
+    assert "EXP_2" in {experiment["alias"] for experiment in details["experiments"]}
 
 
 @when(

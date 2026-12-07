@@ -17,6 +17,7 @@ classes:
       - filename
       - checksum
       - sample
+      - included_in_submission
     slot_usage:
       alias:
         required: true
@@ -42,6 +43,7 @@ classes:
       - filename
       - checksum
       - experiment
+      - included_in_submission
     slot_usage:
       alias:
         required: true
@@ -155,6 +157,10 @@ slots:
 
   description:
     description: Description of an entity.
+
+  included_in_submission:
+    description: Whether the file is part of the submission.
+    range: boolean
 
   sample_files:
     description: >-

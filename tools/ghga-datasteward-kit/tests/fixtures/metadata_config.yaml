@@ -13,8 +13,6 @@ workflow_config:
   add_accessions:
     accession_slot_name: accession
     accession_slot_description: The accession for an entity.
-  remove_excluded_files:
-    resources_to_delete: {}
   embed_restricted:
     embedding_profiles:
       - target_class: EmbeddedDataset
@@ -58,6 +56,8 @@ workflow_config:
         files:
           path: "Sample<(sample)SampleFile"
           multivalued: true
+  split_excluded_files:
+    split_instructions: []
   merge_dataset_file_lists:
     merge_instructions:
       - class_name: Dataset

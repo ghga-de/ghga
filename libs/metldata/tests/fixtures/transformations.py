@@ -28,9 +28,6 @@ from metldata.builtin_transformations.aggregate import AGGREGATE_TRANSFORMATION
 from metldata.builtin_transformations.custom_embeddings import (
     CUSTOM_EMBEDDING_TRANSFORMATION,
 )
-from metldata.builtin_transformations.delete_resources import (
-    RESOURCE_DELETION_TRANSFORMATION,
-)
 from metldata.builtin_transformations.delete_slots import SLOT_DELETION_TRANSFORMATION
 from metldata.builtin_transformations.infer_references import (
     REFERENCE_INFERENCE_TRANSFORMATION,
@@ -38,6 +35,9 @@ from metldata.builtin_transformations.infer_references import (
 from metldata.builtin_transformations.merge_slots import SLOT_MERGING_TRANSFORMATION
 from metldata.builtin_transformations.normalize_model import (
     NORMALIZATION_TRANSFORMATION,
+)
+from metldata.builtin_transformations.split_references import (
+    REFERENCE_SPLITTING_TRANSFORMATION,
 )
 from metldata.custom_types import Json
 from metldata.event_handling.models import SubmissionAnnotation
@@ -136,9 +136,9 @@ TRANSFORMATIONS_BY_NAME: dict[str, TransformationDefinition] = {
     "add_accessions": ACCESSION_ADDITION_TRANSFORMATION,
     "infer_references": REFERENCE_INFERENCE_TRANSFORMATION,
     "delete_slots": SLOT_DELETION_TRANSFORMATION,
-    "delete_resources": RESOURCE_DELETION_TRANSFORMATION,
     "custom_embedding": CUSTOM_EMBEDDING_TRANSFORMATION,
     "merge_slots": SLOT_MERGING_TRANSFORMATION,
+    "split_references": REFERENCE_SPLITTING_TRANSFORMATION,
     "aggregate": AGGREGATE_TRANSFORMATION,
     "normalize": NORMALIZATION_TRANSFORMATION,
 }

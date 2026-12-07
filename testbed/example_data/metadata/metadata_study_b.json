@@ -240,7 +240,7 @@
       "included_in_submission": false,
       "name": "SAMPLE_2_SPECIMEN_1_FILE_10.fastq.gz",
       "sequencing_lane_id": "LANE_132",
-      "technical_replicate": 1
+      "technical_replicate": 7
     }
   ],
   "samples": [

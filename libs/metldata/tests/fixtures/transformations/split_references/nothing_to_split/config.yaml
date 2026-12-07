@@ -1,0 +1,7 @@
+split_instructions:
+  - class_name: Dataset
+    source_slot: research_data_files
+    target_slot: research_data_files_excluded
+    condition:
+      included_in_submission: false
+    target_description: Files declared for the dataset but not included in the submission.

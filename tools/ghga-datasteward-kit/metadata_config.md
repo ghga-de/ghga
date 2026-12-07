@@ -109,6 +109,32 @@
 
       - **Additional Properties**: Refer to *[#/definitions/ReferenceDetails](#definitions/ReferenceDetails)*.
 
+- <a id="definitions/ReferenceSplitInstruction"></a>**`ReferenceSplitInstruction`** *(object)*: A model to describe a reference splitting instruction.
+
+  - **`class_name`** *(string, required)*: The class to which the slots belong.
+
+  - **`source_slot`** *(string, required)*: The multivalued, non-inlined reference slot from which references are moved.
+
+  - **`target_slot`** *(string, required)*: The new slot into which the references are moved.
+    It is only written to a resource when at least one reference moves.
+
+  - **`condition`** *(object, required)*: Slot values of the referenced resource that mark a reference for moving.
+    A reference moves when every listed slot of its target equals the given value; a target that lacks the slot stays in the source slot.
+    Must contain at least 1 property.
+    Can contain additional properties.
+
+  - **`target_description`** *(string)*: A description of the target slot.
+
+- <a id="definitions/ReferenceSplittingConfig"></a>**`ReferenceSplittingConfig`** *(object)*: Config containing instructions for moving references between slots.
+  Cannot contain additional properties.
+
+  - **`split_instructions`** *(array, required)*: A list of reference splitting instructions.
+    Each instruction names a class, a source slot holding references and a target slot into which the references to resources matching the condition are moved.
+    The referenced resources are not changed.
+    The target slot of one instruction cannot be the source or target slot of another instruction for the same class.
+
+    - **Items**: Refer to *[#/definitions/ReferenceSplitInstruction](#definitions/ReferenceSplitInstruction)*.
+
 - <a id="definitions/SlotMergeInstruction"></a>**`SlotMergeInstruction`** *(object)*: A model to describe slot merging instructions.
 
   - **`class_name`** *(string, required)*: The class to which the slots belong.
@@ -143,16 +169,6 @@
     - **Additional Properties** *(array)*
 
       - **Items** *(string)*
-
-- <a id="definitions/ResourceDeletionConfig"></a>**`ResourceDeletionConfig`** *(object)*: Config containing the slot values that mark resources for deletion.
-  Cannot contain additional properties.
-
-  - **`resources_to_delete`** *(object, required)*: Per class, the slot values that mark a resource for deletion.
-    A resource is deleted when every listed slot equals the given value.
-    References to deleted resources are removed from all other classes.
-    Can contain additional properties.
-
-    - **Additional Properties** *(object)*: Can contain additional properties.
 
 - <a id="definitions/AggregationOperation"></a>**`AggregationOperation`** *(object)*: A model for a single aggregation operation executed on one or multiple branches in the data described by a path in the model.
 
@@ -191,11 +207,11 @@
 
   - **`add_accessions`**: Refer to *[#/definitions/AccessionAdditionConfig](#definitions/AccessionAdditionConfig)*.
 
-  - **`remove_excluded_files`**: Refer to *[#/definitions/ResourceDeletionConfig](#definitions/ResourceDeletionConfig)*.
-
   - **`embed_restricted`**: Refer to *[#/definitions/CustomEmbeddingConfig](#definitions/CustomEmbeddingConfig)*.
 
   - **`infer_multiway_references`**: Refer to *[#/definitions/ReferenceInferenceConfig](#definitions/ReferenceInferenceConfig)*.
+
+  - **`split_excluded_files`**: Refer to *[#/definitions/ReferenceSplittingConfig](#definitions/ReferenceSplittingConfig)*.
 
   - **`merge_dataset_file_lists`**: Refer to *[#/definitions/SlotMergingConfig](#definitions/SlotMergingConfig)*.
 

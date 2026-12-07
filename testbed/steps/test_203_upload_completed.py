@@ -105,6 +105,19 @@ def create_accession_mapping(
         f"{study_accession}: {sorted(missing)}"
     )
 
+    # the dataset lists excluded files apart from its files, as plain accessions
+    excluded = {
+        accession
+        for slot, accessions in metadata.items()
+        if slot.endswith("_excluded")
+        for accession in accessions
+    }
+    learned = excluded & known
+    assert not learned, (
+        f"RS learned {len(learned)} accession(s) of files excluded from the"
+        f" submission of study {study_accession}: {sorted(learned)}"
+    )
+
     accession_mapping = {
         "box_version": box_version,
         "study_id": study_accession,

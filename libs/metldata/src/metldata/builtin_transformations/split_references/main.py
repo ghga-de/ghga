@@ -14,16 +14,21 @@
 # limitations under the License.
 #
 
-"""A transformation for deleting resources and the references to them."""
+"""A transformation for moving references to resources matching a condition from one
+slot of a class into a new one.
+"""
 
-from metldata.builtin_transformations.delete_resources.assumptions import (
+from metldata.builtin_transformations.split_references.assumptions import (
     check_model_assumptions,
 )
-from metldata.builtin_transformations.delete_resources.config import (
-    ResourceDeletionConfig,
+from metldata.builtin_transformations.split_references.config import (
+    ReferenceSplittingConfig,
 )
-from metldata.builtin_transformations.delete_resources.metadata_transform import (
-    delete_resources,
+from metldata.builtin_transformations.split_references.metadata_transform import (
+    split_references_in_metadata,
+)
+from metldata.builtin_transformations.split_references.model_transform import (
+    split_references_in_model,
 )
 from metldata.event_handling.models import SubmissionAnnotation
 from metldata.model_utils.anchors import get_anchors_points_by_target
@@ -32,18 +37,22 @@ from metldata.transform.base import Json, MetadataTransformer, TransformationDef
 
 
 def transform_model(
-    model: MetadataModel, config: ResourceDeletionConfig
+    model: MetadataModel, config: ReferenceSplittingConfig
 ) -> MetadataModel:
-    """Return the model unchanged, since only resources are deleted."""
-    return model
+    """Add the target slots to the classes in the model."""
+    return split_references_in_model(
+        model=model, split_instructions=config.split_instructions
+    )
 
 
-class ResourceDeletionMetadataTransformer(MetadataTransformer[ResourceDeletionConfig]):
-    """Transformer for deleting resources and the references to them."""
+class ReferenceSplittingMetadataTransformer(
+    MetadataTransformer[ReferenceSplittingConfig]
+):
+    """Transformer for moving references between slots of a class."""
 
     def __init__(
         self,
-        config: ResourceDeletionConfig,
+        config: ReferenceSplittingConfig,
         original_model: MetadataModel,
         transformed_model: MetadataModel,
     ):
@@ -69,17 +78,17 @@ class ResourceDeletionMetadataTransformer(MetadataTransformer[ResourceDeletionCo
             MetadataTransformationError:
                 if the transformation fails.
         """
-        return delete_resources(
+        return split_references_in_metadata(
             metadata=metadata,
-            resources_to_delete=self._config.resources_to_delete,
+            split_instructions=self._config.split_instructions,
             anchor_points_by_target=self._anchor_points_by_target,
             schema_view=self._original_model.schema_view,
         )
 
 
-RESOURCE_DELETION_TRANSFORMATION = TransformationDefinition[ResourceDeletionConfig](
-    config_cls=ResourceDeletionConfig,
+REFERENCE_SPLITTING_TRANSFORMATION = TransformationDefinition[ReferenceSplittingConfig](
+    config_cls=ReferenceSplittingConfig,
     check_model_assumptions=check_model_assumptions,
     transform_model=transform_model,
-    metadata_transformer_factory=ResourceDeletionMetadataTransformer,
+    metadata_transformer_factory=ReferenceSplittingMetadataTransformer,
 )

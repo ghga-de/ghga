@@ -14,11 +14,16 @@ aggregate_stats:
           function: StringElementCount
           visit_only_once:
             - SampleFile
+        - output_path: samples.count
+          input_paths:
+            - sample_files.sample
+            - sample_files_excluded.sample
+          function: Count
+          visit_only_once:
+            - Sample
 add_accessions:
   accession_slot_name: accession
   accession_slot_description: The accession for an entity.
-remove_excluded_files:
-  resources_to_delete: {}
 embed_restricted:
   embedding_profiles:
     - target_class: EmbeddedDataset
@@ -62,6 +67,13 @@ infer_multiway_references:
       files:
         path: "Sample<(sample)SampleFile"
         multivalued: true
+split_excluded_files:
+  split_instructions:
+    - class_name: Dataset
+      source_slot: sample_files
+      target_slot: sample_files_excluded
+      condition:
+        included_in_submission: false
 merge_dataset_file_lists:
   merge_instructions:
     - class_name: Dataset

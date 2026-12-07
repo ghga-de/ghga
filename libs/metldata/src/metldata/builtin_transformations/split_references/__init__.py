@@ -14,10 +14,12 @@
 # limitations under the License.
 #
 
-"""A transformation that deletes resources and the references to them from metadata."""
+"""A transformation that moves references to resources matching a condition from one
+slot of a class into a new one.
+"""
 
 # shortcuts:
-from metldata.builtin_transformations.delete_resources.main import (  # noqa: F401
-    RESOURCE_DELETION_TRANSFORMATION,
-    ResourceDeletionConfig,
+from metldata.builtin_transformations.split_references.main import (  # noqa: F401
+    REFERENCE_SPLITTING_TRANSFORMATION,
+    ReferenceSplittingConfig,
 )

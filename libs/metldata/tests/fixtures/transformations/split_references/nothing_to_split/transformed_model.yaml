@@ -23,18 +23,25 @@ classes:
       name:
         required: true
 
-  Analysis:
+  Dataset:
     description: >-
-      An analysis that takes files as input.
+      A Dataset is a collection of Files.
     slots:
       - alias
-      - files
+      - research_data_files
+      - research_data_files_excluded
     slot_usage:
       alias:
         required: true
         identifier: true
-      files:
+      research_data_files:
         required: true
+        multivalued: true
+        inlined: false
+      research_data_files_excluded:
+        description: Files declared for the dataset but not included in the submission.
+        range: File
+        required: false
         multivalued: true
         inlined: false
 
@@ -43,15 +50,15 @@ classes:
     description: >-
       A grouping entity that represents information about one or more entities.
     slots:
+      - datasets
       - files
-      - analyses
     slot_usage:
-      files:
+      datasets:
         required: true
         multivalued: true
         inlined: true
         inlined_as_list: true
-      analyses:
+      files:
         required: true
         multivalued: true
         inlined: true
@@ -68,12 +75,23 @@ slots:
     description: Whether the file is part of the submission.
     range: boolean
 
+  research_data_files:
+    description: The research data files of a dataset.
+    range: File
+
+  research_data_files_excluded:
+    description: Files declared for the dataset but not included in the submission.
+    range: File
+    required: false
+    multivalued: true
+    inlined: false
+
+  datasets:
+    description: >-
+      The dataset associated with an entity.
+    range: Dataset
+
   files:
     description: >-
       The file associated with an entity.
     range: File
-
-  analyses:
-    description: >-
-      The analysis associated with an entity.
-    range: Analysis
