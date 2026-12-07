@@ -3,8 +3,8 @@ revision = 5
 requires-python = ">=3.14"
 resolution-markers = [
     "python_full_version >= '3.15' and platform_python_implementation != 'PyPy'",
-    "python_full_version < '3.15' and platform_python_implementation != 'PyPy'",
     "python_full_version >= '3.15' and platform_python_implementation == 'PyPy'",
+    "python_full_version < '3.15' and platform_python_implementation != 'PyPy'",
     "python_full_version < '3.15' and platform_python_implementation == 'PyPy'",
 ]
 
@@ -1733,7 +1733,7 @@ wheels = [
 
 [[package]]
 name = "hexkit"
-version = "11.0.0"
+version = "11.0.1"
 source = { editable = "libs/hexkit" }
 dependencies = [
     { name = "opentelemetry-api" },
