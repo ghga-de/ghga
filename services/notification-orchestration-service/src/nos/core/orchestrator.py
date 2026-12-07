@@ -127,6 +127,7 @@ class Orchestrator(OrchestratorPort):
                 form=form,
                 full_user_name=user.name,
                 email=access_request.contact_email or user.email,
+                ls_login_id=user.ext_id,
             )
             if form
             else None

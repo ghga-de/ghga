@@ -622,8 +622,22 @@ async def test_access_request_with_form_is_stored(joint_fixture: JointFixture):
     )
 
 
-async def test_access_request_created_with_form(joint_fixture: JointFixture):
-    """Only the email to the data steward lists the answers to the form."""
+@pytest.mark.parametrize(
+    "ls_login_id",
+    [None, "test.user@lifescience-ri.eu"],
+    ids=["stored-without-ls-login-id", "with-ls-login-id"],
+)
+async def test_access_request_created_with_form(
+    joint_fixture: JointFixture, ls_login_id: str | None
+):
+    """Only the email to the data steward lists the answers to the form.
+
+    The LS Login ID is listed with them when NOS knows it.
+    """
+    if ls_login_id:
+        await joint_fixture.user_dao.upsert(
+            TEST_USER.model_copy(update={"ext_id": ls_login_id})
+        )
     access_request = make_access_request(
         TEST_USER.user_id, contact_email=CONTACT_EMAIL
     ).model_copy(update={"form": FULL_FORM, "iva_id": uuid4()})
@@ -632,6 +646,7 @@ async def test_access_request_created_with_form(joint_fixture: JointFixture):
         form=FULL_FORM,
         full_user_name=TEST_USER.name,
         email=CONTACT_EMAIL,
+        ls_login_id=ls_login_id,
     )
     user_notification = notifications.ACCESS_REQUEST_CREATED_TO_USER.formatted(
         dataset_id=DATASET_ID
@@ -682,3 +697,26 @@ async def test_access_request_created_with_form(joint_fixture: JointFixture):
     ):
         await joint_fixture.event_subscriber.run(forever=False)
     assert "Approval date: 2026-03-15" in ds_notification.text
+    assert (f"LS Login ID: {ls_login_id}\n" in ds_notification.text) == bool(
+        ls_login_id
+    )
+
+
+async def test_ls_login_id_added_sends_no_email(joint_fixture: JointFixture):
+    """A user published again with only the LS Login ID added is stored silently.
+
+    The auth service publishes all users again once the user event carries the ID,
+    which must not send every user a "re-registered" email.
+    """
+    updated_user = TEST_USER.model_copy(
+        update={"ext_id": "test.user@lifescience-ri.eu"}
+    )
+
+    async with joint_fixture.kafka.record_events(
+        in_topic=joint_fixture.config.notification_topic
+    ) as recorder:
+        await joint_fixture.orchestrator.upsert_user_data(updated_user)
+
+    assert not recorder.recorded_events
+    stored_user = await joint_fixture.user_dao.get_by_id(TEST_USER.user_id)
+    assert stored_user.ext_id == "test.user@lifescience-ri.eu"
