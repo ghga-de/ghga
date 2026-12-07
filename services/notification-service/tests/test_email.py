@@ -329,7 +329,7 @@ A first line
 and a second line of the same paragraph.
 
 Details
--------
+=======
 Name: Yolanda
 - one item
 - another item
@@ -340,7 +340,7 @@ User value: [a link](https://example.com), *emphasis*, `code`, <b>bold</b> &amp;
 
 EXPECTED_MARKDOWN_HTML = (
     "<p>A first line<br>\nand a second line of the same paragraph.</p>\n"
-    "<h4>Details</h4>\n"
+    "<h3>Details</h3>\n"
     "<p>Name: Yolanda</p>\n"
     "<ul>\n<li>one item</li>\n<li>another item</li>\n</ul>\n"
     "<h3>A heading</h3>\n"
@@ -387,6 +387,10 @@ async def test_markdown_body(joint_fixture: JointFixture):
             "<h3>Title</h3>\n",
         ),
         (
+            "Title\n---",
+            "<h4>Title</h4>\n",
+        ),
+        (
             "- - - - - - - - - - - -\n\nNext",
             "<ul>\n<li>\n<ul>\n<li>\n<ul>\n<li>- - - - - - - - -</li>\n</ul>\n"
             "</li>\n</ul>\n</li>\n</ul>\n<p>Next</p>\n",
@@ -406,6 +410,7 @@ async def test_markdown_body(joint_fixture: JointFixture):
         "dash-answer",
         "multi-line-underlined",
         "equals-underline",
+        "dash-underline",
         "deep-list",
         "ordered-numbers",
         "image-autolink-quote",

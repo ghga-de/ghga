@@ -50,7 +50,7 @@ IVA_ID = UUID("8b4f6bd5-5b2b-4c57-8d8a-1f6e46b8b4a1")
 
 FULL_FORM_ANSWERS = """\
 You
----
+===
 Name: Dr. John Doe
 LS Login ID: john.doe@lifescience-ri.eu
 Email: doe@institute.org
@@ -70,7 +70,7 @@ Responsible investigator: email: lead@example.org
 ORCID: 0000-0002-1825-0097
 
 Project
--------
+=======
 Project title: Rare variants in early-onset disease
 
 Specific aims:
@@ -95,14 +95,14 @@ Also a replication of an earlier family study.
 Is the project for-profit, or funded or carried out with a commercial partner? No
 
 Ethics
-------
+======
 Ethics approval for this project: Approved
 Ethics committee: Ethics Committee of Example University
 Approval date: 2026-03-15
 Reference number: S-123/2026
 
 Data handling and data protection
----------------------------------
+=================================
 Where will the data be stored, decrypted and analysed? Cloud
 Cloud provider: Example Cloud
 Region: eu-central-1
@@ -121,7 +121,7 @@ Project start: 2026-04-01
 Project end: 2028-03-31
 
 Additional information
-----------------------
+======================
 Note to the DAC:
 Please grant me access to this data."""
 
@@ -204,10 +204,10 @@ def test_form_answers_requester_heading():
         email="doe@institute.org",
         requester_heading="Requester",
     )
-    assert text.startswith("Requester\n---------\nName: Dr. John Doe\nEmail:")
-    assert text.removeprefix("Requester\n---------\n") == FULL_FORM_ANSWERS.replace(
+    assert text.startswith("Requester\n=========\nName: Dr. John Doe\nEmail:")
+    assert text.removeprefix("Requester\n=========\n") == FULL_FORM_ANSWERS.replace(
         "LS Login ID: john.doe@lifescience-ri.eu\n", ""
-    ).removeprefix("You\n---\n")
+    ).removeprefix("You\n===\n")
 
 
 @pytest.mark.parametrize(

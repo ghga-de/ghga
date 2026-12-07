@@ -810,7 +810,7 @@ async def test_access_request_created_to_dac(
     )
     text = notification.text
     assert (
-        f"Requester\n---------\nName: {requester_name}\n"
+        f"Requester\n=========\nName: {requester_name}\n"
         f"LS Login ID: {ls_login_id}\nEmail: {copy_email}\n"
     ) in text
     assert "IVA type: SMS\nIVA value: +49 6221 123456\n" in text

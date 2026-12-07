@@ -36,6 +36,7 @@ The plaintext template gets the body as written.
 The HTML template gets it rendered as Markdown, so wrap `$plaintext_body` in a `<div>`, not a `<p>`.
 Only block syntax is rendered: paragraphs, headings (`#`, or a line underlined with `---` or `===`) and lists up to three levels deep, with every newline kept as a line break.
 Headings start at level 3, below the greeting.
+A sender whose body holds user input should underline its own sections with `===`, so that no heading in the input ranks above them.
 Links, emphasis, code and HTML stay text, since the body can hold user input.
 
 ## Usage

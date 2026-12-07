@@ -156,13 +156,13 @@ A new data access request has been submitted in the GHGA Data Portal for the dat
 This message is addressed to both the requester and the responsible Data Access Committee (DAC), so that all further communication about the request can take place directly between you.
 
 Information for the requester
------------------------------
+=============================
 The DAC evaluates your request and may contact you with questions.
 Please allow at least four weeks for the evaluation.
 GHGA is not involved in the evaluation.
 
 Information for the DAC
------------------------
+=======================
 Please evaluate the request and reply to this email with:
 - your decision
 - the expiration date of the approval
@@ -172,7 +172,7 @@ Please evaluate the request and reply to this email with:
 If you need help regarding the GHGA Data Portal, please see our documentation at https://docs.ghga.de/ or write to {helpdesk_email}.
 
 Access request details
-----------------------
+======================
 Request ID: {request_id}
 Dataset ID: {dataset_id}
 Dataset title: {dataset_title}
@@ -260,8 +260,10 @@ def _section(title: str, answers: list[tuple[str, str | None]]) -> str:
     Answers without a value are left out, and so is a section without answers.
     A paragraph starts on the line after its label and is set apart by blank lines.
     A label that is a question or a sentence gets no colon.
+    The title is underlined with `=`, which the notification service renders at its
+    top heading level, so that no heading in an answer renders larger.
     """
-    lines = [title, "-" * len(title)]
+    lines = [title, "=" * len(title)]
     for label, value in answers:
         if not value or not value.strip():
             continue
