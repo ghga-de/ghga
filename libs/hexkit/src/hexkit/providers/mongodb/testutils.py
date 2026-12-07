@@ -48,7 +48,7 @@ __all__ = [
     "persistent_mongodb_fixture",
 ]
 
-MONGODB_IMAGE = "mongo:8.2.3"
+MONGODB_IMAGE = "mongo:8.2.12"
 
 
 @dataclass(frozen=True)

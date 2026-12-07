@@ -48,7 +48,7 @@ __all__ = [
     "vault_fixture",
 ]
 
-VAULT_IMAGE = "hashicorp/vault:1.18"
+VAULT_IMAGE = "hashicorp/vault:1.21.4"
 VAULT_TEST_ROOT_TOKEN = "test-root-token"  # noqa: S105
 
 

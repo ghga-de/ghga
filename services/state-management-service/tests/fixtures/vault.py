@@ -27,7 +27,7 @@ from testcontainers.core.generic import DockerContainer
 from sms.core.secrets_handler import VaultConfig
 from tests.fixtures.config import DEFAULT_TEST_CONFIG
 
-DEFAULT_IMAGE = "hashicorp/vault:1.12"
+DEFAULT_IMAGE = "hashicorp/vault:1.21.4"
 VAULT_URL = DEFAULT_TEST_CONFIG.vault_url
 DEFAULT_PORT = 8200
 VAULT_PATH = DEFAULT_TEST_CONFIG.vault_path

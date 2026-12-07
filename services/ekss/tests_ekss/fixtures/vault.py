@@ -45,7 +45,7 @@ class VaultFixture:
 def vault_fixture() -> Generator[VaultFixture]:
     """Generate preconfigured test container"""
     vault_container = (
-        DockerContainer(image="hashicorp/vault:1.12")
+        DockerContainer(image="hashicorp/vault:1.21.4")
         .with_exposed_ports(VAULT_PORT)
         .with_env("VAULT_ADDR", VAULT_URL)
         .with_env("VAULT_DEV_ROOT_TOKEN_ID", VAULT_TOKEN)

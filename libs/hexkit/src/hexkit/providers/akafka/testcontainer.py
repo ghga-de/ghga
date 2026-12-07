@@ -23,7 +23,7 @@ from testcontainers.community.kafka import KafkaContainer
 
 __all__ = ["KafkaSSLContainer"]
 
-DEFAULT_IMAGE = "confluentinc/cp-kafka:7.8.0"
+DEFAULT_IMAGE = "confluentinc/cp-kafka:7.9.11"
 
 DEFAULT_PORT = 9093  # default port for the Kafka container
 BROKER_PORT = 9092  # auxiliary port for inter broker listener
@@ -54,6 +54,8 @@ class KafkaSSLContainer(KafkaContainer):
         specify whether authentication is requested, required or not needed at all.
         """
         super().__init__(image, port, **kwargs)
+        # KRaft mode without ZooKeeper, as Kafka runs in the demo and the test bed
+        self.with_kraft()
         ssl = bool(cert or trusted or client_auth)
         protocol = "SSL" if ssl else "PLAINTEXT"
         self.protocol = protocol
