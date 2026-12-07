@@ -15,6 +15,7 @@
 #
 """Tests for event sub/pub"""
 
+from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
@@ -561,3 +562,56 @@ async def test_send_code_via_sms(
         in_topic=joint_fixture.config.notification_topic,
     ):
         await joint_fixture.event_subscriber.run(forever=False)
+
+
+async def test_access_request_with_form_is_stored(joint_fixture: JointFixture):
+    """An access request with a form, including its dates, can be stored."""
+    form = event_schemas.AccessRequestForm.model_validate(
+        {
+            "requester": {
+                "institution": {"name": "Example University"},
+                "street": "Example Street 1",
+                "postcode": "12345",
+                "city": "Example City",
+                "country": "DE",
+                "is_responsible_investigator": True,
+            },
+            "project": {
+                "title": "A project",
+                "aims": "Some aims.",
+                "analysis": "Some analysis.",
+                "lay_summary": "Some summary.",
+                "reporting_consent": False,
+                "purpose": "HMB",
+                "commercial": False,
+            },
+            "ethics": {
+                "status": "approved",
+                "committee": "Some committee",
+                "approval_date": "2026-01-14T23:00:00Z",
+                "reference": "S-1/2026",
+            },
+            "data_handling": {
+                "location": "hpc",
+                "environment": "Institutional HPC cluster.",
+                "security_confirmed": True,
+                "has_data_protection_concept": False,
+                "dpo": {"name": "Dr. Data Protector", "email": "dpo@example.org"},
+                "it_security": {"email": "it@example.org"},
+            },
+        }
+    )
+    access_request = make_access_request(TEST_USER.user_id).model_copy(
+        update={"form": form}
+    )
+
+    await joint_fixture.orchestrator.upsert_access_request(
+        access_request=access_request
+    )
+
+    db = joint_fixture.mongodb.client[joint_fixture.config.db_name]
+    stored = db["accessRequests"].find_one({"_id": access_request.id})
+    assert stored
+    assert stored["form"]["ethics"]["approval_date"] == datetime(
+        2026, 1, 14, 23, tzinfo=UTC
+    )
