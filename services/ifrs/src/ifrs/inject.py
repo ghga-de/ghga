@@ -25,7 +25,7 @@ from hexkit.providers.akafka import (
     KafkaEventPublisher,
     KafkaEventSubscriber,
 )
-from hexkit.providers.mongodb import ConfiguredMongoClient, MongoDbDaoFactory
+from hexkit.providers.mongodb import MongoDbDaoFactory
 from hexkit.providers.mongokafka import PersistentKafkaPublisher
 from ifrs.adapters.inbound.event_sub import (
     EventSubTranslator,
@@ -33,7 +33,7 @@ from ifrs.adapters.inbound.event_sub import (
 )
 from ifrs.adapters.outbound import dao
 from ifrs.adapters.outbound.event_pub import EventPubTranslator
-from ifrs.adapters.outbound.file_counts import count_registered_files
+from ifrs.adapters.outbound.metrics import registered_file_counter
 from ifrs.config import Config
 from ifrs.core.file_registry import FileRegistry
 from ifrs.ports.inbound.file_registry import FileRegistryPort
@@ -98,6 +98,21 @@ def prepare_core_with_override(
 
 
 @asynccontextmanager
+async def report_registered_files(*, config: Config) -> AsyncGenerator[None]:
+    """Report the registered files per bucket as the gauge `ifrs.registered_files`."""
+    async with (
+        registered_file_counter(config=config) as count,
+        refresh_gauge(
+            name="ifrs.registered_files",
+            description="Files registered in permanent storage.",
+            unit="{file}",
+            read=count,
+        ),
+    ):
+        yield
+
+
+@asynccontextmanager
 async def prepare_event_subscriber(
     *,
     config: Config,
@@ -123,6 +138,9 @@ async def prepare_event_subscriber(
             ]
         )
         async with (
+            report_registered_files(config=config)
+            if config.enable_opentelemetry and config.enable_otel_metrics
+            else nullcontext(),
             KafkaEventPublisher.construct(config=config) as dlq_publisher,
             KafkaEventSubscriber.construct(
                 config=config,
@@ -131,22 +149,3 @@ async def prepare_event_subscriber(
             ) as kafka_event_subscriber,
         ):
             yield kafka_event_subscriber
-
-
-@asynccontextmanager
-async def report_registered_files(*, config: Config) -> AsyncGenerator[None]:
-    """Report the number of registered files per bucket as a gauge while open."""
-    async with ConfiguredMongoClient(config=config) as client:
-
-        async def read():
-            return await count_registered_files(client=client, db_name=config.db_name)
-
-        async with refresh_gauge(
-            name="ifrs.registered_files",
-            description="Files registered in permanent storage, per storage alias"
-            + " and bucket",
-            unit="{file}",
-            read=read,
-            interval=300,
-        ):
-            yield
