@@ -32,6 +32,13 @@ Template variables are denoted with "$", e.g. $recipient_name, and are required 
 Having both HTML and plaintext means everyone should be able to receive the emails without a problem, and most of the time they should look nice.
 Because email clients like Outlook, Gmail, etc. have differences in the way they render HTML emails, it is recommended that styling be kept to a minimum or to use a pre-made template where these things have been taken into account.
 
+The plaintext template gets the body as written.
+The HTML template gets it rendered as Markdown, so wrap `$plaintext_body` in a `<div>`, not a `<p>`.
+Only block syntax is rendered: paragraphs, headings (`#`, or a line underlined with `---` or `===`) and lists up to three levels deep, with every newline kept as a line break.
+Headings start at level 3, below the greeting.
+A sender whose body holds user input should underline its own sections with `===`, so that no heading in the input ranks above them.
+Links, emphasis, code and HTML stay text, since the body can hold user input.
+
 ## Usage
 
 The executable `ns` takes one of these commands, and fails without one:

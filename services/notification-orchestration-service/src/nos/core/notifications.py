@@ -156,13 +156,13 @@ A new data access request has been submitted in the GHGA Data Portal for the dat
 This message is addressed to both the requester and the responsible Data Access Committee (DAC), so that all further communication about the request can take place directly between you.
 
 Information for the requester
------------------------------
+=============================
 The DAC evaluates your request and may contact you with questions.
 Please allow at least four weeks for the evaluation.
 GHGA is not involved in the evaluation.
 
 Information for the DAC
------------------------
+=======================
 Please evaluate the request and reply to this email with:
 - your decision
 - the expiration date of the approval
@@ -172,7 +172,7 @@ Please evaluate the request and reply to this email with:
 If you need help regarding the GHGA Data Portal, please see our documentation at https://docs.ghga.de/ or write to {helpdesk_email}.
 
 Access request details
-----------------------
+======================
 Request ID: {request_id}
 Dataset ID: {dataset_id}
 Dataset title: {dataset_title}
@@ -260,8 +260,10 @@ def _section(title: str, answers: list[tuple[str, str | None]]) -> str:
     Answers without a value are left out, and so is a section without answers.
     A paragraph starts on the line after its label and is set apart by blank lines.
     A label that is a question or a sentence gets no colon.
+    The title is underlined with `=`, which the notification service renders at its
+    top heading level, so that no heading in an answer renders larger.
     """
-    lines = [title, "-" * len(title)]
+    lines = [title, "=" * len(title)]
     for label, value in answers:
         if not value or not value.strip():
             continue
@@ -439,8 +441,7 @@ def form_answers(  # noqa: PLR0913
 ACCESS_REQUEST_ALLOWED_TO_USER = Notification(
     "Your data download access request has been accepted",
     """
-We are glad to inform you that your request to download the dataset
-{dataset_id} has been accepted.
+We are glad to inform you that your request to download the dataset {dataset_id} has been accepted.
 
 You can now start downloading the dataset as explained in the GHGA Data Portal.
 For help, please see the guide at https://docs.ghga.de/user_stories/accessing_data/
@@ -451,8 +452,7 @@ For help, please see the guide at https://docs.ghga.de/user_stories/accessing_da
 ACCESS_REQUEST_ALLOWED_TO_DS = Notification(
     "{dataset_id} - Access Request for {full_user_name} has been approved - GHGA Helpdesk Ticket {ticket_id}",
     """
-The request by {full_user_name} to download the dataset
-{dataset_id} has been approved and access has been granted.
+The request by {full_user_name} to download the dataset {dataset_id} has been approved and access has been granted.
 """,
 )
 
@@ -461,8 +461,7 @@ ACCESS_REQUEST_DENIED_TO_USER = Notification(
     """
 Unfortunately, your request to download the dataset {dataset_id} has been rejected.
 
-Please contact the Data Controller or Data Access Committee for information
-about this decision.
+Please contact the Data Controller or Data Access Committee for information about this decision.
 {note_to_requester}
 """,
 )
@@ -470,16 +469,14 @@ about this decision.
 ACCESS_REQUEST_DENIED_TO_DS = Notification(
     "{dataset_id} - Access Request for {full_user_name} has been rejected - GHGA Helpdesk Ticket {ticket_id}",
     """
-The request by {full_user_name} to download the dataset
-{dataset_id} has been rejected and access has not been granted.
+The request by {full_user_name} to download the dataset {dataset_id} has been rejected and access has not been granted.
 """,
 )
 
 ALL_IVAS_INVALIDATED_TO_USER = Notification(
     "Contact Address Invalidation",
     """
-All of your registered contact addresses now need re-verification due to the establishment
-of a new 2nd authentication factor.
+All of your registered contact addresses now need re-verification due to the establishment of a new 2nd authentication factor.
 
 If you have any questions, please contact the GHGA Helpdesk: {helpdesk_email}
 """,
@@ -504,9 +501,8 @@ LS Login email address of the user: {email}
 IVA_CODE_TRANSMITTED_TO_USER = Notification(
     "Contact Address Verification Code Transmitted",
     """
-We sent a verification code to the address specified by
-your contact address. Please check for the verification code and submit it on the
-GHGA Data Portal.
+We sent a verification code to the address specified by your contact address.
+Please check for the verification code and submit it on the GHGA Data Portal.
 """,
 )
 
@@ -525,8 +521,7 @@ If you have any questions, please contact the GHGA Helpdesk: {helpdesk_email}
 IVA_UNVERIFIED_TO_DS = Notification(
     "IVA Unverified",
     """
-The '{type}' IVA of {full_user_name} has been marked as unverified, due to too
-many failed verification attempts.
+The '{type}' IVA of {full_user_name} has been marked as unverified, due to too many failed verification attempts.
 
 LS Login email address of the user: {email}
 """,

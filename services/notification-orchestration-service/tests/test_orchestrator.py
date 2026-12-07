@@ -442,8 +442,7 @@ async def test_all_ivas_reset(joint_fixture: JointFixture):
         recipient_name=TEST_USER.name,
         subject="Contact Address Invalidation",
         plaintext_body=f"""
-All of your registered contact addresses now need re-verification due to the establishment
-of a new 2nd authentication factor.
+All of your registered contact addresses now need re-verification due to the establishment of a new 2nd authentication factor.
 
 If you have any questions, please contact the GHGA Helpdesk: {helpdesk_email}
 """,
@@ -811,7 +810,7 @@ async def test_access_request_created_to_dac(
     )
     text = notification.text
     assert (
-        f"Requester\n---------\nName: {requester_name}\n"
+        f"Requester\n=========\nName: {requester_name}\n"
         f"LS Login ID: {ls_login_id}\nEmail: {copy_email}\n"
     ) in text
     assert "IVA type: SMS\nIVA value: +49 6221 123456\n" in text
