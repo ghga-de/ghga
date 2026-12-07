@@ -47,8 +47,7 @@ logger = logging.getLogger(__name__)
 
 # Instrumentation modules corresponding to the `opentelemetry-*` optional extras.
 # Each entry is only instrumented if both its module and the library it instruments
-# are installed: `opentelemetry-base` brings the httpx2 instrumentation without
-# httpx2, and `opentelemetry-fastapi` the FastAPI one without FastAPI.
+# are installed.
 _INSTRUMENTOR_MODULES: tuple[tuple[str, str], ...] = (
     ("opentelemetry.instrumentation.httpx", "HTTPX2ClientInstrumentor"),
     ("opentelemetry.instrumentation.aiokafka", "AIOKafkaInstrumentor"),
