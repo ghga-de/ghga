@@ -30,7 +30,7 @@ Thereby, you may specify following extra(s):
 
 - `api`: dependencies needed to use the API server functionalities
 - `auth`: dependencies needed for dealing with authentication and authorization
-- `metrics`: dependencies needed for `refresh_gauge`, which reports an async source such as a database count as an OpenTelemetry gauge
+- `metrics`: dependencies needed for `refresh_gauge`, which reports an async source such as a database count as an OpenTelemetry gauge, and `create_counter`, which adds up events inline
 
 `refresh_gauge` reads the source in a background task on the event loop and reports the last value from the gauge's callback, which the OpenTelemetry exporter calls on its own thread.
 Open it once, where the service wires up its dependencies:
@@ -63,7 +63,19 @@ async with refresh_gauge(
 A value missing from the latest read is no longer reported, so it goes absent rather than to 0.
 To keep it visible, return an explicit 0 for it.
 
-The metric name is prefixed with `METRIC_NAMESPACE`, e.g. `dlqs.dead_letters` becomes `ghga.dlqs.dead_letters`, which Prometheus shows as `ghga_dlqs_dead_letters`.
+`create_counter` returns an OpenTelemetry counter for events the service sees, such as the bytes a task processed.
+A counter only grows, so add a non-negative amount per event; the amount per event comes back as the ratio of two counters' increases over a time window:
+
+```python
+from ghga_service_commons.metrics import create_counter
+
+processed = create_counter(
+    name="fis.interrogation.bytes", description="Bytes interrogated.", unit="By"
+)
+processed.add(file.encrypted_size, {"ghga.storage_alias": file.storage_alias})
+```
+
+Both helpers prefix the metric name with `METRIC_NAMESPACE`, e.g. `dlqs.dead_letters` becomes `ghga.dlqs.dead_letters`, which Prometheus shows as `ghga_dlqs_dead_letters`.
 A name that already starts with it, followed by `.`, `_`, `-`, `/` or nothing, raises a `ValueError`, since Prometheus would show the prefix twice.
 
 The values only leave the process once a `MeterProvider` is set, e.g. by hexkit's `configure_opentelemetry` with `enable_otel_metrics`.

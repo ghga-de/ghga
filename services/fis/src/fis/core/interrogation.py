@@ -23,7 +23,6 @@ from contextlib import suppress
 from datetime import timedelta
 from typing import cast
 
-from opentelemetry import metrics
 from pydantic import UUID4, SecretBytes
 
 from fis.config import Config
@@ -42,7 +41,7 @@ from fis.ports.outbound.event_pub import EventPubTranslatorPort
 from fis.ports.outbound.interrogation_queue import InterrogationQueuePort
 from fis.ports.outbound.secrets import SecretsClientPort
 from ghga_event_schemas import pydantic_ as event_schemas
-from ghga_service_commons.metrics import METRIC_NAMESPACE
+from ghga_service_commons.metrics import create_counter
 from ghga_service_commons.utils.utc_dates import UTCDatetime
 from hexkit.protocols.dao import (
     MultipleHitsFoundError,
@@ -63,38 +62,44 @@ _TIMESTAMP_FIELDS = {"interrogated_at"}
 # The secret goes to the EKSS and the timings to metrics, so neither is stored
 _UNSTORED_FIELDS = {"secret", "wall_time_seconds", "stage_seconds"}
 
-# An interrogation takes from seconds for a small file to hours for a large one
-_DURATION_BUCKETS = (1, 5, 15, 30, 60, 120, 300, 600, 1800, 3600, 7200, 14400, 28800)
-
-_meter = metrics.get_meter(__name__)
-_interrogation_duration = _meter.create_histogram(
-    f"{METRIC_NAMESPACE}.fis.interrogation.duration",
-    unit="s",
-    description="Wall time DHFS took to interrogate a file, as DHFS reported it.",
-    explicit_bucket_boundaries_advisory=_DURATION_BUCKETS,
+# Counters only grow, so the time per file or per byte comes from dividing their
+# increases over a time window, e.g. bytes by seconds for the throughput
+_interrogations = create_counter(
+    name="fis.interrogations",
+    description="Interrogation reports processed.",
+    unit="{interrogation}",
 )
-_stage_duration = _meter.create_histogram(
-    f"{METRIC_NAMESPACE}.fis.interrogation.stage.duration",
+_interrogated_bytes = create_counter(
+    name="fis.interrogation.bytes",
+    description="Encrypted bytes of the files whose interrogation DHFS timed.",
+    unit="By",
+)
+_interrogation_seconds = create_counter(
+    name="fis.interrogation.seconds",
+    description="Wall time DHFS reported for interrogating the files.",
     unit="s",
-    description="Time DHFS spent in one interrogation stage, summed over all file"
-    + " parts, as DHFS reported it.",
-    explicit_bucket_boundaries_advisory=_DURATION_BUCKETS,
+)
+_stage_seconds = create_counter(
+    name="fis.interrogation.stage.seconds",
+    description="Time DHFS reported per interrogation stage, summed over all file"
+    + " parts.",
+    unit="s",
 )
 
 
-def _record_timings(report: models.InterrogationReportWithSecret) -> None:
-    """Record the timings DHFS sent with a report, if it sent any."""
-    attributes = {"ghga.storage_alias": report.storage_alias}
+def _record_timings(
+    report: models.InterrogationReportWithSecret, *, file: models.FileUnderInterrogation
+) -> None:
+    """Count the report, and add the timings DHFS sent with it, if any."""
+    alias = {"ghga.storage_alias": report.storage_alias}
+    _interrogations.add(1, {**alias, "ghga.interrogation.passed": report.passed})
+    # Bytes and seconds are only added together, so their ratio stays a throughput
     if report.wall_time_seconds is not None:
-        _interrogation_duration.record(
-            report.wall_time_seconds,
-            {**attributes, "ghga.interrogation.passed": report.passed},
-        )
+        _interrogated_bytes.add(file.encrypted_size, alias)
+        _interrogation_seconds.add(report.wall_time_seconds, alias)
     # DHFS names a fixed set of stages, so the stage keeps the series bounded
     for stage, seconds in (report.stage_seconds or {}).items():
-        _stage_duration.record(
-            seconds, {**attributes, "ghga.interrogation.stage": stage}
-        )
+        _stage_seconds.add(seconds, {**alias, "ghga.interrogation.stage": stage})
 
 
 class InterrogationHandler(InterrogationHandlerPort):
@@ -182,7 +187,7 @@ class InterrogationHandler(InterrogationHandlerPort):
             await self._handle_failure_report(report=report, file=file)
 
         # Only a processed report counts, so a resent one is not recorded twice
-        _record_timings(report)
+        _record_timings(report, file=file)
 
     async def _check_if_report_is_duplicate(
         self, *, report: models.InterrogationReportWithSecret

@@ -570,20 +570,30 @@ async def test_report_handling_duplicate(rig: JointRig):
     assert db_file.state == "interrogated"
 
 
+@pytest.fixture
+def counters(monkeypatch: pytest.MonkeyPatch) -> dict[str, Mock]:
+    """Replace the interrogation counters with mocks, by their names in the module."""
+    names = (
+        "_interrogations",
+        "_interrogated_bytes",
+        "_interrogation_seconds",
+        "_stage_seconds",
+    )
+    mocks = {name: Mock() for name in names}
+    for name, mock in mocks.items():
+        monkeypatch.setattr(interrogation, name, mock)
+    return mocks
+
+
 async def test_report_handling_duplicate_with_new_timing(
-    rig: JointRig, monkeypatch: pytest.MonkeyPatch
+    rig: JointRig, counters: dict[str, Mock]
 ):
     """Test that a resent report differing only in its timing is a duplicate.
 
     DHFS measures the timing afresh on every submission, so a resend must not
-    conflict. The timing goes to metrics, not to the database, and only the first
-    submission is recorded.
+    conflict. The timing goes to the counters, not to the database, and only the
+    first submission is counted.
     """
-    wall_time = Mock()
-    stage = Mock()
-    monkeypatch.setattr(interrogation, "_interrogation_duration", wall_time)
-    monkeypatch.setattr(interrogation, "_stage_duration", stage)
-
     file = create_file_under_interrogation(HUB1)
     await rig.file_dao.insert(file)
 
@@ -607,28 +617,24 @@ async def test_report_handling_duplicate_with_new_timing(
     )
     await rig.interrogation_handler.handle_interrogation_report(report=resent)
 
-    wall_time.record.assert_called_once_with(
-        12.5, {"ghga.storage_alias": HUB1, "ghga.interrogation.passed": False}
+    alias = {"ghga.storage_alias": HUB1}
+    counters["_interrogations"].add.assert_called_once_with(
+        1, {**alias, "ghga.interrogation.passed": False}
     )
-    assert stage.record.call_args_list == [
-        call(
-            3.0, {"ghga.storage_alias": HUB1, "ghga.interrogation.stage": "reencrypt"}
-        ),
-        call(4.0, {"ghga.storage_alias": HUB1, "ghga.interrogation.stage": "upload"}),
+    counters["_interrogated_bytes"].add.assert_called_once_with(
+        file.encrypted_size, alias
+    )
+    counters["_interrogation_seconds"].add.assert_called_once_with(12.5, alias)
+    assert counters["_stage_seconds"].add.call_args_list == [
+        call(3.0, {**alias, "ghga.interrogation.stage": "reencrypt"}),
+        call(4.0, {**alias, "ghga.interrogation.stage": "upload"}),
     ]
     stored = await rig.interrogation_report_dao.get_by_id(file.id)
     assert "wall_time_seconds" not in stored.model_dump()
 
 
-async def test_report_handling_without_timing(
-    rig: JointRig, monkeypatch: pytest.MonkeyPatch
-):
-    """Test that a report without timing records no metrics."""
-    wall_time = Mock()
-    stage = Mock()
-    monkeypatch.setattr(interrogation, "_interrogation_duration", wall_time)
-    monkeypatch.setattr(interrogation, "_stage_duration", stage)
-
+async def test_report_handling_without_timing(rig: JointRig, counters: dict[str, Mock]):
+    """Test that a report without timing is counted, but adds no bytes or seconds."""
     file = create_file_under_interrogation(HUB1)
     await rig.file_dao.insert(file)
     report = models.InterrogationReportWithSecret(
@@ -640,8 +646,10 @@ async def test_report_handling_without_timing(
     )
     await rig.interrogation_handler.handle_interrogation_report(report=report)
 
-    wall_time.record.assert_not_called()
-    stage.record.assert_not_called()
+    counters["_interrogations"].add.assert_called_once()
+    counters["_interrogated_bytes"].add.assert_not_called()
+    counters["_interrogation_seconds"].add.assert_not_called()
+    counters["_stage_seconds"].add.assert_not_called()
 
 
 async def test_report_handling_conflict(rig: JointRig):

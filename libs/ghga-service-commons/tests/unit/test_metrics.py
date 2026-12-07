@@ -13,7 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Tests for the gauge refresh helper."""
+"""Tests for the metrics helpers."""
 
 import asyncio
 import logging
@@ -24,7 +24,7 @@ import pytest
 from opentelemetry.metrics import CallbackOptions, Meter, Observation
 
 from ghga_service_commons import metrics
-from ghga_service_commons.metrics import GaugeReading, refresh_gauge
+from ghga_service_commons.metrics import GaugeReading, create_counter, refresh_gauge
 
 pytestmark = pytest.mark.asyncio
 
@@ -252,17 +252,17 @@ async def test_same_name_in_other_case_raises():
                 pass
 
 
-@pytest.mark.parametrize(
-    "name",
-    [
-        "ghga.test.items",
-        "GHGA.test.items",
-        "ghga_test.items",
-        "ghga-test.items",
-        "ghga/test.items",
-        "ghga",
-    ],
-)
+PREFIXED_NAMES = [
+    "ghga.test.items",
+    "GHGA.test.items",
+    "ghga_test.items",
+    "ghga-test.items",
+    "ghga/test.items",
+    "ghga",
+]
+
+
+@pytest.mark.parametrize("name", PREFIXED_NAMES)
 async def test_prefixed_name_raises(name: str):
     """A name that already carries the prefix is refused, in any case."""
     fake, meter = new_meter()
@@ -384,3 +384,50 @@ async def test_attributes_changed_after_read_are_not_reported():
         await asyncio.sleep(0)
         reading.attributes["topic"] = "b"
         assert series(fake) == [(A, 2)]
+
+
+class FakeCounterMeter:
+    """Remembers how a counter was created."""
+
+    def __init__(self):
+        self.created: dict[str, Any] = {}
+
+    def create_counter(self, name: str, unit: str = "", description: str = ""):
+        """Remember the arguments and return a stand-in counter."""
+        self.created = {"name": name, "unit": unit, "description": description}
+        return object()
+
+
+def test_counter_name_is_prefixed():
+    """A counter is created with the namespace in front of its name."""
+    fake = FakeCounterMeter()
+
+    create_counter(
+        name="test.items",
+        description="Items.",
+        unit="{item}",
+        meter=cast(Meter, fake),
+    )
+
+    assert fake.created == {
+        "name": "ghga.test.items",
+        "unit": "{item}",
+        "description": "Items.",
+    }
+
+
+@pytest.mark.parametrize("name", PREFIXED_NAMES)
+def test_prefixed_counter_name_raises(name: str):
+    """A counter name that already carries the prefix is refused, in any case."""
+    fake = FakeCounterMeter()
+
+    with pytest.raises(ValueError, match=r"counter name .* must not start with"):
+        create_counter(name=name, description="Items.", meter=cast(Meter, fake))
+    assert fake.created == {}
+
+
+def test_counter_on_default_meter():
+    """Without a meter, the counter comes from the global MeterProvider."""
+    counter = create_counter(name="test.default_items", description="Items.")
+
+    counter.add(1)
