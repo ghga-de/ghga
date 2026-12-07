@@ -1733,7 +1733,7 @@ wheels = [
 
 [[package]]
 name = "hexkit"
-version = "11.0.1"
+version = "11.1.0"
 source = { editable = "libs/hexkit" }
 dependencies = [
     { name = "opentelemetry-api" },

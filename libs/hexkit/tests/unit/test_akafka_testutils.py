@@ -103,12 +103,11 @@ async def test_delete_records_gives_up_after_the_timeout(
 ):
     """Test that a deletion the broker keeps refusing is reported, not retried forever."""
     monkeypatch.setattr(testutils, "CLEAR_TOPIC_POLICY_POLL_INTERVAL", 0)
-    monkeypatch.setattr(testutils, "CLEAR_TOPIC_POLICY_TIMEOUT", 0.05)
     admin_client = AsyncMock()
     admin_client.delete_records.side_effect = PolicyViolationError()
 
     with pytest.raises(PolicyViolationError):
-        await KafkaFixture._delete_records(admin_client, {})
+        await KafkaFixture._delete_records(admin_client, {}, timeout=0.05)
 
 
 @dataclass

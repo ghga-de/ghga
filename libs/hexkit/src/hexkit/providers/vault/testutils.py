@@ -46,10 +46,13 @@ __all__ = [
     "persistent_vault_fixture",
     "vault_container_fixture",
     "vault_fixture",
+    "wait_for_vault",
 ]
 
 VAULT_IMAGE = "hashicorp/vault:1.21.4"
 VAULT_TEST_ROOT_TOKEN = "test-root-token"  # noqa: S105
+VAULT_STARTUP_TIMEOUT = 30.0
+VAULT_POLL_INTERVAL = 0.5
 
 
 @dataclass(frozen=True)
@@ -98,6 +101,24 @@ class VaultFixture:
             )
 
 
+def wait_for_vault(client: hvac.Client, timeout: float = VAULT_STARTUP_TIMEOUT) -> None:
+    """Wait until the Vault dev server has mounted its `secret/` engine.
+
+    Raises:
+        RuntimeError: if the mount does not appear before `timeout` elapses.
+    """
+    deadline = time.monotonic() + timeout
+    while True:
+        # Docker publishes the port before Vault listens, so early requests fail
+        with suppress(OSError, hvac.exceptions.VaultError):
+            if "secret/" in client.sys.list_mounted_secrets_engines()["data"]:
+                return
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise RuntimeError(f"Vault was not ready within {timeout} seconds")
+        time.sleep(min(VAULT_POLL_INTERVAL, remaining))
+
+
 def _vault_container_fixture() -> Generator[VaultFixture, None, None]:
     """Fixture function for getting a running Vault test container."""
     # Create Vault container in dev mode
@@ -113,15 +134,8 @@ def _vault_container_fixture() -> Generator[VaultFixture, None, None]:
         port = container.get_exposed_port(8200)
         vault_url = f"http://{host}:{port}"
 
-        # Wait for Vault to be ready (simple retry loop)
         client = hvac.Client(url=vault_url, token=VAULT_TEST_ROOT_TOKEN, verify=False)
-        for _ in range(30):
-            with suppress(Exception):
-                if client.sys.is_initialized():
-                    break
-            time.sleep(1)
-        else:
-            raise RuntimeError("Vault did not become ready in time")
+        wait_for_vault(client)
 
         # Enable AppRole auth method
         with suppress(hvac.exceptions.InvalidRequest):

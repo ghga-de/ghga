@@ -17,6 +17,7 @@
 """Test the Vault test utils."""
 
 import re
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -43,3 +44,29 @@ def test_get_vault_fixture_is_deprecated_alias_for_persistent(monkeypatch):
 
     assert fixture == "persistent fixture"
     assert calls == [{"scope": "module", "name": "my_vault"}]
+
+
+def test_wait_for_vault_retries_until_the_mount_appears(monkeypatch):
+    """Test that wait_for_vault keeps polling through connection errors and a missing
+    mount, and returns once `secret/` is mounted.
+    """
+    monkeypatch.setattr(testutils.time, "sleep", lambda _: None)
+    client = MagicMock()
+    client.sys.list_mounted_secrets_engines.side_effect = [
+        ConnectionError("reset by peer"),
+        {"data": {"sys/": {}}},
+        {"data": {"secret/": {}}},
+    ]
+
+    testutils.wait_for_vault(client)
+
+    assert client.sys.list_mounted_secrets_engines.call_count == 3
+
+
+def test_wait_for_vault_gives_up_after_the_timeout():
+    """Test that wait_for_vault raises once the timeout has elapsed."""
+    client = MagicMock()
+    client.sys.list_mounted_secrets_engines.side_effect = ConnectionError("refused")
+
+    with pytest.raises(RuntimeError, match=re.escape("not ready within 0.05 seconds")):
+        testutils.wait_for_vault(client, timeout=0.05)

@@ -433,8 +433,7 @@ class EventRecorder:
         await self.stop_recording()
 
 
-# How long `clear_topics` keeps retrying a deletion the broker still refuses because a
-# compacted topic's switch to the delete policy has not taken effect, and how often
+# How long and how often `clear_topics` retries a deletion refused by a policy change
 CLEAR_TOPIC_POLICY_TIMEOUT = 5.0
 CLEAR_TOPIC_POLICY_POLL_INTERVAL = 0.1
 
@@ -621,16 +620,15 @@ class KafkaFixture:
     async def _delete_records(
         admin_client: AIOKafkaAdminClient,
         records_to_delete: dict[TopicPartition, RecordsToDelete],
+        timeout: float = CLEAR_TOPIC_POLICY_TIMEOUT,
     ) -> None:
-        """Delete the records, retrying while the broker refuses with a policy
-        violation.
+        """Delete the records, retrying on a policy violation.
 
-        The broker applies a cleanup policy change asynchronously, so right after a
-        compacted topic is switched to the delete policy, a deletion can still be
-        refused as if the topic were compacted.
+        The broker applies a cleanup policy change asynchronously, so a deletion right
+        after switching a compacted topic to the delete policy can still be refused.
         """
         loop = asyncio.get_running_loop()
-        deadline = loop.time() + CLEAR_TOPIC_POLICY_TIMEOUT
+        deadline = loop.time() + timeout
         while True:
             try:
                 await admin_client.delete_records(records_to_delete, timeout_ms=10000)
