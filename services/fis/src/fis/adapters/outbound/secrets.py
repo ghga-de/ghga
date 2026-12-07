@@ -30,8 +30,7 @@ log = logging.getLogger(__name__)
 DEPOSIT_PATH = "/secrets"
 DELETION_PATH = "/secrets/{secret_id}"
 
-# The EKSS causes that mean the secret itself is unusable; any other 4xx points at
-# GHGA Central, not the data hub
+# Response exception_ids that mean the envelope or secret are unusable
 REJECTION_CAUSES = frozenset({"decryptionError", "decodingError"})
 
 
