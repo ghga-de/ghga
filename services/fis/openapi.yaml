@@ -362,7 +362,8 @@ paths:
       - FileIngestService
   /storages/{storage_alias}/interrogation-reports:
     post:
-      description: Post an InterrogationReport
+      description: Post an InterrogationReport. A 422 can also mean that GHGA Central
+        could not decrypt the file secret.
       operationId: postInterrogationReport
       parameters:
       - in: path

@@ -201,6 +201,38 @@ async def test_report_handling_ekss_error(rig: JointRig):
         await rig.interrogation_report_dao.get_by_id(file.id)
 
 
+async def test_report_handling_secret_rejected(rig: JointRig):
+    """Test that a SecretRejectedError becomes SecretRejected"""
+    file = create_file_under_interrogation(HUB1)
+    await rig.file_dao.insert(file)
+
+    rig.secrets_client.deposit_secret.side_effect = (
+        SecretsClientPort.SecretRejectedError(exception_id="decryptionError")
+    )
+
+    report = models.InterrogationReportWithSecret(
+        file_id=file.id,
+        storage_alias=file.storage_alias,
+        bucket_id="interrogation1",
+        object_id=uuid4(),
+        interrogated_at=now_utc_ms_prec(),
+        passed=True,
+        secret=b"secret",
+        encrypted_parts_md5=["abc"],
+        encrypted_parts_sha256=["sha"],
+        encrypted_size=1234,
+    )
+
+    with pytest.raises(rig.interrogation_handler.SecretRejected) as exc_info:
+        await rig.interrogation_handler.handle_interrogation_report(report=report)
+
+    assert exc_info.value.cause == "decryptionError"
+    assert str(file.id) in str(exc_info.value)
+
+    with pytest.raises(ResourceNotFoundError):
+        await rig.interrogation_report_dao.get_by_id(file.id)
+
+
 async def test_process_file_upload_insertion(rig: JointRig):
     """Test the `.process_file_upload()` method to check the file insertion functionality"""
     file = create_file_under_interrogation(HUB1)

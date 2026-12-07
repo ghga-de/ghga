@@ -432,6 +432,10 @@ async def get_removable_files(
 @router.post(
     "/storages/{storage_alias}/interrogation-reports",
     summary="Accepts an InterrogationReport for a file",
+    description=(
+        "Post an InterrogationReport. A 422 can also mean that GHGA Central could"
+        + " not decrypt the file secret."
+    ),
     operation_id="postInterrogationReport",
     tags=["FileIngestService"],
     status_code=status.HTTP_201_CREATED,
@@ -470,7 +474,24 @@ async def post_interrogation_report(
                 + " and this one does not match."
             ),
         ) from err
+    except InterrogationHandlerPort.SecretRejected as err:
+        log.error(
+            "EKSS rejected the secret for file %s from %s (%s).",
+            report.file_id,
+            storage_alias,
+            err.cause,
+            extra={"storage_alias": storage_alias, "cause": err.cause},
+        )
+        raise HTTPException(
+            status_code=422,
+            detail=f"Could not use the file secret for file {report.file_id}"
+            + f" ({err.cause}).",
+        ) from err
     except Exception as err:
         error = HTTPException(status_code=500, detail="Something went wrong.")
-        log.error(error, exc_info=True, extra={"file_id": report.file_id})
+        log.error(
+            error,
+            exc_info=True,
+            extra={"file_id": report.file_id, "storage_alias": storage_alias},
+        )
         raise error from err
