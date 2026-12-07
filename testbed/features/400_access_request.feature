@@ -36,6 +36,7 @@ Feature: 320 Access Request
 
     And there is one request for test dataset "DS_A" from "Dr. John Doe"
     And the "status" of the request for dataset "DS_A" is "pending"
+    And the request for dataset "DS_A" holds the form answers
 
     And there is one request for test dataset "DS_B" from "Dr. John Doe"
     And the "status" of the request for dataset "DS_B" is "pending"

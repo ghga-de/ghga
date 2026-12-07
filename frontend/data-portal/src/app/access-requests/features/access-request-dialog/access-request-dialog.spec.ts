@@ -100,4 +100,21 @@ describe('AccessRequestDialog', () => {
       localDateToContractIsoUtc(untilDate, true),
     );
   });
+
+  it('should not submit details longer than the service accepts', () => {
+    const model = (
+      component as unknown as {
+        model: {
+          update: (fn: (value: { description: string }) => object) => void;
+        };
+      }
+    ).model;
+    model.update((value) => ({ ...value, description: 'x'.repeat(1001) }));
+    component.submit();
+    expect(mockDialogRef.close).not.toHaveBeenCalled();
+
+    model.update((value) => ({ ...value, description: 'x'.repeat(1000) }));
+    component.submit();
+    expect(mockDialogRef.close).toHaveBeenCalledTimes(1);
+  });
 });

@@ -47,7 +47,10 @@ authorizationPolicy:
     # grants, lists and revokes download access
     ars:
       - {methods: [POST], paths: ["/download-access/users/{*}/ivas/{*}/datasets/{*}"]}
-      - {methods: [GET], paths: ["/download-access/grants"]}
+      - methods: [GET]
+        paths:
+          - /download-access/grants
+          - /download-access/users/{*}/ivas/{*}
       - {methods: [DELETE], paths: ["/download-access/grants/{*}"]}
     # grants, lists, checks and revokes upload access
     rs:

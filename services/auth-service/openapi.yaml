@@ -1183,6 +1183,44 @@ paths:
       summary: Check download access permission for a dataset
       tags:
       - access
+  /download-access/users/{user_id}/ivas/{iva_id}:
+    get:
+      description: Endpoint to get the type and value of an IVA that belongs to the
+        given user. For internal use only.
+      operationId: get_user_iva
+      parameters:
+      - description: The internal ID of the user
+        in: path
+        name: user_id
+        required: true
+        schema:
+          description: The internal ID of the user
+          format: uuid4
+          title: User Id
+          type: string
+      - description: The ID of the IVA
+        in: path
+        name: iva_id
+        required: true
+        schema:
+          description: The ID of the IVA
+          format: uuid4
+          title: Iva Id
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IvaBasicData'
+          description: The IVA has been found.
+        '404':
+          description: The user has no IVA with this ID.
+        '422':
+          description: Validation error in submitted IDs.
+      summary: Get an IVA of a user
+      tags:
+      - access
   /download-access/users/{user_id}/ivas/{iva_id}/datasets/{dataset_id}:
     post:
       description: Endpoint to add a controlled access grant for a given dataset so

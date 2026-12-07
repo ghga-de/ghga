@@ -608,6 +608,10 @@ class AccessRequestDataHandling(_FormModel):
 class AccessRequestForm(_FormModel):
     """The answers to the extended access request form.
 
+    The form also asks for a note to the Data Access Committee, but the note is not
+    held here: it stays in the `request_text` field of the access request, because
+    requests made before the form existed already have it.
+
     The rules between fields, such as a disease being required for a disease-specific
     purpose, are enforced by the service accepting the form, not by this schema.
     """
