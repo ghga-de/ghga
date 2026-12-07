@@ -51,6 +51,19 @@ components:
       - part_size
       title: BaseFileInformation
       type: object
+    Claimant:
+      description: Identifies the DHFS instance that claims, renews or releases a
+        file
+      properties:
+        claimant_id:
+          description: The ID the DHFS instance generated at startup
+          format: uuid4
+          title: Claimant Id
+          type: string
+      required:
+      - claimant_id
+      title: Claimant
+      type: object
     HTTPValidationError:
       properties:
         detail:
@@ -214,6 +227,139 @@ paths:
       summary: health
       tags:
       - FileIngestService
+  /rpc/storages/{storage_alias}/uploads/claim:
+    post:
+      description: Serve at most one file of the Data Hub (storage_alias) and lease
+        it to the caller. Files of the highest-priority upload box go first.
+      operationId: claimUpload
+      parameters:
+      - in: path
+        name: storage_alias
+        required: true
+        schema:
+          title: Storage Alias
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Claimant'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BaseFileInformation'
+          description: Successful Response
+        '204':
+          description: No file is waiting
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+        '503':
+          description: The claim could not be completed
+      security:
+      - HTTPBearer: []
+      summary: Lease the next waiting file to the caller
+      tags:
+      - FileIngestService
+  /rpc/storages/{storage_alias}/uploads/{file_id}/release:
+    post:
+      description: End the caller's lease on a file, so it can be claimed again after
+        a backoff. A release from a caller that no longer holds the lease changes
+        nothing, but still returns 204.
+      operationId: releaseFile
+      parameters:
+      - in: path
+        name: storage_alias
+        required: true
+        schema:
+          title: Storage Alias
+          type: string
+      - in: path
+        name: file_id
+        required: true
+        schema:
+          format: uuid4
+          title: File Id
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Claimant'
+        required: true
+      responses:
+        '204':
+          description: Successful Response
+        '404':
+          description: The file is unknown, or belongs to another Data Hub
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+        '503':
+          description: The release could not be completed
+      security:
+      - HTTPBearer: []
+      summary: Take a file back from the caller
+      tags:
+      - FileIngestService
+  /rpc/storages/{storage_alias}/uploads/{file_id}/renew:
+    post:
+      description: Reset the clock for the caller's lease on a file. Only the lease
+        holder may renew it, while the file waits for interrogation to finish and
+        the claim hasn't reached the lease-hold cap. A lease that ran out can still
+        be renewed, as long as no one else has claimed the file since.
+      operationId: renewLease
+      parameters:
+      - in: path
+        name: storage_alias
+        required: true
+        schema:
+          title: Storage Alias
+          type: string
+      - in: path
+        name: file_id
+        required: true
+        schema:
+          format: uuid4
+          title: File Id
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Claimant'
+        required: true
+      responses:
+        '204':
+          description: Successful Response
+        '404':
+          description: The file is unknown, or belongs to another Data Hub
+        '409':
+          description: The caller no longer holds the lease, the file is no longer
+            waiting for interrogation, or the claim has reached the hold cap. The
+            detail says which.
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+        '503':
+          description: The renewal could not be completed
+      security:
+      - HTTPBearer: []
+      summary: Extend the caller's lease on a file
+      tags:
+      - FileIngestService
   /storages/{storage_alias}/interrogation-reports:
     post:
       description: Post an InterrogationReport
@@ -254,6 +400,7 @@ paths:
       - FileIngestService
   /storages/{storage_alias}/uploads:
     get:
+      deprecated: true
       description: Return up to 5 not-yet-interrogated files for a Data Hub (storage_alias).
         Files of boxes in the upload box priority list come first, in list order.
       operationId: listUploads
@@ -330,6 +477,37 @@ paths:
       - HTTPBearer: []
       summary: Returns a list of IDs indicating which objects can be removed from
         the interrogation bucket
+      tags:
+      - FileIngestService
+  /storages/{storage_alias}/validate-version:
+    get:
+      description: Tell the caller whether FIS accepts its DHFS version and its token.
+      operationId: validateVersion
+      parameters:
+      - in: path
+        name: storage_alias
+        required: true
+        schema:
+          title: Storage Alias
+          type: string
+      responses:
+        '204':
+          description: Successful Response
+        '401':
+          description: No token was supplied
+        '403':
+          description: The token was rejected
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+        '426':
+          description: The DHFS version is rejected
+      security:
+      - HTTPBearer: []
+      summary: Check that FIS accepts the caller's DHFS version and token
       tags:
       - FileIngestService
 tags:

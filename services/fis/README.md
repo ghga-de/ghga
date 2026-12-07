@@ -550,6 +550,27 @@ The service requires the following configuration parameters:
   "~=2.0"
   ```
 
+- <a id="properties/lease_duration_seconds"></a>**`lease_duration_seconds`** *(integer)*: How long a claim or a renewal leases a file, in seconds.
+  Keep it several DHFS renewal intervals (4 minutes) long, so a lease survives a few failed renewals.
+  Defaults to 22 minutes.
+  Must be at least as long as one renewal interval (defined in DHFS as a constant of 4 minutes).
+  Minimum: `240`.
+  Default: `1320`.
+- <a id="properties/max_lease_hold_seconds"></a>**`max_lease_hold_seconds`** *(integer)*: Upper bound on how long one claim can be kept alive through renewals.
+  Defaults to three days.
+  Exclusive minimum: `0`.
+  Default: `259200`.
+- <a id="properties/claim_backoff_base_seconds"></a>**`claim_backoff_base_seconds`** *(integer)*: The first backoff after a release, in seconds.
+  It doubles with each further claim of the same file, up to claim_backoff_cap_seconds.
+  Exclusive minimum: `0`.
+  Default: `60`.
+- <a id="properties/claim_backoff_cap_seconds"></a>**`claim_backoff_cap_seconds`** *(integer)*: Upper bound on the backoff after a release, in seconds.
+  Exclusive minimum: `0`.
+  Default: `3600`.
+- <a id="properties/times_claimed_warning_threshold"></a>**`times_claimed_warning_threshold`** *(integer)*: Once a file has been claimed this many times, FIS logs a warning at that claim and at every later one.
+  Exclusive minimum: `0`.
+  Default: `5`.
+
 <!-- config-docs: end -->
 
 ## HTTP API
