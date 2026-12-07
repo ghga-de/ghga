@@ -176,6 +176,11 @@ def _index_file_accessions(
             own_accession = lookup_self_id(
                 resource=file, identifier_slot=anchor_point.identifier_slot
             )
+            if not own_accession:
+                raise SelfIdLookUpError(
+                    f"The slot '{anchor_point.identifier_slot}' of a file in root"
+                    + f" slot '{anchor_point.root_slot}' is empty."
+                )
             own_accessions.add(own_accession)
             for accession in (own_accession, file.get(REUSED_ACCESSION_SLOT)):
                 if accession:

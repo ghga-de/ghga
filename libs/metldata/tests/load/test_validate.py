@@ -87,6 +87,11 @@ def _drop_file_accession(artifacts: list[ArtifactJson]) -> None:
     del artifacts[0]["content"]["research_data_files"][0]["accession"]
 
 
+def _empty_file_accession(artifacts: list[ArtifactJson]) -> None:
+    """Set the accession of the first research data file to an empty string."""
+    artifacts[0]["content"]["research_data_files"][0]["accession"] = ""
+
+
 @pytest.mark.parametrize(
     "break_artifacts, expected_message",
     [
@@ -94,6 +99,7 @@ def _drop_file_accession(artifacts: list[ArtifactJson]) -> None:
         (_reuse_file_of_other_dataset, "occurs in 2 datasets"),
         (_share_accession_across_studies, "occurs in more than one study"),
         (_drop_file_accession, "'accession' is not present"),
+        (_empty_file_accession, "'accession' of a file in root slot .* is empty"),
     ],
 )
 def test_ambiguous_file_accession_rejected(
