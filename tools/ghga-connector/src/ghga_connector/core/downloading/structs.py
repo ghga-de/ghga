@@ -28,6 +28,20 @@ class RetryResponse:
     retry_after: int
 
 
+# Path separators of any system and NUL, which no file system accepts in a name
+_NAME_SUBSTITUTIONS = str.maketrans(dict.fromkeys("/\\\0", "_"))
+
+
+def completed_file_name(file_id: str, file_extension: str) -> str:
+    """Return the name a downloaded file has once complete, e.g. 'GHGAF1.bam.c4gh'.
+
+    The extension comes from the name a submitter gave the file. Path separators and
+    NUL bytes in it are replaced with '_', so that the name always stays one file
+    directly inside the output directory.
+    """
+    return f"{file_id}{file_extension}{C4GH}".translate(_NAME_SUBSTITUTIONS)
+
+
 @dataclass
 class FileInfo:
     """Information about a file to be downloaded"""
@@ -36,14 +50,6 @@ class FileInfo:
     file_extension: str
     file_size: int
     output_dir: Path
-
-    @property
-    def file_name(self) -> str:
-        """Construct file name with suffix, if given"""
-        file_name = f"{self.file_id}"
-        if self.file_extension:
-            file_name = f"{self.file_id}{self.file_extension}"
-        return file_name
 
     @property
     def path_during_download(self) -> Path:
@@ -55,4 +61,4 @@ class FileInfo:
     @property
     def path_once_complete(self) -> Path:
         """The file path once the download is complete"""
-        return self.output_dir / f"{self.file_name}{C4GH}"
+        return self.output_dir / completed_file_name(self.file_id, self.file_extension)

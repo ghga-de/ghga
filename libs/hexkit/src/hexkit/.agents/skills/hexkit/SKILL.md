@@ -38,6 +38,8 @@ Look at the stored data, not the event, when choosing between the outbox and the
 - Give each inbound prepare function an optional override of the core port, compared with `is not None`, so tests can run the real adapter against a mock core.
 - Each entrypoint creates the config, calls `configure_logging` exactly once (a second call duplicates every line), and uses one prepare function.
   Call `configure_opentelemetry` before any app or client is constructed: a FastAPI app created earlier is silently left untraced.
+  Metrics need `enable_otel_metrics` as well as `enable_opentelemetry`.
+  Never query the database in an observable gauge's callback: it runs on the exporter thread and cannot await; read on the event loop and let the callback report the cached value ([Metrics](https://ghga-de.github.io/ghga/hexkit/user-guide/observability_tools/opentelemetry.md#metrics)).
 
 ## Configuration
 
@@ -72,6 +74,7 @@ Look at the stored data, not the event, when choosing between the outbox and the
 - Delivery is at least once, so every translator is idempotent.
 - Let an exception propagate from the translator: it triggers the retries (`kafka_max_retries`, `kafka_retry_backoff`) and then the dead letter queue (`kafka_enable_dlq`), which needs a `dlq_publisher` passed to `construct()` ([Dead Letter Queue](https://ghga-de.github.io/ghga/hexkit/user-guide/arch_concepts/dlq.md)).
   A caught and logged exception commits the offset, and the event is lost.
+- A record whose key is not ASCII or whose value is not a JSON object never reaches the translator: it goes to the DLQ wrapped, or, with the DLQ off, raises `MalformedRecordError` ([Malformed Records](https://ghga-de.github.io/ghga/hexkit/user-guide/providers/kafka/subscriber.md#malformed-records)).
 - One subscriber takes one translator; combine several, outbox translators included, with `ComboTranslator`.
 - `service_name` is the consumer group, so all instances of a service share the events.
 - Correlation IDs travel with events and logs on their own; set one only where work starts without a request or event, such as a job, with `set_new_correlation_id()` ([Correlation IDs](https://ghga-de.github.io/ghga/hexkit/user-guide/observability_tools/correlation_ids.md)).

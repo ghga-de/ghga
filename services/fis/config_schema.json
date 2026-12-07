@@ -70,6 +70,14 @@
       "title": "Ekss Api Url",
       "type": "string"
     },
+    "upload_box_priority_topic": {
+      "description": "Name of the event topic containing upload box priority events",
+      "examples": [
+        "upload-box-priority"
+      ],
+      "title": "Upload Box Priority Topic",
+      "type": "string"
+    },
     "file_upload_topic": {
       "description": "Topic containing published FileUpload outbox events",
       "examples": [
@@ -92,6 +100,12 @@
       "minimum": 0,
       "title": "Otel Trace Sampling Rate",
       "type": "number"
+    },
+    "enable_otel_metrics": {
+      "default": false,
+      "description": "Also export metrics via OTLP. Requires `enable_opentelemetry` and a collector with a metrics pipeline.",
+      "title": "Enable Otel Metrics",
+      "type": "boolean"
     },
     "log_level": {
       "default": "INFO",
@@ -559,10 +573,46 @@
       ],
       "title": "Dhfs Version Constraint",
       "type": "string"
+    },
+    "lease_duration_seconds": {
+      "default": 1320,
+      "description": "How long a claim or a renewal leases a file, in seconds. Keep it several DHFS renewal intervals (4 minutes) long, so a lease survives a few failed renewals. Defaults to 22 minutes. Must be at least as long as one renewal interval (defined in DHFS as a constant of 4 minutes).",
+      "minimum": 240,
+      "title": "Lease Duration Seconds",
+      "type": "integer"
+    },
+    "max_lease_hold_seconds": {
+      "default": 259200,
+      "description": "Upper bound on how long one claim can be kept alive through renewals. Defaults to three days.",
+      "exclusiveMinimum": 0,
+      "title": "Max Lease Hold Seconds",
+      "type": "integer"
+    },
+    "claim_backoff_base_seconds": {
+      "default": 60,
+      "description": "The first backoff after a release, in seconds. It doubles with each further claim of the same file, up to claim_backoff_cap_seconds.",
+      "exclusiveMinimum": 0,
+      "title": "Claim Backoff Base Seconds",
+      "type": "integer"
+    },
+    "claim_backoff_cap_seconds": {
+      "default": 3600,
+      "description": "Upper bound on the backoff after a release, in seconds.",
+      "exclusiveMinimum": 0,
+      "title": "Claim Backoff Cap Seconds",
+      "type": "integer"
+    },
+    "times_claimed_warning_threshold": {
+      "default": 5,
+      "description": "Once a file has been claimed this many times, FIS logs a warning at that claim and at every later one.",
+      "exclusiveMinimum": 0,
+      "title": "Times Claimed Warning Threshold",
+      "type": "integer"
     }
   },
   "required": [
     "ekss_api_url",
+    "upload_box_priority_topic",
     "file_upload_topic",
     "service_instance_id",
     "file_interrogations_topic",

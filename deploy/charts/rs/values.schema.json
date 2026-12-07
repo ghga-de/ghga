@@ -708,6 +708,38 @@
             }
           }
         },
+        "uploadBoxPriorityTopic": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "topic": {
+              "type": "object",
+              "additionalProperties": true,
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "default": "upload_box_priority_topic"
+                },
+                "value": {
+                  "type": "string",
+                  "default": "upload-box-priority"
+                }
+              }
+            },
+            "kafkaUser": {
+              "type": "object",
+              "additionalProperties": true,
+              "properties": {
+                "operations": {
+                  "type": "array",
+                  "default": [
+                    "Write"
+                  ]
+                }
+              }
+            }
+          }
+        },
         "deadLetterQueue": {
           "type": "object",
           "additionalProperties": true,
@@ -1021,6 +1053,17 @@
       "description": "Comma-separated regexes of URLs that OpenTelemetry neither traces nor counts in its HTTP metrics, set as OTEL_PYTHON_EXCLUDED_URLS (read by the FastAPI and httpx instrumentations). Defaults to the health probes; empty turns it off. Skipped when envVars set OTEL_PYTHON_EXCLUDED_URLS themselves.",
       "default": "/health$"
     },
+    "otelResource": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "podName": {
+          "type": "boolean",
+          "description": "Add the pod name as k8s.pod.name to the OpenTelemetry resource of traces and metrics, via OTEL_RESOURCE_ATTRIBUTES and the Kubernetes Downward API. Skipped when envVars already set OTEL_RESOURCE_ATTRIBUTES.",
+          "default": true
+        }
+      }
+    },
     "configMap": {
       "type": "object",
       "additionalProperties": true,
@@ -1057,7 +1100,7 @@
       "additionalProperties": true,
       "properties": {
         "host": {
-          "default": "127.0.0.1",
+          "default": "0.0.0.0",
           "description": "IP of the host.",
           "title": "Host",
           "type": [
@@ -1079,7 +1122,7 @@
           ]
         },
         "kafka_enable_dlq": {
-          "default": false,
+          "default": true,
           "description": "A flag to toggle the dead letter queue. If set to False, the service will crash upon exhausting retries instead of publishing events to the DLQ. If set to True, the service will publish events to the DLQ topic after exhausting all retries",
           "examples": [
             true,
@@ -1109,11 +1152,12 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "rs_1"
         },
         "service_name": {
-          "default": "rs",
-          "description": "Short name of this service. NOTE: this chart's configmap.tpl always overwrites config.service_name with the value computed from `serviceName` - a value set directly under config.service_name is silently discarded. Set `serviceName` instead.",
+          "default": "rs-rest",
+          "description": "Short name of this service. NOTE: this chart's configmap.tpl always overwrites config.service_name with the value computed from `serviceName` - a value set directly under config.service_name is silently discarded. Set `serviceName` instead. A deployment's `serviceNamePrefix` is put in front of it.",
           "title": "Service Name",
           "type": [
             "string",
@@ -1132,7 +1176,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "http://claims-repository:8080"
         },
         "ucs_url": {
           "description": "URL pointing to the API of the service that owns FileUploadBoxes (currently the UCS).",
@@ -1146,7 +1191,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "http://upload-controller:8080"
         },
         "auth_key": {
           "description": "The GHGA internal public key for validating the token signature.",
@@ -1157,7 +1203,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "{}"
         },
         "work_order_signing_key": {
           "description": "The private key for signing work order tokens and other JWTs",
@@ -1170,7 +1217,8 @@
             "string",
             "null"
           ],
-          "writeOnly": true
+          "writeOnly": true,
+          "default": "{}"
         },
         "db_version_collection": {
           "description": "The name of the collection containing DB version information for this service",
@@ -1181,7 +1229,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "rsDbVersions"
         },
         "migration_wait_sec": {
           "description": "The number of seconds to wait before checking the DB version again",
@@ -1194,7 +1243,8 @@
           "type": [
             "integer",
             "null"
-          ]
+          ],
+          "default": 5
         },
         "migration_max_wait_sec": {
           "anyOf": [
@@ -1205,7 +1255,7 @@
               "type": "null"
             }
           ],
-          "default": null,
+          "default": 600,
           "description": "The maximum number of seconds to wait for migrations to complete before raising an error.",
           "examples": [
             null,
@@ -1233,6 +1283,18 @@
             "null"
           ]
         },
+        "upload_box_priority_topic": {
+          "description": "Name of the event topic containing upload box priority events",
+          "examples": [
+            "upload-box-priority"
+          ],
+          "title": "Upload Box Priority Topic",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": "upload-box-priority"
+        },
         "study_topic": {
           "description": "Name of the event topic containing study events",
           "examples": [
@@ -1242,7 +1304,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "studies"
         },
         "accession_map_topic": {
           "description": "The name of the topic used for file accession map events",
@@ -1254,7 +1317,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "accession-maps"
         },
         "research_data_upload_box_topic": {
           "description": "Name of the event topic containing research data upload box events",
@@ -1265,7 +1329,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "research-data-upload-boxes"
         },
         "resource_change_topic": {
           "description": "Name of the topic used for events informing other services about resource changes, i.e. deletion or insertion.",
@@ -1276,7 +1341,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "searchable-resources"
         },
         "resource_deletion_type": {
           "description": "Type used for events indicating the deletion of a previously existing resource.",
@@ -1287,7 +1353,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "searchable_resource_deleted"
         },
         "resource_upsertion_type": {
           "description": "Type used for events indicating the upsert of a resource.",
@@ -1298,7 +1365,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "searchable_resource_upserted"
         },
         "file_upload_box_topic": {
           "description": "Topic containing published FileUploadBox outbox events",
@@ -1310,7 +1378,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "file-upload-boxes"
         },
         "audit_record_topic": {
           "description": "Name of the topic used for events conveying audit record information.",
@@ -1321,7 +1390,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "audit-records"
         },
         "audit_record_type": {
           "description": "The type used for events conveying audit record information.",
@@ -1332,7 +1402,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "audit_record_logged"
         },
         "kafka_servers": {
           "description": "A list of connection strings to connect to Kafka bootstrap servers.",
@@ -1501,7 +1572,7 @@
           ]
         },
         "db_name": {
-          "description": "Name of the database located on the MongoDB server. NOTE: this chart's configmap.tpl always overwrites config.db_name with the value computed from `mongodb.dbName` - a value set directly under config.db_name is silently discarded. Set `mongodb.dbName` instead.",
+          "description": "Name of the database located on the MongoDB server. NOTE: this chart's configmap.tpl always overwrites config.db_name with the value computed from `mongodb.dbName` - a value set directly under config.db_name is silently discarded. Set `mongodb.dbName` instead. A deployment's `dbNamePrefix` is put in front of it.",
           "examples": [
             "my-database"
           ],
@@ -1509,7 +1580,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "registry"
         },
         "mongo_timeout": {
           "anyOf": [
@@ -1538,6 +1610,15 @@
           "title": "Otel Trace Sampling Rate",
           "type": [
             "number",
+            "null"
+          ]
+        },
+        "enable_otel_metrics": {
+          "default": false,
+          "description": "Also export metrics via OTLP. Requires `enable_opentelemetry` and a collector with a metrics pipeline.",
+          "title": "Enable Otel Metrics",
+          "type": [
+            "boolean",
             "null"
           ]
         },
@@ -1668,8 +1749,8 @@
           ]
         },
         "api_root_path": {
-          "default": "",
-          "description": "Root path at which the API is reachable. This is relative to the specified host and port. NOTE: this chart's configmap.tpl always overwrites config.api_root_path with the value computed from `apiBasePath` - a value set directly under config.api_root_path is silently discarded. Set `apiBasePath` instead.",
+          "default": "/rs",
+          "description": "Root path at which the API is reachable. This is relative to the specified host and port. NOTE: this chart's configmap.tpl always overwrites config.api_root_path with the value computed from `apiBasePath` - a value set directly under config.api_root_path is silently discarded. Set `apiBasePath` instead. A deployment's `apiBasePathPrefix` is put in front of it.",
           "title": "Api Root Path",
           "type": [
             "string",
@@ -1879,6 +1960,44 @@
           "type": "boolean",
           "description": "Render an Istio DestinationRule for this service",
           "default": false
+        }
+      }
+    },
+    "authorizationPolicy": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Render an Istio ALLOW AuthorizationPolicy for this workload, bound to its Service for the waypoint",
+          "default": false
+        },
+        "denyAll": {
+          "type": "boolean",
+          "description": "Render the policy with no rules, denying all traffic to the workload; overrides callers. Required to enable the policy without callers",
+          "default": false
+        },
+        "trustDomain": {
+          "type": "string",
+          "description": "Istio trust domain the callers' principals are built in",
+          "default": "cluster.local"
+        },
+        "callers": {
+          "type": "object",
+          "description": "Allowed callers, keyed by the caller's chart or instance name, each a list of operations",
+          "additionalProperties": true,
+          "default": {}
+        },
+        "identities": {
+          "type": "object",
+          "description": "Who each caller is, keyed like callers: serviceAccount (and namespace if it differs) or principals. Required for every caller",
+          "additionalProperties": true,
+          "default": {}
+        },
+        "extraRules": {
+          "type": "array",
+          "description": "Raw Istio rules added as they are, such as the ingress gateway; each needs from unless it sets allowAnySource: true. Templated",
+          "default": []
         }
       }
     },

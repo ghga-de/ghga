@@ -63,6 +63,10 @@ class BaseFileInformation(BaseModel):
 class FileUnderInterrogation(BaseFileInformation):
     """A user-submitted file upload that needs to be interrogated"""
 
+    box_id: UUID4 | None = Field(
+        default=None,
+        description="The ID of the FileUploadBox this file is associated with.",
+    )
     state: FileUploadState = Field(
         default="init", description="The state of the FileUpload"
     )
@@ -75,6 +79,19 @@ class FileUnderInterrogation(BaseFileInformation):
     can_remove: bool = Field(
         default=False,
         description="Indicates whether the file can be deleted from the interrogation bucket",
+    )
+    leased_until: UTCDatetime | None = Field(
+        default=None, description="The time at which the lease expires, if held"
+    )
+    leased_by: UUID4 | None = Field(
+        default=None,
+        description="The claimant ID of the DHFS instance holding the lease, if any",
+    )
+    claimed_at: UTCDatetime | None = Field(
+        default=None, description="Timestamp of when the file was last claimed"
+    )
+    times_claimed: int = Field(
+        default=0, description="The number of times the file has been claimed"
     )
 
     @model_validator(mode="after")
@@ -89,6 +106,38 @@ class FileUnderInterrogation(BaseFileInformation):
                 f"The field decrypted_sha256 cannot be empty when state is {self.state}."
             )
         return self
+
+
+class Claimant(BaseModel):
+    """Identifies the DHFS instance that claims, renews or releases a file"""
+
+    claimant_id: UUID4 = Field(
+        default=..., description="The ID the DHFS instance generated at startup"
+    )
+
+
+class UploadBoxPriorityEntry(BaseModel):
+    """One file upload box in the upload box priority list"""
+
+    box_id: UUID4 = Field(default=..., description="The ID of the FileUploadBox")
+
+
+class UploadBoxPriority(BaseModel):
+    """The order in which the files of upload boxes are interrogated.
+
+    FIS stores this subset of the `UploadBoxPriority` event published by RS.
+    """
+
+    id: str = Field(
+        default=..., description="The fixed ID of the single priority document"
+    )
+    version: int = Field(
+        default=..., description="A counter indicating resource version"
+    )
+    entries: list[UploadBoxPriorityEntry] = Field(
+        default=...,
+        description="The boxes in priority order. Index 0 is the highest priority.",
+    )
 
 
 class InterrogationReport(BaseModel):

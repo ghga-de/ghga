@@ -16,29 +16,42 @@
 """Integration tests for the Interrogator class"""
 
 import asyncio
-import time
+from collections.abc import Generator
+from contextlib import contextmanager
 from typing import cast
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 from uuid import UUID, uuid4
 
+import httpx2
 import pytest
-from pydantic import SecretBytes
+from pydantic import UUID4, SecretBytes
 
+from dhfs.adapters.outbound.http import ConnectionFailedError
 from dhfs.adapters.outbound.s3 import S3Client
 from dhfs.core.interrogator import Interrogator
 from dhfs.core.models import FileUpload
+from dhfs.ports.outbound.central import CentralClientPort
 from dhfs.ports.outbound.interrogator import InterrogatorPort
 from dhfs.ports.outbound.s3 import S3ClientPort
-from ghga_service_commons.http.mock_api import fail_to_connect, respond
+from ghga_service_commons.http.mock_api import (
+    ResponseHandler,
+    fail_to_connect,
+    respond,
+)
+from tests.fixtures.central_api import CentralApiMock
 from tests.fixtures.joint import JointFixture
 from tests.fixtures.utils import (
     EncryptedObject,
     get_encrypted_object,
+    make_file_upload,
     upload_encrypted_object,
 )
 
 PART_SIZE = 6 * (1024**2)  # 6291456 bytes
 INBOX = "inbox1"
+RENEWAL_INTERVAL = 0.05  # seconds, in place of the 4 minutes DHFS waits
+REFUSAL_REASON = "The caller no longer holds the lease."
+TEST_TIMEOUT_SECONDS = 30  # fails a test fast where a broken renewal would hang it
 
 
 pytestmark = pytest.mark.asyncio
@@ -80,17 +93,14 @@ async def test_interrogate_new_files(joint_fixture: JointFixture, caplog):
     interrogation = joint_fixture.config.interrogation_bucket_id
     await joint_fixture.s3.storage.create_bucket(interrogation)
 
-    # Serialize the file uploads we prepared in advance to JSON
-    serialized_file_uploads = [x.model_dump(mode="json") for x in file_uploads]
+    # Serve the files one per claim
+    joint_fixture.central_api.serve_claims(file_uploads)
 
-    # Mock the endpoint that returns the list of new files that need interrogation
-    joint_fixture.central_api.on_fetch_new_uploads = respond(
-        200, json=serialized_file_uploads
-    )
-
-    # Process all files
+    # Process all files, one per round, until no file is left to claim
     with caplog.at_level("INFO"):
-        await joint_fixture.interrogator.interrogate_new_files()
+        assert await joint_fixture.interrogator.interrogate_new_files()
+        assert await joint_fixture.interrogator.interrogate_new_files()
+        assert not await joint_fixture.interrogator.interrogate_new_files()
 
     # Check the interrogation bucket
     s3_client: S3Client = joint_fixture.interrogator._s3_client  # type: ignore
@@ -105,7 +115,7 @@ async def test_interrogate_new_files(joint_fixture: JointFixture, caplog):
         f"Expected 2 reports, got {len(received_reports)}"
     )
 
-    # Files are processed one at a time, so the reports arrive in batch order.
+    # Files are processed one per round, so the reports arrive in claim order.
     assert [report["file_id"] for report in received_reports] == [
         str(f.id) for f in file_uploads
     ]
@@ -180,7 +190,7 @@ async def test_report_failure(joint_fixture: JointFixture):
     failure_reason = "Test failure: File decryption failed"
 
     # Call report_failure
-    await joint_fixture.interrogator.report_failure(
+    assert await joint_fixture.interrogator.report_failure(
         file_id=file_id, reason=failure_reason
     )
 
@@ -235,10 +245,8 @@ async def test_api_down_during_report_submission(
     interrogation = config.interrogation_bucket_id
     await joint_fixture.s3.storage.create_bucket(interrogation)
 
-    # Mock the endpoint that returns new files to interrogate
-    joint_fixture.central_api.on_fetch_new_uploads = respond(
-        200, json=[file_upload.model_dump(mode="json")]
-    )
+    # Serve the file to the claim
+    joint_fixture.central_api.serve_claims([file_upload])
 
     # Mock the report submission endpoint to fail (simulating API down)
     joint_fixture.central_api.on_submit_report = respond(503)
@@ -249,8 +257,9 @@ async def test_api_down_during_report_submission(
     # Monkeypatch the uuid4 function so it produces the above ID
     monkeypatch.setattr("dhfs.core.interrogator.uuid4", lambda: interrogation_object_id)
 
-    # Processing should complete without raising despite the failed submission
-    await joint_fixture.interrogator.interrogate_new_files()
+    # Processing should complete without raising despite the failed submission, and
+    #  the round still counts, because the file stays leased to this instance
+    assert await joint_fixture.interrogator.interrogate_new_files()
 
     # Verify the re-encrypted file is still in the interrogation bucket
     s3_client: S3Client = joint_fixture.interrogator._s3_client  # type: ignore
@@ -281,10 +290,8 @@ async def test_file_not_in_inbox(joint_fixture: JointFixture, caplog):
         part_size=PART_SIZE,
     )
 
-    # Mock the endpoint that returns new files to interrogate
-    joint_fixture.central_api.on_fetch_new_uploads = respond(
-        200, json=[file_upload.model_dump(mode="json")]
-    )
+    # Serve the file to the claim
+    joint_fixture.central_api.serve_claims([file_upload])
 
     # Try to interrogate - will get a log about it but no error (so dhfs can continue)
     err_msg = (
@@ -294,8 +301,13 @@ async def test_file_not_in_inbox(joint_fixture: JointFixture, caplog):
     )
     with caplog.at_level("WARNING"):
         caplog.clear()
-        await joint_fixture.interrogator.interrogate_new_files()
+        claimed_a_file = await joint_fixture.interrogator.interrogate_new_files()
     assert err_msg in caplog.text
+    # The round still counts, because the file was claimed
+    assert claimed_a_file
+
+    # The file was released, so it can be claimed again after a backoff
+    assert joint_fixture.central_api.released_file_ids == [str(file_upload.id)]
 
 
 async def test_file_decryption_error(joint_fixture: JointFixture):
@@ -352,13 +364,11 @@ async def test_file_decryption_error(joint_fixture: JointFixture):
     interrogation = config.interrogation_bucket_id
     await joint_fixture.s3.storage.create_bucket(interrogation)
 
-    # Mock the endpoint that returns new files to interrogate
-    joint_fixture.central_api.on_fetch_new_uploads = respond(
-        200, json=[file_upload.model_dump(mode="json")]
-    )
+    # Serve the file to the claim
+    joint_fixture.central_api.serve_claims([file_upload])
 
     # Process files - should handle the decryption error gracefully
-    await joint_fixture.interrogator.interrogate_new_files()
+    assert await joint_fixture.interrogator.interrogate_new_files()
 
     # Verify that a failure report was submitted
     [report] = joint_fixture.central_api.submitted_reports
@@ -418,10 +428,8 @@ async def test_etag_doesnt_match_local_md5(
     interrogation = config.interrogation_bucket_id
     await joint_fixture.s3.storage.create_bucket(interrogation)
 
-    # Mock the endpoint that returns new files to interrogate
-    joint_fixture.central_api.on_fetch_new_uploads = respond(
-        200, json=[file_upload.model_dump(mode="json")]
-    )
+    # Serve the file to the claim
+    joint_fixture.central_api.serve_claims([file_upload])
 
     # Patch complete_upload to return a wrong ETag, simulating an S3 integrity mismatch
     s3_client: S3Client = joint_fixture.interrogator._s3_client  # type: ignore
@@ -455,6 +463,9 @@ async def test_etag_doesnt_match_local_md5(
     assert not joint_fixture.central_api.submitted_reports
     assert "Encrypted content checksum did not match the expected value." in caplog.text
 
+    # Verify the file was released instead of waiting out its lease
+    assert joint_fixture.central_api.released_file_ids == [str(file_upload.id)]
+
     # Verify the interrogation bucket is empty after cleanup
     interrogation_files = await s3_client.list_files_in_interrogation_bucket()
     assert interrogation_files == [], (
@@ -463,31 +474,41 @@ async def test_etag_doesnt_match_local_md5(
 
 
 @pytest.mark.parametrize("status_code", [400, 404, 409, 500])
-async def test_central_api_error_on_fetch_new_files(
+async def test_central_api_error_on_claim(
     joint_fixture: JointFixture,
     status_code: int,
     caplog,
 ):
-    """Test that a non-200 response from fetch_new_uploads is logged explicitly."""
-    joint_fixture.central_api.on_fetch_new_uploads = respond(status_code)
+    """Test that an error response to a claim is logged explicitly, and the round
+    claims nothing.
+    """
+    joint_fixture.central_api.on_claim_file = respond(status_code)
 
     with caplog.at_level("ERROR"):
-        await joint_fixture.interrogator.interrogate_new_files()
+        assert not await joint_fixture.interrogator.interrogate_new_files()
 
     assert "The GHGA Central API returned an error response" in caplog.text
 
 
-async def test_central_api_bad_format_on_fetch_new_files(
+async def test_no_waiting_file_claims_nothing(joint_fixture: JointFixture):
+    """A round in which the Central API has no file to claim claims nothing."""
+    joint_fixture.central_api.on_claim_file = respond(204)
+    assert not await joint_fixture.interrogator.interrogate_new_files()
+
+
+async def test_central_api_bad_format_on_claim(
     joint_fixture: JointFixture,
     caplog,
 ):
-    """Test that an unparseable response from fetch_new_uploads is logged explicitly."""
-    joint_fixture.central_api.on_fetch_new_uploads = respond(
-        200, json={"not": "a list of file uploads"}
+    """Test that an unparseable response to a claim is logged explicitly, and the
+    round claims nothing.
+    """
+    joint_fixture.central_api.on_claim_file = respond(
+        200, json={"not": "a file upload"}
     )
 
     with caplog.at_level("ERROR"):
-        await joint_fixture.interrogator.interrogate_new_files()
+        assert not await joint_fixture.interrogator.interrogate_new_files()
 
     assert (
         "The GHGA Central API returned an unrecognized response format" in caplog.text
@@ -507,7 +528,7 @@ async def test_central_api_error_on_report_success(
     joint_fixture.central_api.on_submit_report = respond(status_code)
 
     with caplog.at_level("ERROR"):
-        await joint_fixture.interrogator.report_success(
+        assert not await joint_fixture.interrogator.report_success(
             file_id=uuid4(),
             bucket_id=config.interrogation_bucket_id,
             object_id=uuid4(),
@@ -535,7 +556,7 @@ async def test_central_api_error_on_report_failure(
     joint_fixture.central_api.on_submit_report = respond(status_code)
 
     with caplog.at_level("ERROR"):
-        await joint_fixture.interrogator.report_failure(
+        assert not await joint_fixture.interrogator.report_failure(
             file_id=uuid4(), reason="test failure"
         )
 
@@ -555,7 +576,7 @@ async def test_connection_failed_on_report_failure(
     joint_fixture.central_api.on_submit_report = fail_to_connect()
 
     with caplog.at_level("ERROR"):
-        await joint_fixture.interrogator.report_failure(
+        assert not await joint_fixture.interrogator.report_failure(
             file_id=uuid4(), reason="test failure"
         )
 
@@ -565,10 +586,10 @@ async def test_connection_failed_on_report_failure(
     )
 
 
-async def _stage_batch(
+async def _stage_files(
     joint_fixture: JointFixture, count: int, file_size: int = int(PART_SIZE * 3.5)
 ) -> list[FileUpload]:
-    """Put `count` multipart files in the inbox and announce them to the interrogator."""
+    """Put `count` multipart files in the inbox and serve them one per claim."""
     config = joint_fixture.config
     await joint_fixture.s3.storage.create_bucket(INBOX)
     await joint_fixture.s3.storage.create_bucket(config.interrogation_bucket_id)
@@ -598,44 +619,56 @@ async def _stage_batch(
             )
         )
 
-    joint_fixture.central_api.on_fetch_new_uploads = respond(
-        200, json=[f.model_dump(mode="json") for f in file_uploads]
-    )
+    joint_fixture.central_api.serve_claims(file_uploads)
     joint_fixture.central_api.on_submit_report = respond(201, json={})
     return file_uploads
 
 
-async def test_files_are_processed_one_at_a_time(joint_fixture: JointFixture):
-    """A batch is worked through in sequence, never two files at once.
+@pytest.mark.parametrize("report_status", [201, 409], ids=["accepted", "rejected"])
+@pytest.mark.parametrize("report", ["success", "failure"])
+async def test_round_with_a_report_counts_as_claimed(
+    joint_fixture: JointFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    report_status: int,
+    report: str,
+):
+    """A round that claimed a file counts whatever became of its report, because
+    the file stays leased and the next claim gets a different one.
+    """
+    await _stage_files(joint_fixture, count=1)
+    joint_fixture.central_api.on_submit_report = respond(report_status)
+    if report == "failure":
+        monkeypatch.setattr(
+            joint_fixture.interrogator,
+            "interrogate_file",
+            AsyncMock(side_effect=InterrogatorPort.DecryptionError()),
+        )
+
+    assert await joint_fixture.interrogator.interrogate_new_files()
+    assert len(joint_fixture.central_api.submitted_reports) == 1
+
+
+async def test_a_round_claims_one_file(joint_fixture: JointFixture):
+    """A round claims and processes one file, even when more are waiting.
 
     Only parts run concurrently, so peak memory tracks `max_concurrent_parts` alone.
     """
-    await _stage_batch(joint_fixture, count=2)
+    await _stage_files(joint_fixture, count=2)
 
-    interrogator = cast(Interrogator, joint_fixture.interrogator)
-    original_interrogate_file = interrogator.interrogate_file
-    windows: list[tuple[float, float]] = []
+    assert await joint_fixture.interrogator.interrogate_new_files()
 
-    async def timed_interrogate_file(file_upload: FileUpload) -> None:
-        started = time.monotonic()
-        try:
-            await original_interrogate_file(file_upload)
-        finally:
-            windows.append((started, time.monotonic()))
-
-    with patch.object(interrogator, "interrogate_file", timed_interrogate_file):
-        await interrogator.interrogate_new_files()
-
-    assert len(windows) == 2
-    windows.sort()
-    assert windows[0][1] <= windows[1][0], (
-        f"Files overlapped: {windows[0]} and {windows[1]}"
-    )
+    claims = [
+        request
+        for request in joint_fixture.central_api.requests
+        if request.url.path.endswith("/uploads/claim")
+    ]
+    assert len(claims) == 1
+    assert len(joint_fixture.central_api.submitted_reports) == 1
 
 
 async def test_part_concurrency_is_bounded(joint_fixture: JointFixture):
     """`max_concurrent_parts` caps how many parts of a file are in flight at once."""
-    await _stage_batch(joint_fixture, count=1)
+    await _stage_files(joint_fixture, count=1)
 
     budget = 2
     interrogator = cast(Interrogator, joint_fixture.interrogator)
@@ -671,7 +704,7 @@ async def test_parts_completing_out_of_order(joint_fixture: JointFixture):
     inverted is what proves the reordering logic holds.
     """
     # Enough parts that concurrency and the hand-off between them matter
-    [file_upload] = await _stage_batch(
+    [file_upload] = await _stage_files(
         joint_fixture, count=1, file_size=int(PART_SIZE * 5.5)
     )
     expected_part_count = len(list(file_upload.calc_encrypted_part_ranges()))
@@ -700,7 +733,7 @@ async def test_inbox_check_s3_errors_are_translated(joint_fixture: JointFixture)
     Untranslated it escapes `interrogate_new_files` as a raw S3 error, past the
     `CriticalError` handler main.py uses to exit the run loop cleanly.
     """
-    await _stage_batch(joint_fixture, count=1)
+    await _stage_files(joint_fixture, count=1)
     interrogator = cast(Interrogator, joint_fixture.interrogator)
 
     async def raise_critical(*, file):
@@ -711,11 +744,13 @@ async def test_inbox_check_s3_errors_are_translated(joint_fixture: JointFixture)
             await interrogator.interrogate_new_files()
 
 
-async def test_inbox_check_retryable_s3_errors_do_not_stop_the_batch(
+async def test_inbox_check_retryable_s3_errors_do_not_stop_dhfs(
     joint_fixture: JointFixture,
 ):
-    """A non-critical S3 failure becomes InconclusiveError, so the batch continues."""
-    await _stage_batch(joint_fixture, count=2)
+    """A non-critical S3 failure becomes InconclusiveError, so DHFS releases the
+    file and moves on to the next one.
+    """
+    file_uploads = await _stage_files(joint_fixture, count=2)
     interrogator = cast(Interrogator, joint_fixture.interrogator)
     seen = 0
 
@@ -727,10 +762,16 @@ async def test_inbox_check_retryable_s3_errors_do_not_stop_the_batch(
     with patch.object(
         interrogator._s3_client, "get_is_file_in_inbox", raise_operation_error
     ):
-        await interrogator.interrogate_new_files()
+        assert await interrogator.interrogate_new_files()
+        assert await interrogator.interrogate_new_files()
 
-    # Both files were attempted: the first failure did not abandon the batch
+    # Both files were attempted: the first failure did not stop DHFS
     assert seen == 2
+
+    # Both files were released, in the order they were claimed
+    assert joint_fixture.central_api.released_file_ids == [
+        str(file_upload.id) for file_upload in file_uploads
+    ]
 
 
 async def test_live_part_tasks_stay_within_the_budget(joint_fixture: JointFixture):
@@ -739,7 +780,7 @@ async def test_live_part_tasks_stay_within_the_budget(joint_fixture: JointFixtur
     `adjusted_part_size` allows up to 9,995 parts - ~15 MiB of parked coroutines.
     """
     budget = 2
-    [file_upload] = await _stage_batch(
+    [file_upload] = await _stage_files(
         joint_fixture, count=1, file_size=int(PART_SIZE * 5.5)
     )
     part_count = len(list(file_upload.calc_encrypted_part_ranges()))
@@ -785,7 +826,7 @@ async def test_cancellation_aborts_the_multipart_upload(joint_fixture: JointFixt
     raising `CancelledError` inside a part would instead be ignored by the TaskGroup,
     which is a different situation entirely.
     """
-    [file_upload] = await _stage_batch(joint_fixture, count=1)
+    [file_upload] = await _stage_files(joint_fixture, count=1)
     interrogator = cast(Interrogator, joint_fixture.interrogator)
 
     aborted: list[str] = []
@@ -827,11 +868,11 @@ async def test_uncategorized_error_is_retried_not_reported(
 ):
     """An error the pipeline does not model fails just that file, and says nothing.
 
-    It becomes an InconclusiveError, so the file is logged as needing a retry and the
-    batch carries on. No report is sent for it: DHFS cannot tell Central the file is
-    bad when all it knows is that its own attempt did not conclude.
+    It becomes an InconclusiveError, so the file is logged as needing a retry and
+    DHFS moves on to the next file. No report is sent for it: DHFS cannot tell Central
+    the file is bad when all it knows is that its own attempt did not conclude.
     """
-    file_uploads = await _stage_batch(joint_fixture, count=2)
+    file_uploads = await _stage_files(joint_fixture, count=2)
 
     interrogator = cast(Interrogator, joint_fixture.interrogator)
     boom = TypeError("something the pipeline does not model")
@@ -846,8 +887,9 @@ async def test_uncategorized_error_is_retried_not_reported(
     with caplog.at_level("WARNING"):
         caplog.clear()
         with patch.object(interrogator, "_prepare_part", failing_prepare):
-            # No exception escapes - the batch completes
-            await interrogator.interrogate_new_files()
+            # No exception escapes from either round
+            assert await interrogator.interrogate_new_files()
+            assert await interrogator.interrogate_new_files()
 
     # The file was logged as retryable, carrying the original error as the reason
     assert f"File {doomed_file_id}: Unable to conclusively process file" in caplog.text
@@ -860,7 +902,313 @@ async def test_uncategorized_error_is_retried_not_reported(
     ]
     assert received_reports[0]["passed"] is True
 
+    # Only the failed file was released, and the reported one was not
+    assert joint_fixture.central_api.released_file_ids == [str(doomed_file_id)]
+
     # Nothing was said about the failed file, and it left no object behind
     s3_client: S3Client = interrogator._s3_client  # type: ignore
     interrogation_files = await s3_client.list_files_in_interrogation_bucket()
     assert len(interrogation_files) == 1
+
+
+@pytest.fixture
+def short_renewal_interval(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Renew the lease every RENEWAL_INTERVAL seconds instead of every 4 minutes."""
+    monkeypatch.setattr(
+        "dhfs.core.interrogator.LEASE_RENEWAL_INTERVAL_SECONDS", RENEWAL_INTERVAL
+    )
+
+
+def _central_api_calls(central_api: CentralApiMock) -> list[str]:
+    """The last path segment of each Central API call so far, in order."""
+    return [request.url.path.rsplit("/", 1)[-1] for request in central_api.requests]
+
+
+@contextmanager
+def _recording_aborts(interrogator: Interrogator) -> Generator[list[str]]:
+    """Record the object ID of every multipart upload the interrogator aborts."""
+    aborted: list[str] = []
+    original_abort = interrogator._s3_client.abort_upload
+
+    async def recording_abort(*, upload_id: str, object_id: str) -> None:
+        aborted.append(object_id)
+        await original_abort(upload_id=upload_id, object_id=object_id)
+
+    with patch.object(interrogator._s3_client, "abort_upload", recording_abort):
+        yield aborted
+
+
+@contextmanager
+def _refusing_renewals_once_downloading(
+    joint_fixture: JointFixture, *, status_code: int, json: dict | None = None
+) -> Generator[None]:
+    """Accept renewals until a part download begins, then refuse them.
+
+    The multipart upload exists by then, so there is something to abort, and the
+    download never finishes, so only the refusal can end the work.
+    """
+    downloading = asyncio.Event()
+
+    async def download_forever(ctx) -> bytes:
+        downloading.set()
+        await asyncio.Event().wait()
+        raise AssertionError("unreachable")
+
+    def renew(_: httpx2.Request) -> httpx2.Response:
+        if downloading.is_set():
+            return httpx2.Response(status_code, json=json)
+        return httpx2.Response(204)
+
+    joint_fixture.central_api.on_renew_lease = renew
+    with patch.object(joint_fixture.interrogator, "_download_part", download_forever):
+        yield
+
+
+async def test_lease_is_renewed_until_the_report(
+    joint_fixture: JointFixture, short_renewal_interval: None
+):
+    """The lease is renewed while the file is in work, and renewing stops before
+    the report, which a later renewal would contradict.
+    """
+    await _stage_files(joint_fixture, count=1)
+    interrogator = cast(Interrogator, joint_fixture.interrogator)
+    central_api = joint_fixture.central_api
+
+    # Renewals are counted, and the second one lets the downloads go ahead
+    renewal_count = 0
+    renewed_twice = asyncio.Event()
+
+    def count_renewal(_: httpx2.Request) -> httpx2.Response:
+        nonlocal renewal_count
+        renewal_count += 1
+        if renewal_count == 2:
+            renewed_twice.set()
+        return httpx2.Response(204)
+
+    central_api.on_renew_lease = count_renewal
+    original_download = interrogator._download_part
+
+    async def download_after_two_renewals(ctx):
+        await renewed_twice.wait()
+        return await original_download(ctx)
+
+    # The report waits a few intervals, during which a live renewal task would renew
+    renewals_at_report: list[int] = []
+    original_report = interrogator.report_success
+
+    async def report_after_a_pause(**kwargs):
+        renewals_at_report.append(renewal_count)
+        await asyncio.sleep(3 * RENEWAL_INTERVAL)
+        return await original_report(**kwargs)
+
+    with (
+        patch.object(interrogator, "_download_part", download_after_two_renewals),
+        patch.object(interrogator, "report_success", report_after_a_pause),
+    ):
+        async with asyncio.timeout(TEST_TIMEOUT_SECONDS):
+            assert await interrogator.interrogate_new_files()
+
+    # The file was renewed while in work, and not once the report began
+    [renewals_before_report] = renewals_at_report
+    assert renewals_before_report >= 2
+    assert renewal_count == renewals_before_report
+    assert _central_api_calls(central_api) == [
+        "claim",
+        *["renew"] * renewal_count,
+        "interrogation-reports",
+    ]
+    assert central_api.submitted_reports[0]["passed"] is True
+
+
+async def test_refused_renewal_stops_the_interrogation(
+    joint_fixture: JointFixture, short_renewal_interval: None, caplog
+):
+    """A 409 on renewal cancels the work on the file, which aborts the multipart
+    upload, and the file is then handled like an inconclusive one: it is released.
+    """
+    [file_upload] = await _stage_files(joint_fixture, count=1)
+    interrogator = cast(Interrogator, joint_fixture.interrogator)
+
+    # FIS refuses the first renewal after a part download began
+    with (
+        _recording_aborts(interrogator) as aborted,
+        _refusing_renewals_once_downloading(
+            joint_fixture, status_code=409, json={"detail": REFUSAL_REASON}
+        ),
+        caplog.at_level("WARNING"),
+    ):
+        async with asyncio.timeout(TEST_TIMEOUT_SECONDS):
+            assert await interrogator.interrogate_new_files()
+
+    # The upload was aborted, no report was sent, and the reason was logged
+    assert len(aborted) == 1
+    assert not joint_fixture.central_api.submitted_reports
+    assert f"File {file_upload.id}: Unable to conclusively process file" in caplog.text
+    assert REFUSAL_REASON in caplog.text
+
+    # The file was released, as after any inconclusive attempt
+    assert joint_fixture.central_api.released_file_ids == [str(file_upload.id)]
+
+
+@pytest.mark.parametrize(
+    "renewal_error",
+    [
+        ConnectionFailedError(url="central/renew", reason="unreachable"),
+        CentralClientPort.CentralAPIError(url="central/renew", status_code=500),
+    ],
+    ids=["unreachable", "server_error"],
+)
+async def test_failed_renewal_keeps_the_interrogation_running(
+    joint_fixture: JointFixture,
+    short_renewal_interval: None,
+    renewal_error: Exception,
+    caplog,
+):
+    """A renewal that fails for any reason but a refusal is only logged, because
+    the lease outlasts several failed renewals, and the file is still reported.
+    """
+    [file_upload] = await _stage_files(joint_fixture, count=1)
+    interrogator = cast(Interrogator, joint_fixture.interrogator)
+
+    # Every renewal fails, and the second failure lets the downloads go ahead
+    renewal_attempts = 0
+    tried_twice = asyncio.Event()
+
+    async def failing_renewal(*, file_id: UUID4) -> None:
+        nonlocal renewal_attempts
+        renewal_attempts += 1
+        if renewal_attempts == 2:
+            tried_twice.set()
+        raise renewal_error
+
+    original_download = interrogator._download_part
+
+    async def download_after_two_attempts(ctx):
+        await tried_twice.wait()
+        return await original_download(ctx)
+
+    with (
+        patch.object(interrogator._central_client, "renew_lease", failing_renewal),
+        patch.object(interrogator, "_download_part", download_after_two_attempts),
+        caplog.at_level("WARNING"),
+    ):
+        async with asyncio.timeout(TEST_TIMEOUT_SECONDS):
+            assert await interrogator.interrogate_new_files()
+
+    # Both failures were logged, and the file was still reported as a success
+    assert caplog.text.count(f"File {file_upload.id}: Unable to renew the lease") >= 2
+    assert str(renewal_error) in caplog.text
+    [report] = joint_fixture.central_api.submitted_reports
+    assert report["passed"] is True
+
+
+async def test_outdated_dhfs_stops_on_renewal(
+    joint_fixture: JointFixture, short_renewal_interval: None
+):
+    """A 426 on renewal stops DHFS, as it does on a claim or a report, and the
+    multipart upload is aborted on the way out.
+    """
+    await _stage_files(joint_fixture, count=1)
+    interrogator = cast(Interrogator, joint_fixture.interrogator)
+
+    # FIS rejects this version of DHFS on the first renewal after a part download began
+    with (
+        _recording_aborts(interrogator) as aborted,
+        _refusing_renewals_once_downloading(joint_fixture, status_code=426),
+    ):
+        async with asyncio.timeout(TEST_TIMEOUT_SECONDS):
+            with pytest.raises(InterrogatorPort.CriticalError):
+                await interrogator.interrogate_new_files()
+
+    # The upload was aborted, and no report was sent
+    assert len(aborted) == 1
+    assert not joint_fixture.central_api.submitted_reports
+
+
+def _serve_one_file(
+    joint_fixture: JointFixture, monkeypatch: pytest.MonkeyPatch, *, error: Exception
+) -> FileUpload:
+    """Serve one file to the claim, whose interrogation ends with `error`."""
+    file_upload = make_file_upload(decrypted_size=1024, encrypted_size=1228)
+    joint_fixture.central_api.serve_claims([file_upload])
+    interrogator = joint_fixture.interrogator
+    monkeypatch.setattr(interrogator, "_check_file_is_in_inbox", AsyncMock())
+    monkeypatch.setattr(interrogator, "interrogate_file", AsyncMock(side_effect=error))
+    return file_upload
+
+
+@pytest.mark.parametrize(
+    "error, report_status, released",
+    [
+        (InterrogatorPort.InconclusiveError("transient"), None, True),
+        (InterrogatorPort.DecryptionError(), 201, False),
+        (InterrogatorPort.DecryptionError(), 500, True),
+    ],
+    ids=["inconclusive", "conclusive_reported", "conclusive_not_reported"],
+)
+async def test_release_after_an_unreported_end(
+    joint_fixture: JointFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    error: Exception,
+    report_status: int | None,
+    released: bool,
+):
+    """A file whose interrogation ends without a report reaching FIS is released, so
+    it can be claimed again after a backoff instead of waiting out its lease.
+
+    A report that reached FIS frees the file itself, so that file is not released.
+    """
+    # The interrogation ends with the error, and FIS answers any report as given
+    file_upload = _serve_one_file(joint_fixture, monkeypatch, error=error)
+    if report_status is not None:
+        joint_fixture.central_api.on_submit_report = respond(report_status)
+
+    assert await joint_fixture.interrogator.interrogate_new_files()
+
+    # Only a file without a report that reached FIS was released
+    expected_releases = [str(file_upload.id)] if released else []
+    assert joint_fixture.central_api.released_file_ids == expected_releases
+
+
+@pytest.mark.parametrize(
+    "release_handler",
+    [respond(500), respond(426), fail_to_connect()],
+    ids=["server_error", "outdated_dhfs", "unreachable"],
+)
+@pytest.mark.parametrize(
+    "error, expected_log",
+    [
+        (
+            InterrogatorPort.InconclusiveError("transient"),
+            "Unable to conclusively process file - will retry later. Reason: transient",
+        ),
+        (
+            InterrogatorPort.DecryptionError(),
+            "The GHGA Central API returned an error response while submitting",
+        ),
+    ],
+    ids=["inconclusive", "conclusive"],
+)
+async def test_failing_release_is_only_logged(
+    joint_fixture: JointFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    release_handler: ResponseHandler,
+    error: Exception,
+    expected_log: str,
+    caplog,
+):
+    """A release that fails neither replaces the error that ended the work on the
+    file nor stops DHFS: the file waits out its lease instead.
+    """
+    # The interrogation ends with the error, and FIS takes no report or release
+    file_upload = _serve_one_file(joint_fixture, monkeypatch, error=error)
+    joint_fixture.central_api.on_submit_report = respond(500)
+    joint_fixture.central_api.on_release_file = release_handler
+
+    # Nothing escapes the round
+    with caplog.at_level("WARNING"):
+        assert await joint_fixture.interrogator.interrogate_new_files()
+
+    # Both the original error and the failed release were logged
+    assert f"File {file_upload.id}: {expected_log}" in caplog.text
+    assert f"File {file_upload.id}: Unable to release the file" in caplog.text

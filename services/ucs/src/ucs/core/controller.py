@@ -272,6 +272,41 @@ class UploadController(UploadControllerPort):
 
         return box
 
+    async def _get_box_file_upload(
+        self, *, box_id: UUID4, file_id: UUID4
+    ) -> FileUpload:
+        """Retrieve a FileUpload by ID and make sure it belongs to the given box.
+
+        A FileUpload in another box is reported as not found, so a caller cannot
+        learn about or act on files outside the box it is authorized for.
+
+        Raises:
+        - `FileUploadNotFound` if the FileUpload does not exist or belongs to another
+          box.
+        """
+        # Fetch the FileUpload
+        try:
+            file_upload = await self._file_upload_dao.get_by_id(file_id)
+        except ResourceNotFoundError as err:
+            error = self.FileUploadNotFound(file_id=file_id)
+            log.info(error, extra={"box_id": box_id, "file_id": file_id})
+            raise error from err
+
+        # Treat a FileUpload in another box as missing
+        if file_upload.box_id != box_id:
+            log.warning(
+                "FileUpload %s was requested through a box it does not belong to.",
+                file_id,
+                extra={
+                    "file_id": file_id,
+                    "given_box_id": box_id,
+                    "actual_box_id": file_upload.box_id,
+                },
+            )
+            raise self.FileUploadNotFound(file_id=file_id)
+
+        return file_upload
+
     async def _remove_completed_file_upload(self, *, file_upload: FileUpload) -> None:
         """Delete a completely uploaded file from S3 or abort any stale multipart.
 
@@ -520,27 +555,36 @@ class UploadController(UploadControllerPort):
         )
         return file_id, storage_alias
 
-    async def get_part_upload_url(self, *, file_id: UUID4, part_no: int) -> str:
+    async def get_part_upload_url(
+        self, *, box_id: UUID4, file_id: UUID4, part_no: int
+    ) -> str:
         """
         Create and return a pre-signed URL to upload the bytes for the file part with
         the given number of the upload with the given file ID.
 
         Raises:
-        - `FileUploadNotFound` if the FileUpload is not found.
+        - `FileUploadNotFound` if the FileUpload is not found or belongs to another box.
         - `UnknownStorageAliasError` if the storage alias is not known.
         - `UploadSessionNotFoundError` if the upload session can't be found.
         """
-        try:
-            file_upload = await self._file_upload_dao.get_by_id(file_id)
-        except ResourceNotFoundError as err:
-            error = self.FileUploadNotFound(file_id=file_id)
-            log.info(
-                error,
-                extra={"file_id": file_id, "part_no": part_no},
-            )
-            raise error from err
+        # Get the FileUpload, making sure it belongs to this box
+        file_upload = await self._get_box_file_upload(box_id=box_id, file_id=file_id)
 
-        s3_upload_id = file_upload.s3_upload_id
+        # S3 is not asked whether the multipart upload exists, reject outright for incompatible states
+        if file_upload.state != "init":
+            session_error = self.UploadSessionNotFoundError(
+                bucket_id=file_upload.bucket_id, s3_upload_id=file_upload.s3_upload_id
+            )
+            log.info(
+                session_error,
+                extra={
+                    "file_id": file_id,
+                    "part_no": part_no,
+                    "state": file_upload.state,
+                },
+            )
+            raise session_error
+
         try:
             return await self._s3_client.get_part_upload_url(
                 file_upload=file_upload, part_no=part_no
@@ -548,40 +592,6 @@ class UploadController(UploadControllerPort):
         except S3ClientPort.UnknownStorageAliasError as err:
             raise self.UnknownStorageAliasError(
                 storage_alias=file_upload.storage_alias
-            ) from err
-        except S3ClientPort.S3UploadNotFoundError as err:
-            log_extra = {
-                "s3_upload_id": s3_upload_id,
-                "file_id": file_id,
-                "bucket_id": file_upload.bucket_id,
-                "part_no": part_no,
-                "storage_alias": file_upload.storage_alias,
-                "state": file_upload.state,
-            }
-            if file_upload.state == "init":
-                # The DB expects this S3 multipart upload to exist, so its
-                # disappearance is a genuine inconsistency that leaves the FileUpload
-                # stuck and unable to complete.
-                log.warning(
-                    "S3 multipart upload %s for file ID %s could not be found, but"
-                    " the FileUpload is still in the 'init' state.",
-                    s3_upload_id,
-                    file_id,
-                    extra=log_extra,
-                )
-            else:
-                # A missing multipart upload is expected once the FileUpload has moved on
-                # (e.g. cancelled, or the multipart upload was cleaned up/expired).
-                log.info(
-                    "S3 multipart upload %s for file ID %s could not be found. The"
-                    " corresponding FileUpload is in the '%s' state.",
-                    s3_upload_id,
-                    file_id,
-                    file_upload.state,
-                    extra=log_extra,
-                )
-            raise self.UploadSessionNotFoundError(
-                bucket_id=file_upload.bucket_id, s3_upload_id=s3_upload_id
             ) from err
         except S3ClientPort.BucketNotFoundError as err:
             raise self.BucketMissingError(bucket_id=file_upload.bucket_id) from err
@@ -706,7 +716,7 @@ class UploadController(UploadControllerPort):
         will be removed from the S3 inbox bucket.
 
         Raises:
-        - `FileUploadNotFound` if the FileUpload isn't found.
+        - `FileUploadNotFound` if the FileUpload isn't found or belongs to another box.
         - `BoxNotFoundError` if the FileUploadBox isn't found.
         - `UnknownStorageAliasError` if the storage alias is not known.
         - `UploadCompletionError` if there's an error while telling S3 to complete the upload.
@@ -717,13 +727,8 @@ class UploadController(UploadControllerPort):
         """
         extra: dict[str, Any] = {"box_id": box_id, "file_id": file_id}  # just 4 logging
 
-        # Get the FileUpload from the DB
-        try:
-            file_upload = await self._file_upload_dao.get_by_id(file_id)
-        except ResourceNotFoundError as err:
-            error: Exception = self.FileUploadNotFound(file_id=file_id)
-            log.info(error, extra=extra)
-            raise error from err
+        # Get the FileUpload from the DB, making sure it belongs to this box
+        file_upload = await self._get_box_file_upload(box_id=box_id, file_id=file_id)
 
         if file_upload.state in ("cancelled", "failed", "failed_interrogation"):
             error = self.FileUploadStateError(
@@ -805,7 +810,7 @@ class UploadController(UploadControllerPort):
         Raises:
         - `BoxNotFoundError` if the FileUploadBox isn't found.
         - `BoxStateError` if the box exists but is archived.
-        - `FileUploadNotFound` if the FileUpload isn't found.
+        - `FileUploadNotFound` if the FileUpload isn't found or belongs to another box.
         - `FileUploadStateError` if the FileUpload isn't in the `failed_interrogation` state.
         - `S3ObjectMissingError` if the object is unexpectedly missing from the inbox
           bucket.
@@ -815,11 +820,8 @@ class UploadController(UploadControllerPort):
         if box.state == "archived":
             raise self.BoxStateError(box_id=box_id, box_state="archived")
 
-        # Get the FileUpload
-        try:
-            file_upload = await self._file_upload_dao.get_by_id(file_id)
-        except ResourceNotFoundError as err:
-            raise self.FileUploadNotFound(file_id=file_id) from err
+        # Get the FileUpload, making sure it belongs to this box
+        file_upload = await self._get_box_file_upload(box_id=box_id, file_id=file_id)
 
         # Make sure the state is failed_interrogation
         if file_upload.state != "failed_interrogation":
@@ -908,7 +910,8 @@ class UploadController(UploadControllerPort):
         Raises:
         - `BoxNotFoundError` if the box does not exist.
         - `BoxStateError` if `require_unlocked` is True and the box isn't open.
-        - `FileUploadNotFound` if the FileUpload does not exist.
+        - `FileUploadNotFound` if the FileUpload does not exist or belongs to another
+          box.
         - `UnknownStorageAliasError` if the storage alias is not known.
         - `UploadAbortError` if there's an error instructing S3 to abort the upload.
         - `BucketMissingError` if the configured bucket does not exist in S3.
@@ -919,13 +922,8 @@ class UploadController(UploadControllerPort):
         # Make sure box exists and is unlocked (unless overridden)
         _ = await self._get_box(box_id=box_id, require_unlocked=require_unlocked)
 
-        # Retrieve the FileUpload data
-        try:
-            file_upload = await self._file_upload_dao.get_by_id(file_id)
-        except ResourceNotFoundError as err:
-            error = self.FileUploadNotFound(file_id=file_id)
-            log.info(error)
-            raise error from err
+        # Retrieve the FileUpload, making sure it belongs to this box
+        file_upload = await self._get_box_file_upload(box_id=box_id, file_id=file_id)
 
         # Remove the file from S3 only if it's still in the inbox state OR if
         #  it failed interrogation. After that point, the bucket ID and object

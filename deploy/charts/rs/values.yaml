@@ -146,6 +146,13 @@ _topics:
     kafkaUser:
       operations:
       - Write
+  uploadBoxPriorityTopic:
+    topic:
+      name: upload_box_priority_topic
+      value: upload-box-priority
+    kafkaUser:
+      operations:
+      - Write
   deadLetterQueue:
     topic:
       name: kafka_dlq_topic
@@ -215,6 +222,8 @@ serviceName: rs-rest
 serviceInstanceId:
   fromPodName: false
 otelExcludedUrls: /health$
+otelResource:
+  podName: true
 configMap:
   enabled: true
   mountPath: /etc/config.yaml
@@ -254,6 +263,13 @@ probe:
 healthEndpoint: "/health"
 destinationRule:
   enabled: false
+authorizationPolicy:
+  enabled: false
+  denyAll: false
+  trustDomain: cluster.local
+  callers: {}
+  identities: {}
+  extraRules: []
 networkPolicy:
   enabled: false
   ingress:

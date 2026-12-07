@@ -15,18 +15,28 @@
 
 """Integration tests for the core"""
 
+import asyncio
 import logging
+from collections.abc import Mapping
+from datetime import timedelta
+from typing import Any
+from uuid import uuid4
 
 import pytest
 
+from fis.constants import CLAIM_CANDIDATE_COUNT, FILES_COLLECTION
 from fis.core import models
+from fis.ports.inbound.interrogation import InterrogationHandlerPort
 from fis.ports.outbound.dao import ResourceNotFoundError
+from hexkit.providers.mongodb import ConfiguredMongoClient
 from hexkit.utils import now_utc_ms_prec
 from tests_fis.fixtures.ekss_api import DEPOSITED_SECRET_ID
 from tests_fis.fixtures.joint import JointFixture
 from tests_fis.fixtures.utils import create_file_under_interrogation
 
 pytestmark = pytest.mark.asyncio
+
+HUB1 = "HUB1"
 
 
 async def test_typical_journey(joint_fixture: JointFixture):
@@ -187,3 +197,184 @@ async def test_failure_before_inbox(
         record.levelno == expected_log_level and expected_msg_fragment in record.message
         for record in caplog.records
     )
+
+
+async def test_concurrent_claims(joint_fixture: JointFixture):
+    """Twice as many concurrent claims as waiting files lease each file exactly once,
+    and the other claims get nothing.
+
+    Only MongoDB can prove that the precondition stops two claims from leasing the
+    same file.
+    """
+    files = [
+        create_file_under_interrogation(HUB1) for _ in range(CLAIM_CANDIDATE_COUNT)
+    ]
+    for file in files:
+        await joint_fixture.file_dao.insert(file)
+    handler = joint_fixture.interrogation_handler
+    claimant_ids = [uuid4() for _ in range(2 * len(files))]
+
+    claimed_files = await asyncio.gather(
+        *(
+            handler.claim_file(storage_alias=HUB1, claimant_id=claimant_id)
+            for claimant_id in claimant_ids
+        )
+    )
+
+    holders = {
+        claimed_file.id: claimant_id
+        for claimant_id, claimed_file in zip(claimant_ids, claimed_files, strict=True)
+        if claimed_file
+    }
+    assert claimed_files.count(None) == len(files)
+    assert sorted(holders) == sorted(file.id for file in files)
+    # A second lease of a file would have overwritten `leased_by`
+    for file_id, claimant_id in holders.items():
+        stored_file = await joint_fixture.file_dao.get_by_id(file_id)
+        assert stored_file.leased_by == claimant_id
+        assert stored_file.times_claimed == 1
+
+
+async def test_renewal_racing_a_claim(
+    joint_fixture: JointFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+):
+    """A late renewal and a claim race for the same file: exactly one wins, and the
+    file ends up leased to the winner.
+
+    Only MongoDB can prove that the precondition stops both from succeeding. A `Barrier`
+    holds each side's first write until both have read the file, because otherwise
+    the renewal finishes before the claim reads it and the writes never race.
+    """
+    # Lease a file to the holder and let the lease run out, so a claim can take it
+    holder_id = uuid4()
+    file = create_file_under_interrogation(HUB1)
+    file.claimed_at = now_utc_ms_prec() - timedelta(
+        seconds=joint_fixture.config.lease_duration_seconds + 60
+    )
+    file.leased_until = now_utc_ms_prec() - timedelta(seconds=60)
+    file.leased_by = holder_id
+    file.times_claimed = 1
+    await joint_fixture.file_dao.insert(file)
+
+    # Left alone, the renewal finishes before the claim reads the file. Holding each
+    #  side's first write until both have read it makes the two writes race.
+    both_have_read = asyncio.Barrier(2)
+    # Keep the real update to write with
+    update = joint_fixture.file_dao.update
+    held_writes = 0
+
+    async def update_after_both_reads(
+        dto: models.FileUnderInterrogation,
+        *,
+        precondition: Mapping[str, Any] | None = None,
+    ) -> None:
+        """Wait for the other side's read before the first write, then write"""
+        nonlocal held_writes
+        # Only the first write of each side waits, so the loser's retry goes through
+        if held_writes < 2:
+            held_writes += 1
+            await both_have_read.wait()
+        await update(dto, precondition=precondition)
+
+    # Route the handler's writes through the barrier
+    monkeypatch.setattr(joint_fixture.file_dao, "update", update_after_both_reads)
+
+    # The holder renews while a rival claims
+    handler = joint_fixture.interrogation_handler
+    rival_id = uuid4()
+    with caplog.at_level(logging.DEBUG, logger="fis.core.interrogation"):
+        renewal, claimed_file = await asyncio.gather(
+            handler.renew_lease(
+                storage_alias=HUB1, file_id=file.id, claimant_id=holder_id
+            ),
+            handler.claim_file(storage_alias=HUB1, claimant_id=rival_id),
+            return_exceptions=True,
+        )
+
+    # The writes did race: the loser's write failed its precondition once
+    races = [
+        record
+        for record in caplog.records
+        if record.getMessage().startswith("Detected race condition")
+    ]
+    assert len(races) == 1
+
+    # Exactly one won, and the loser got a refusal or nothing, not an error
+    renewal_won = renewal is None
+    claim_won = isinstance(claimed_file, models.BaseFileInformation)
+    assert renewal_won != claim_won
+    if claim_won:
+        assert isinstance(renewal, InterrogationHandlerPort.RenewalRefusedError)
+    else:
+        assert claimed_file is None
+
+    # The file is leased to the winner, and only a won claim counts as a claim
+    stored_file = await joint_fixture.file_dao.get_by_id(file.id)
+    assert stored_file.leased_by == (rival_id if claim_won else holder_id)
+    assert stored_file.times_claimed == (2 if claim_won else 1)
+
+
+async def test_claim_file_without_lease_fields(joint_fixture: JointFixture):
+    """A file stored before FIS kept leases, with no lease fields at all, can be
+    claimed, so the lease fields need no migration.
+    """
+    file = create_file_under_interrogation(HUB1)
+    await joint_fixture.file_dao.insert(file)
+    with ConfiguredMongoClient(config=joint_fixture.config) as client:
+        client[joint_fixture.config.db_name][FILES_COLLECTION].update_one(
+            {"_id": file.id},
+            {
+                "$unset": dict.fromkeys(
+                    ["leased_until", "leased_by", "claimed_at", "times_claimed"], ""
+                )
+            },
+        )
+
+    claimant_id = uuid4()
+    claimed_file = await joint_fixture.interrogation_handler.claim_file(
+        storage_alias=HUB1, claimant_id=claimant_id
+    )
+
+    assert claimed_file
+    assert claimed_file.id == file.id
+    stored_file = await joint_fixture.file_dao.get_by_id(file.id)
+    assert stored_file.leased_by == claimant_id
+    assert stored_file.times_claimed == 1
+
+
+async def test_fill_box_id_without_lease_fields(joint_fixture: JointFixture):
+    """A file stored before FIS kept the box ID or leases, with none of those fields,
+    gets its box ID filled in, despite the precondition on that write.
+    """
+    file = create_file_under_interrogation(HUB1)
+    await joint_fixture.file_dao.insert(file)
+    with ConfiguredMongoClient(config=joint_fixture.config) as client:
+        client[joint_fixture.config.db_name][FILES_COLLECTION].update_one(
+            {"_id": file.id},
+            {
+                "$unset": dict.fromkeys(
+                    [
+                        "box_id",
+                        "leased_until",
+                        "leased_by",
+                        "claimed_at",
+                        "times_claimed",
+                    ],
+                    "",
+                )
+            },
+        )
+
+    # Outdated, so the box ID write is the only write
+    republished_file = file.model_copy(
+        update={
+            "state": "archived",
+            "state_updated": file.state_updated - timedelta(hours=1),
+        }
+    )
+    await joint_fixture.interrogation_handler.process_file_upload(file=republished_file)
+
+    stored_file = await joint_fixture.file_dao.get_by_id(file.id)
+    assert stored_file.box_id == file.box_id

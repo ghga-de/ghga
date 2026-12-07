@@ -60,6 +60,14 @@ The service requires the following configuration parameters:
   "http://127.0.0.1/ekss"
   ```
 
+- <a id="properties/upload_box_priority_topic"></a>**`upload_box_priority_topic`** *(string, required)*: Name of the event topic containing upload box priority events.
+
+  Examples:
+
+  ```json
+  "upload-box-priority"
+  ```
+
 - <a id="properties/file_upload_topic"></a>**`file_upload_topic`** *(string, required)*: Topic containing published FileUpload outbox events.
 
   Examples:
@@ -80,6 +88,9 @@ The service requires the following configuration parameters:
   Minimum: `0`.
   Maximum: `1`.
   Default: `1.0`.
+- <a id="properties/enable_otel_metrics"></a>**`enable_otel_metrics`** *(boolean)*: Also export metrics via OTLP.
+  Requires `enable_opentelemetry` and a collector with a metrics pipeline.
+  Default: `false`.
 - <a id="properties/log_level"></a>**`log_level`** *(string)*: The minimum log level to capture.
   Must be one of: "CRITICAL", "ERROR", "WARNING", "INFO", "DEBUG", or "TRACE".
   Default: `"INFO"`.
@@ -538,6 +549,27 @@ The service requires the following configuration parameters:
   ```json
   "~=2.0"
   ```
+
+- <a id="properties/lease_duration_seconds"></a>**`lease_duration_seconds`** *(integer)*: How long a claim or a renewal leases a file, in seconds.
+  Keep it several DHFS renewal intervals (4 minutes) long, so a lease survives a few failed renewals.
+  Defaults to 22 minutes.
+  Must be at least as long as one renewal interval (defined in DHFS as a constant of 4 minutes).
+  Minimum: `240`.
+  Default: `1320`.
+- <a id="properties/max_lease_hold_seconds"></a>**`max_lease_hold_seconds`** *(integer)*: Upper bound on how long one claim can be kept alive through renewals.
+  Defaults to three days.
+  Exclusive minimum: `0`.
+  Default: `259200`.
+- <a id="properties/claim_backoff_base_seconds"></a>**`claim_backoff_base_seconds`** *(integer)*: The first backoff after a release, in seconds.
+  It doubles with each further claim of the same file, up to claim_backoff_cap_seconds.
+  Exclusive minimum: `0`.
+  Default: `60`.
+- <a id="properties/claim_backoff_cap_seconds"></a>**`claim_backoff_cap_seconds`** *(integer)*: Upper bound on the backoff after a release, in seconds.
+  Exclusive minimum: `0`.
+  Default: `3600`.
+- <a id="properties/times_claimed_warning_threshold"></a>**`times_claimed_warning_threshold`** *(integer)*: Once a file has been claimed this many times, FIS logs a warning at that claim and at every later one.
+  Exclusive minimum: `0`.
+  Default: `5`.
 
 <!-- config-docs: end -->
 

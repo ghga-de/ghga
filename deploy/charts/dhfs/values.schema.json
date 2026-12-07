@@ -736,6 +736,17 @@
       "description": "Comma-separated regexes of URLs that OpenTelemetry neither traces nor counts in its HTTP metrics, set as OTEL_PYTHON_EXCLUDED_URLS (read by the FastAPI and httpx instrumentations). Defaults to the health probes; empty turns it off. Skipped when envVars set OTEL_PYTHON_EXCLUDED_URLS themselves.",
       "default": "/health$"
     },
+    "otelResource": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "podName": {
+          "type": "boolean",
+          "description": "Add the pod name as k8s.pod.name to the OpenTelemetry resource of traces and metrics, via OTEL_RESOURCE_ATTRIBUTES and the Kubernetes Downward API. Skipped when envVars already set OTEL_RESOURCE_ATTRIBUTES.",
+          "default": true
+        }
+      }
+    },
     "configMap": {
       "type": "object",
       "additionalProperties": true,
@@ -772,7 +783,7 @@
       "additionalProperties": true,
       "properties": {
         "client_reraise_from_retry_error": {
-          "default": true,
+          "default": false,
           "description": "Specifies if the exception wrapped in the final RetryError is reraised or the RetryError is returned as is.",
           "title": "Client Reraise From Retry Error",
           "type": [
@@ -944,7 +955,9 @@
         "data_hub_crypt4gh_private_key_passphrase": {
           "anyOf": [
             {
-              "type": "string"
+              "format": "password",
+              "type": "string",
+              "writeOnly": true
             },
             {
               "type": "null"
@@ -1088,7 +1101,7 @@
         },
         "service_name": {
           "default": "dhfs",
-          "description": "Short name of this service. NOTE: this chart's configmap.tpl always overwrites config.service_name with the value computed from `serviceName` - a value set directly under config.service_name is silently discarded. Set `serviceName` instead.",
+          "description": "Short name of this service. NOTE: this chart's configmap.tpl always overwrites config.service_name with the value computed from `serviceName` - a value set directly under config.service_name is silently discarded. Set `serviceName` instead. A deployment's `serviceNamePrefix` is put in front of it.",
           "title": "Service Name",
           "type": [
             "string",
@@ -1134,7 +1147,7 @@
         },
         "min_run_interval_seconds": {
           "default": 60,
-          "description": "The minimum number of seconds to wait before asking the CentralAPI about new files for interrogation.",
+          "description": "The minimum number of seconds to wait before asking the CentralAPI about new files for interrogation. DHFS adds up to 10% at random, so instances started together drift apart, and asks again immediately after a round that claimed a file.",
           "title": "Min Run Interval Seconds",
           "type": [
             "integer",
@@ -1282,6 +1295,44 @@
           "type": "boolean",
           "description": "Render an Istio DestinationRule for this service",
           "default": false
+        }
+      }
+    },
+    "authorizationPolicy": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Render an Istio ALLOW AuthorizationPolicy for this workload, bound to its Service for the waypoint",
+          "default": false
+        },
+        "denyAll": {
+          "type": "boolean",
+          "description": "Render the policy with no rules, denying all traffic to the workload; overrides callers. Required to enable the policy without callers",
+          "default": false
+        },
+        "trustDomain": {
+          "type": "string",
+          "description": "Istio trust domain the callers' principals are built in",
+          "default": "cluster.local"
+        },
+        "callers": {
+          "type": "object",
+          "description": "Allowed callers, keyed by the caller's chart or instance name, each a list of operations",
+          "additionalProperties": true,
+          "default": {}
+        },
+        "identities": {
+          "type": "object",
+          "description": "Who each caller is, keyed like callers: serviceAccount (and namespace if it differs) or principals. Required for every caller",
+          "additionalProperties": true,
+          "default": {}
+        },
+        "extraRules": {
+          "type": "array",
+          "description": "Raw Istio rules added as they are, such as the ingress gateway; each needs from unless it sets allowAnySource: true. Templated",
+          "default": []
         }
       }
     },

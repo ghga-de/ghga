@@ -416,6 +416,46 @@ export class AuthService {
   }
 
   /**
+   * Forget the user after the backend has ended the session during an API call
+   *
+   * The backend checks sessions again against the user account at intervals,
+   * and ends them when the account was disabled or deleted, or when the TOTP
+   * token was replaced. Several requests may fail at once, so only the first
+   * one is handled.
+   * @param accountDisabled - whether the session ended because the account is disabled
+   */
+  async sessionEnded(accountDisabled: boolean): Promise<void> {
+    if (!this.#userSignal()) return;
+    this.#userSignal.set(null);
+    await this.#clearUser();
+    await this.#router.navigate(['/']);
+    if (accountDisabled) {
+      this.showAccountDisabled();
+    } else {
+      this.#notify.showError('Your session has ended, please log in again.');
+    }
+  }
+
+  /**
+   * Check whether a request goes to an endpoint that handles its own session errors
+   *
+   * These are the endpoints of the login flow, which the auth service runs itself:
+   * login and TOTP verification tell the user when the session has ended,
+   * and logout forgets the user anyway. Other calls under /rpc/, such as those
+   * for IVAs, are checked like any other API call and are not exempt.
+   * @param url - the URL of the request
+   * @returns true if the request goes to such an endpoint
+   */
+  handlesSessionErrors(url: string): boolean {
+    return [
+      this.#loginUrl,
+      this.#logoutUrl,
+      this.#verifyTotpUrl,
+      this.#totpTokenUrl,
+    ].includes(url);
+  }
+
+  /**
    * Tell the user that the account is disabled and whom to contact
    *
    * This is a dialog rather than a toast, since the user cannot log in again
@@ -646,8 +686,11 @@ export class AuthService {
   /**
    * Verify the given TOTP code
    *
-   * When the outcome is "locked" or "disabled", the backend has already ended
-   * the session, and the user is forgotten locally as well.
+   * When the outcome is "locked", "ended" or "disabled", the backend has already
+   * ended the session, and the user is forgotten locally as well.
+   *
+   * On success, the backend returns the session with its roles fetched again,
+   * since they can change, e.g. when a new TOTP token has reset the IVAs.
    * @param code - the 6-digit TOTP code to verify
    * @returns a promise that resolves to the outcome of the verification
    */
@@ -661,25 +704,38 @@ export class AuthService {
       return 'invalid';
     }
     const verification = await firstValueFrom(
-      this.#http.post<null>(this.#verifyTotpUrl, null, { headers }).pipe(
-        map((): TotpVerification => {
-          console.info('TOTP code verified');
-          this.#setNewState('Authenticated');
-          return 'verified';
-        }),
-        catchError((error) => {
-          console.error('Failed to verify TOTP code');
-          let verification: TotpVerification = 'invalid';
-          if (isAccountDisabled(error)) {
-            verification = 'disabled';
-          } else if (hasErrorDetail(error, 401, 'Too many failed attempts')) {
-            verification = 'locked';
-          }
-          return of(verification);
-        }),
-      ),
+      this.#http
+        .post<null>(this.#verifyTotpUrl, null, { headers, observe: 'response' })
+        .pipe(
+          map((response: HttpResponse<null>): TotpVerification => {
+            console.info('TOTP code verified');
+            const session = response.headers.get('X-Session');
+            const user = session ? this.#parseUserFromSession(session) : null;
+            if (user) {
+              this.#userSignal.set(user);
+            } else {
+              this.#setNewState('Authenticated');
+            }
+            return 'verified';
+          }),
+          catchError((error) => {
+            console.error('Failed to verify TOTP code');
+            let verification: TotpVerification = 'invalid';
+            if (isAccountDisabled(error)) {
+              verification = 'disabled';
+            } else if (hasErrorDetail(error, 401, 'Too many failed attempts')) {
+              verification = 'locked';
+            } else if (
+              hasErrorDetail(error, 401, 'User account has been deleted') ||
+              hasErrorDetail(error, 401, 'Not logged in')
+            ) {
+              verification = 'ended';
+            }
+            return of(verification);
+          }),
+        ),
     );
-    if (verification === 'locked' || verification === 'disabled') {
+    if (verification !== 'verified' && verification !== 'invalid') {
       await this.#clearUser();
     }
     return verification;

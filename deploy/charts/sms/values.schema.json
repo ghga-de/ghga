@@ -850,6 +850,17 @@
       "description": "Comma-separated regexes of URLs that OpenTelemetry neither traces nor counts in its HTTP metrics, set as OTEL_PYTHON_EXCLUDED_URLS (read by the FastAPI and httpx instrumentations). Defaults to the health probes; empty turns it off. Skipped when envVars set OTEL_PYTHON_EXCLUDED_URLS themselves.",
       "default": "/health$"
     },
+    "otelResource": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "podName": {
+          "type": "boolean",
+          "description": "Add the pod name as k8s.pod.name to the OpenTelemetry resource of traces and metrics, via OTEL_RESOURCE_ATTRIBUTES and the Kubernetes Downward API. Skipped when envVars already set OTEL_RESOURCE_ATTRIBUTES.",
+          "default": true
+        }
+      }
+    },
     "configMap": {
       "type": "object",
       "additionalProperties": true,
@@ -886,7 +897,7 @@
       "additionalProperties": true,
       "properties": {
         "host": {
-          "default": "127.0.0.1",
+          "default": "0.0.0.0",
           "description": "IP of the host.",
           "title": "Host",
           "type": [
@@ -908,7 +919,9 @@
           ]
         },
         "db_permissions": {
-          "default": [],
+          "default": [
+            "*.*:*"
+          ],
           "description": "List of permissions that can be granted on a collection. Use `*` to signify 'all'. The format is `<db_name>.<collection_name>:<permissions>`, e.g. `db1.collection1.crud`. The permissions are `r` for read and `w` for write. `*` can be used to mean both read and write (or `rw`). Deletion is a write operation. If db_permissions are not set, no operations are allowed on any database or collection.",
           "examples": [
             "db1.coll1:r",
@@ -930,7 +943,7 @@
           ]
         },
         "allow_empty_prefix": {
-          "default": false,
+          "default": true,
           "description": "Only set to True for local testing. If False, `db_prefix` cannot be empty. This is to prevent accidental deletion of others' data in shared environments, i.e. staging.",
           "examples": [
             true,
@@ -951,7 +964,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": ""
         },
         "token_hashes": {
           "description": "List of token hashes corresponding to the tokens that can be used to authenticate calls to this service. Hashes are made with SHA-256.",
@@ -965,10 +979,11 @@
           "type": [
             "array",
             "null"
-          ]
+          ],
+          "default": []
         },
         "log_level": {
-          "default": "INFO",
+          "default": "DEBUG",
           "description": "The minimum log level to capture.",
           "enum": [
             "CRITICAL",
@@ -992,7 +1007,8 @@
           "type": [
             "object",
             "null"
-          ]
+          ],
+          "default": {}
         },
         "vault_url": {
           "description": "URL for the Vault",
@@ -1003,7 +1019,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "http://vault:8200"
         },
         "vault_path": {
           "description": "Path without leading or trailing slashes where secrets should be stored in the vault.",
@@ -1011,11 +1028,12 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": ""
         },
         "service_name": {
-          "default": "sms",
-          "description": "Short name of this service. NOTE: this chart's configmap.tpl always overwrites config.service_name with the value computed from `serviceName` - a value set directly under config.service_name is silently discarded. Set `serviceName` instead.",
+          "default": "sms-rest",
+          "description": "Short name of this service. NOTE: this chart's configmap.tpl always overwrites config.service_name with the value computed from `serviceName` - a value set directly under config.service_name is silently discarded. Set `serviceName` instead. A deployment's `serviceNamePrefix` is put in front of it.",
           "title": "Service Name",
           "type": [
             "string",
@@ -1423,8 +1441,8 @@
           ]
         },
         "api_root_path": {
-          "default": "",
-          "description": "Root path at which the API is reachable. This is relative to the specified host and port. NOTE: this chart's configmap.tpl always overwrites config.api_root_path with the value computed from `apiBasePath` - a value set directly under config.api_root_path is silently discarded. Set `apiBasePath` instead.",
+          "default": "/sms",
+          "description": "Root path at which the API is reachable. This is relative to the specified host and port. NOTE: this chart's configmap.tpl always overwrites config.api_root_path with the value computed from `apiBasePath` - a value set directly under config.api_root_path is silently discarded. Set `apiBasePath` instead. A deployment's `apiBasePathPrefix` is put in front of it.",
           "title": "Api Root Path",
           "type": [
             "string",
@@ -1548,6 +1566,35 @@
             []
           ],
           "title": "Cors Exposed Headers"
+        },
+        "enable_opentelemetry": {
+          "default": false,
+          "description": "If set to true, this will run necessary setup code.If set to false, no setup code is run, which leaves tracing disabled.",
+          "title": "Enable Opentelemetry",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "otel_trace_sampling_rate": {
+          "default": 1.0,
+          "description": "Determines which proportion of spans should be sampled. A value of 1.0 means all and is equivalent to the previous behaviour. Setting this to 0 will result in no spans being sampled, but this does not automatically set `enable_opentelemetry` to False.",
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Otel Trace Sampling Rate",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "enable_otel_metrics": {
+          "default": false,
+          "description": "Also export metrics via OTLP. Requires `enable_opentelemetry` and a collector with a metrics pipeline.",
+          "title": "Enable Otel Metrics",
+          "type": [
+            "boolean",
+            "null"
+          ]
         }
       }
     },
@@ -1634,6 +1681,44 @@
           "type": "boolean",
           "description": "Render an Istio DestinationRule for this service",
           "default": false
+        }
+      }
+    },
+    "authorizationPolicy": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Render an Istio ALLOW AuthorizationPolicy for this workload, bound to its Service for the waypoint",
+          "default": false
+        },
+        "denyAll": {
+          "type": "boolean",
+          "description": "Render the policy with no rules, denying all traffic to the workload; overrides callers. Required to enable the policy without callers",
+          "default": false
+        },
+        "trustDomain": {
+          "type": "string",
+          "description": "Istio trust domain the callers' principals are built in",
+          "default": "cluster.local"
+        },
+        "callers": {
+          "type": "object",
+          "description": "Allowed callers, keyed by the caller's chart or instance name, each a list of operations",
+          "additionalProperties": true,
+          "default": {}
+        },
+        "identities": {
+          "type": "object",
+          "description": "Who each caller is, keyed like callers: serviceAccount (and namespace if it differs) or principals. Required for every caller",
+          "additionalProperties": true,
+          "default": {}
+        },
+        "extraRules": {
+          "type": "array",
+          "description": "Raw Istio rules added as they are, such as the ingress gateway; each needs from unless it sets allowAnySource: true. Templated",
+          "default": []
         }
       }
     },

@@ -262,7 +262,9 @@ async def test_s3_upload_completed_but_db_not_updated(joint_fixture: JointFixtur
             encrypted_size=ENCRYPTED_SIZE,
             part_size=utils.PART_SIZE,
         )
-    url = await controller.get_part_upload_url(file_id=file_id, part_no=1)
+    url = await controller.get_part_upload_url(
+        box_id=box_id, file_id=file_id, part_no=1
+    )
 
     # Upload the content
     response = await upload_to_s3(url, CONTENT)
@@ -330,7 +332,9 @@ async def test_s3_upload_complete_fails(joint_fixture: JointFixture):
             encrypted_size=ENCRYPTED_SIZE,
             part_size=utils.PART_SIZE,
         )
-    url = await controller.get_part_upload_url(file_id=file_id, part_no=1)
+    url = await controller.get_part_upload_url(
+        box_id=box_id, file_id=file_id, part_no=1
+    )
 
     # Upload the content
     response = await upload_to_s3(url, CONTENT)
@@ -437,6 +441,40 @@ async def test_s3_upload_complete_fails(joint_fixture: JointFixture):
     assert file_uploads[0]["_id"] == file_id2
     assert file_uploads[0]["completed"]
     assert file_uploads[0]["state"] in ["inbox", "archived"]
+
+
+async def test_part_for_aborted_s3_upload_fails_at_s3(joint_fixture: JointFixture):
+    """With part URLs issued unchecked, a URL for an S3 upload that no longer exists
+    is still issued and S3 rejects the part.
+    """
+    controller = joint_fixture.upload_controller
+    async with set_correlation_id(uuid4()):
+        box_id = await controller.create_file_upload_box(
+            storage_alias="test", max_size=utils.TEST_MAX_BOX_SIZE
+        )
+        file_id, _ = await controller.initiate_file_upload(
+            box_id=box_id,
+            alias="test-file",
+            decrypted_size=DECRYPTED_SIZE,
+            encrypted_size=ENCRYPTED_SIZE,
+            part_size=utils.PART_SIZE,
+        )
+    db = joint_fixture.mongodb.client[joint_fixture.config.db_name]
+    [upload] = (
+        db[FILE_UPLOADS_COLLECTION].find({"__metadata__.deleted": False}).to_list()
+    )
+    await joint_fixture.s3.storage.abort_multipart_upload(
+        bucket_id="test-inbox",
+        object_id=str(upload["object_id"]),
+        upload_id=upload["s3_upload_id"],
+    )
+
+    url = await controller.get_part_upload_url(
+        box_id=box_id, file_id=file_id, part_no=1
+    )
+    response = await upload_to_s3(url, CONTENT)
+    assert response.status_code == 404
+    assert "<Code>NoSuchUpload</Code>" in response.text
 
 
 async def test_orphaned_s3_upload_in_file_create(joint_fixture: JointFixture, caplog):
@@ -561,7 +599,9 @@ async def test_file_interrogation_report_happy(joint_fixture: JointFixture):
         )
 
     # Get upload URL and upload the file content
-    url = await controller.get_part_upload_url(file_id=file_id, part_no=1)
+    url = await controller.get_part_upload_url(
+        box_id=box_id, file_id=file_id, part_no=1
+    )
     response = await upload_to_s3(url, CONTENT)
     expected_encrypted_checksum = calc_expected_encrypted_checksum(CONTENT)
     assert response.status_code == 200
@@ -736,7 +776,9 @@ async def test_failed_interrogation_file_overwrite_protection(
         )
 
     # Upload the data
-    url = await controller.get_part_upload_url(file_id=file_id, part_no=1)
+    url = await controller.get_part_upload_url(
+        box_id=box_id, file_id=file_id, part_no=1
+    )
     response = await upload_to_s3(url, CONTENT)
     assert response.status_code == 200
     async with set_correlation_id(uuid4()):
@@ -819,7 +861,9 @@ async def test_failed_interrogation_object_survives_cleanup(
         )
 
     # Upload the data
-    url = await controller.get_part_upload_url(file_id=file_id, part_no=1)
+    url = await controller.get_part_upload_url(
+        box_id=box_id, file_id=file_id, part_no=1
+    )
     response = await upload_to_s3(url, CONTENT)
     assert response.status_code == 200
     async with set_correlation_id(uuid4()):
@@ -1136,7 +1180,9 @@ async def test_cleanup_of_orphaned_files(
             part_size=utils.PART_SIZE,
         )
     for file_id in [file_init_id, file_inbox_id, file_cancelled_id]:
-        url = await controller.get_part_upload_url(file_id=file_id, part_no=1)
+        url = await controller.get_part_upload_url(
+            box_id=box_id, file_id=file_id, part_no=1
+        )
         await upload_to_s3(url, b"some-data")
 
     # Complete the uploads
@@ -1276,7 +1322,9 @@ async def test_upload_activity_deleted_after_completion_failure(
     assert upload_activity_collection.find_one({"_id": file_id}) is not None
 
     # Upload content and attempt completion with a wrong checksum
-    url = await controller.get_part_upload_url(file_id=file_id, part_no=1)
+    url = await controller.get_part_upload_url(
+        box_id=box_id, file_id=file_id, part_no=1
+    )
     response = await upload_to_s3(url, CONTENT)
     assert response.status_code == 200
 

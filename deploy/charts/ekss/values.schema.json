@@ -734,6 +734,17 @@
       "description": "Comma-separated regexes of URLs that OpenTelemetry neither traces nor counts in its HTTP metrics, set as OTEL_PYTHON_EXCLUDED_URLS (read by the FastAPI and httpx instrumentations). Defaults to the health probes; empty turns it off. Skipped when envVars set OTEL_PYTHON_EXCLUDED_URLS themselves.",
       "default": "/health$"
     },
+    "otelResource": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "podName": {
+          "type": "boolean",
+          "description": "Add the pod name as k8s.pod.name to the OpenTelemetry resource of traces and metrics, via OTEL_RESOURCE_ATTRIBUTES and the Kubernetes Downward API. Skipped when envVars already set OTEL_RESOURCE_ATTRIBUTES.",
+          "default": true
+        }
+      }
+    },
     "configMap": {
       "type": "object",
       "additionalProperties": true,
@@ -770,7 +781,7 @@
       "additionalProperties": true,
       "properties": {
         "host": {
-          "default": "127.0.0.1",
+          "default": "0.0.0.0",
           "description": "IP of the host.",
           "title": "Host",
           "type": [
@@ -788,7 +799,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "<Please fill>"
         },
         "vault_url": {
           "description": "URL of the vault instance to connect to",
@@ -799,7 +811,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "http://vault:8200"
         },
         "vault_path": {
           "description": "Path without leading or trailing slashes where secrets should be stored in the vault.",
@@ -807,7 +820,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "ekss"
         },
         "enable_opentelemetry": {
           "default": false,
@@ -829,10 +843,21 @@
             "null"
           ]
         },
+        "enable_otel_metrics": {
+          "default": false,
+          "description": "Also export metrics via OTLP. Requires `enable_opentelemetry` and a collector with a metrics pipeline.",
+          "title": "Enable Otel Metrics",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "private_key_passphrase": {
           "anyOf": [
             {
-              "type": "string"
+              "format": "password",
+              "type": "string",
+              "writeOnly": true
             },
             {
               "type": "null"
@@ -860,13 +885,13 @@
           ]
         },
         "service_name": {
-          "default": "ekss",
+          "default": "ekss-rest",
           "title": "Service Name",
           "type": [
             "string",
             "null"
           ],
-          "description": "NOTE: this chart's configmap.tpl always overwrites config.service_name with the value computed from `serviceName` - a value set directly under config.service_name is silently discarded. Set `serviceName` instead."
+          "description": "NOTE: this chart's configmap.tpl always overwrites config.service_name with the value computed from `serviceName` - a value set directly under config.service_name is silently discarded. Set `serviceName` instead. A deployment's `serviceNamePrefix` is put in front of it."
         },
         "service_instance_id": {
           "description": "A string that uniquely identifies this instance across all instances of this service. This is included in log messages.",
@@ -1059,7 +1084,7 @@
         },
         "api_root_path": {
           "default": "",
-          "description": "Root path at which the API is reachable. This is relative to the specified host and port. NOTE: this chart's configmap.tpl always overwrites config.api_root_path with the value computed from `apiBasePath` - a value set directly under config.api_root_path is silently discarded. Set `apiBasePath` instead.",
+          "description": "Root path at which the API is reachable. This is relative to the specified host and port. NOTE: this chart's configmap.tpl always overwrites config.api_root_path with the value computed from `apiBasePath` - a value set directly under config.api_root_path is silently discarded. Set `apiBasePath` instead. A deployment's `apiBasePathPrefix` is put in front of it.",
           "title": "Api Root Path",
           "type": [
             "string",
@@ -1282,6 +1307,92 @@
           "type": "boolean",
           "description": "Render an Istio DestinationRule for this service",
           "default": false
+        }
+      }
+    },
+    "authorizationPolicy": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Render an Istio ALLOW AuthorizationPolicy for this workload, bound to its Service for the waypoint",
+          "default": false
+        },
+        "denyAll": {
+          "type": "boolean",
+          "description": "Render the policy with no rules, denying all traffic to the workload; overrides callers. Required to enable the policy without callers",
+          "default": false
+        },
+        "trustDomain": {
+          "type": "string",
+          "description": "Istio trust domain the callers' principals are built in",
+          "default": "cluster.local"
+        },
+        "callers": {
+          "type": "object",
+          "description": "Allowed callers, keyed by the caller's chart or instance name, each a list of operations",
+          "additionalProperties": true,
+          "properties": {
+            "dcs": {
+              "type": "array",
+              "default": [
+                {
+                  "methods": [
+                    "GET"
+                  ],
+                  "paths": [
+                    "/secrets/{*}/envelopes/{*}"
+                  ]
+                }
+              ]
+            },
+            "dcs-consumer": {
+              "type": "array",
+              "default": [
+                {
+                  "methods": [
+                    "DELETE"
+                  ],
+                  "paths": [
+                    "/secrets/{*}"
+                  ]
+                }
+              ]
+            },
+            "fis": {
+              "type": "array",
+              "default": [
+                {
+                  "methods": [
+                    "POST"
+                  ],
+                  "paths": [
+                    "/secrets"
+                  ]
+                },
+                {
+                  "methods": [
+                    "DELETE"
+                  ],
+                  "paths": [
+                    "/secrets/{*}"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "identities": {
+          "type": "object",
+          "description": "Who each caller is, keyed like callers: serviceAccount (and namespace if it differs) or principals. Required for every caller",
+          "additionalProperties": true,
+          "default": {}
+        },
+        "extraRules": {
+          "type": "array",
+          "description": "Raw Istio rules added as they are, such as the ingress gateway; each needs from unless it sets allowAnySource: true. Templated",
+          "default": []
         }
       }
     },

@@ -30,6 +30,43 @@ Thereby, you may specify following extra(s):
 
 - `api`: dependencies needed to use the API server functionalities
 - `auth`: dependencies needed for dealing with authentication and authorization
+- `metrics`: dependencies needed for `refresh_gauge`, which reports an async source such as a database count as an OpenTelemetry gauge
+
+`refresh_gauge` reads the source in a background task on the event loop and reports the last value from the gauge's callback, which the OpenTelemetry exporter calls on its own thread.
+Open it once, where the service wires up its dependencies:
+
+```python
+from ghga_service_commons.metrics import GaugeReading, refresh_gauge
+
+
+async def read_dead_letters() -> list[GaugeReading]:
+    """Count the stored events per topic."""
+    by_topic = [{"$group": {"_id": "$topic", "n": {"$sum": 1}}}]
+    return [
+        GaugeReading(
+            value=group["n"], attributes={"messaging.destination.name": group["_id"]}
+        )
+        async for group in await collection.aggregate(by_topic)
+    ]
+
+
+async with refresh_gauge(
+    name="dlqs.dead_letters",
+    description="Events stored in the dead letter queue.",
+    unit="{event}",
+    read=read_dead_letters,
+):
+    await run_server(app=app, config=config)
+```
+
+`read` returns the gauge's current values as `GaugeReading`s: one reading without attributes for a single value, or one per topic as above, with the attributes that tell them apart.
+A value missing from the latest read is no longer reported, so it goes absent rather than to 0.
+To keep it visible, return an explicit 0 for it.
+
+The metric name is prefixed with `METRIC_NAMESPACE`, e.g. `dlqs.dead_letters` becomes `ghga.dlqs.dead_letters`, which Prometheus shows as `ghga_dlqs_dead_letters`.
+A name that already starts with it, followed by `.`, `_`, `-`, `/` or nothing, raises a `ValueError`, since Prometheus would show the prefix twice.
+
+The values only leave the process once a `MeterProvider` is set, e.g. by hexkit's `configure_opentelemetry` with `enable_otel_metrics`.
 
 ### Development
 

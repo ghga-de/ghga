@@ -1,5 +1,7 @@
 api_root_path: ''
 auto_reload: false
+claim_backoff_base_seconds: 60
+claim_backoff_cap_seconds: 3600
 client_exponential_backoff_max: 60
 client_num_retries: 3
 client_reraise_from_retry_error: true
@@ -24,6 +26,7 @@ dhfs_version_constraint: ~=2.0
 docs_url: /docs
 ekss_api_url: http://127.0.0.1/ekss
 enable_opentelemetry: false
+enable_otel_metrics: false
 file_interrogations_topic: file-interrogations
 file_upload_topic: file-uploads
 generate_correlation_id: true
@@ -44,9 +47,11 @@ kafka_ssl_cafile: ''
 kafka_ssl_certfile: ''
 kafka_ssl_keyfile: ''
 kafka_ssl_password: ''
+lease_duration_seconds: 1320
 log_format: null
 log_level: INFO
 log_traceback: true
+max_lease_hold_seconds: 259200
 migration_max_wait_sec: null
 migration_wait_sec: 10
 min_request_interval: 0.0
@@ -59,4 +64,6 @@ port: 8080
 service_instance_id: '1'
 service_name: fis
 timeout_keep_alive: 90
+times_claimed_warning_threshold: 5
+upload_box_priority_topic: upload-box-priority
 workers: 1
