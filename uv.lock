@@ -1328,7 +1328,7 @@ source = { editable = "services/fis" }
 dependencies = [
     { name = "crypt4gh" },
     { name = "ghga-event-schemas" },
-    { name = "ghga-service-commons", extra = ["api", "auth", "crypt", "transports"] },
+    { name = "ghga-service-commons", extra = ["api", "auth", "crypt", "metrics", "transports"] },
     { name = "hexkit", extra = ["akafka", "mongodb", "opentelemetry", "s3"] },
     { name = "httpx2" },
     { name = "hvac" },
@@ -1340,7 +1340,7 @@ dependencies = [
 requires-dist = [
     { name = "crypt4gh", specifier = ">=1.7" },
     { name = "ghga-event-schemas", editable = "libs/ghga-event-schemas" },
-    { name = "ghga-service-commons", extras = ["api", "auth", "crypt", "transports"], editable = "libs/ghga-service-commons" },
+    { name = "ghga-service-commons", extras = ["api", "auth", "crypt", "metrics", "transports"], editable = "libs/ghga-service-commons" },
     { name = "hexkit", extras = ["akafka", "s3", "mongodb", "opentelemetry"], editable = "libs/hexkit" },
     { name = "httpx2", specifier = ">=2.9" },
     { name = "hvac", specifier = ">=2" },

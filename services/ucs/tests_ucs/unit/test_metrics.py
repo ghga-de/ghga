@@ -28,8 +28,8 @@ pytestmark = pytest.mark.asyncio()
 
 
 @pytest.mark.parametrize("enabled", [True, False])
-async def test_file_secrets_gauge(monkeypatch: pytest.MonkeyPatch, enabled: bool):
-    """The event consumer reports the file secrets only when metrics are enabled."""
+async def test_file_uploads_gauge(monkeypatch: pytest.MonkeyPatch, enabled: bool):
+    """The event consumer reports the FileUploads only when metrics are enabled."""
     gauges: list[dict] = []
 
     @asynccontextmanager
@@ -41,7 +41,7 @@ async def test_file_secrets_gauge(monkeypatch: pytest.MonkeyPatch, enabled: bool
         return []
 
     @asynccontextmanager
-    async def fake_file_secret_counter(**kwargs):
+    async def fake_file_upload_counter(**kwargs):
         yield count
 
     @asynccontextmanager
@@ -49,7 +49,7 @@ async def test_file_secrets_gauge(monkeypatch: pytest.MonkeyPatch, enabled: bool
         yield AsyncMock()
 
     monkeypatch.setattr(inject, "refresh_gauge", fake_refresh_gauge)
-    monkeypatch.setattr(inject, "file_secret_counter", fake_file_secret_counter)
+    monkeypatch.setattr(inject, "file_upload_counter", fake_file_upload_counter)
     monkeypatch.setattr(inject.KafkaEventPublisher, "construct", fake_construct)
     monkeypatch.setattr(inject.KafkaEventSubscriber, "construct", fake_construct)
     config = get_config(enable_opentelemetry=enabled, enable_otel_metrics=enabled)
@@ -61,5 +61,5 @@ async def test_file_secrets_gauge(monkeypatch: pytest.MonkeyPatch, enabled: bool
         assert gauges == []
         return
     assert len(gauges) == 1
-    assert gauges[0]["name"] == "ucs.file_secrets"
+    assert gauges[0]["name"] == "ucs.file_uploads"
     assert gauges[0]["read"] is count

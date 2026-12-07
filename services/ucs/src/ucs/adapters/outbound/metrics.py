@@ -24,37 +24,41 @@ from ucs.constants import FILE_UPLOADS_COLLECTION
 
 
 @asynccontextmanager
-async def file_secret_counter(
+async def file_upload_counter(
     *, config: MongoDbConfig
 ) -> AsyncGenerator[Callable[[], Awaitable[list[GaugeReading]]]]:
-    """Yield a function that counts the FileUploads holding a secret ID, per storage
-    alias and state.
+    """Yield a function that counts the FileUploads per storage alias and state, and
+    by whether they hold a secret ID.
 
-    Each counted FileUpload refers to one file encryption secret in the EKSS, so the
-    sum is the number of secrets the service thinks exist. Only FileUploads with a
-    secret ID are counted, so a series goes absent rather than to 0.
+    Only stored FileUploads are counted, so a series goes absent rather than to 0 once
+    its last FileUpload moves on.
     """
     async with ConfiguredMongoClient(config=config) as client:
         collection = client[config.db_name][FILE_UPLOADS_COLLECTION]
 
         async def count() -> list[GaugeReading]:
-            # A deleted FileUpload keeps only its ID and metadata, so it never matches
+            # A deleted FileUpload keeps only its ID and metadata in the outbox
+            # collection, so it has no state; the secret ID refers to a file
+            # encryption secret in the EKSS
             per_state: list[dict] = [
-                {"$match": {"secret_id": {"$ne": None}}},
+                {"$match": {"state": {"$exists": True}}},
                 {
                     "$group": {
-                        "_id": {"alias": "$storage_alias", "state": "$state"},
+                        "_id": {
+                            "alias": "$storage_alias",
+                            "state": "$state",
+                            "has_secret": {"$eq": [{"$type": "$secret_id"}, "string"]},
+                        },
                         "n": {"$sum": 1},
                     }
                 },
             ]
             readings = []
             async for group in await collection.aggregate(per_state):
-                # The state tells the secrets of archived files from those of files
-                # that never reached the archive
                 attributes = {
                     "ghga.storage_alias": group["_id"]["alias"],
                     "ghga.file_upload.state": group["_id"]["state"],
+                    "ghga.file_upload.has_secret": group["_id"]["has_secret"],
                 }
                 readings.append(GaugeReading(value=group["n"], attributes=attributes))
             return readings

@@ -33,7 +33,7 @@ from ucs.adapters.inbound.fastapi_.http_authorization import (
 )
 from ucs.adapters.outbound.box_stats import MongoDbBoxStatsAggregator
 from ucs.adapters.outbound.dao import UploadDaoPublisherFactory, get_upload_activity_dao
-from ucs.adapters.outbound.metrics import file_secret_counter
+from ucs.adapters.outbound.metrics import file_upload_counter
 from ucs.adapters.outbound.s3 import S3Client
 from ucs.config import Config
 from ucs.constants import FILE_UPLOADS_COLLECTION
@@ -128,14 +128,14 @@ async def prepare_rest_app(
 
 
 @asynccontextmanager
-async def report_file_secrets(*, config: Config) -> AsyncGenerator[None]:
-    """Report the FileUploads holding a secret ID as the gauge `ucs.file_secrets`."""
+async def report_file_uploads(*, config: Config) -> AsyncGenerator[None]:
+    """Report the FileUploads per state as the gauge `ucs.file_uploads`."""
     async with (
-        file_secret_counter(config=config) as count,
+        file_upload_counter(config=config) as count,
         refresh_gauge(
-            name="ucs.file_secrets",
-            description="File encryption secrets the FileUploads refer to.",
-            unit="{secret}",
+            name="ucs.file_uploads",
+            description="FileUploads stored by the upload controller.",
+            unit="{file}",
             read=count,
         ),
     ):
@@ -161,7 +161,7 @@ async def prepare_event_subscriber(
         )
 
         async with (
-            report_file_secrets(config=config)
+            report_file_uploads(config=config)
             if config.enable_opentelemetry and config.enable_otel_metrics
             else nullcontext(),
             KafkaEventPublisher.construct(config=config) as dlq_publisher,
