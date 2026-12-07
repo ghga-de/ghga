@@ -188,6 +188,17 @@ class InterrogationReport(BaseModel):
         default=None,
         description="Conditional upon failure, contains reason for failure",
     )
+
+
+class InterrogationReportWithSecret(InterrogationReport):
+    """An InterrogationReport which might contain the file encryption secret.
+
+    This is the model expected by the HTTP API.
+    """
+
+    secret: SecretBytes | None = Field(
+        default=None, description="Encrypted file encryption secret"
+    )
     wall_time_seconds: NonNegativeFloat | None = Field(
         default=None,
         description=(
@@ -200,17 +211,6 @@ class InterrogationReport(BaseModel):
             "Seconds spent in each processing stage, summed over all file parts, if"
             + " DHFS sent it. Parts run concurrently, so the sum can exceed the wall time."
         ),
-    )
-
-
-class InterrogationReportWithSecret(InterrogationReport):
-    """An InterrogationReport which might contain the file encryption secret.
-
-    This is the model expected by the HTTP API.
-    """
-
-    secret: SecretBytes | None = Field(
-        default=None, description="Encrypted file encryption secret"
     )
 
     @model_validator(mode="after")
