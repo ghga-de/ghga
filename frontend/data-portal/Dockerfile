@@ -3,7 +3,7 @@
 # Define the non-dev base-image
 # Node stays on the LTS line; renovate.json5 bounds it and says when to move
 # renovate: track=node-base
-ARG NODE_BASE=26.13.1-alpine3.24
+ARG NODE_BASE=26.14.0-alpine3.24
 ARG BASE=dhi.io/node:${NODE_BASE}
 
 # BUILDER: a container to build the service dist directory
