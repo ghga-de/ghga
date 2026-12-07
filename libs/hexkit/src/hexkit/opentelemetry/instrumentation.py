@@ -76,12 +76,12 @@ def instrument_installed_libraries() -> None:
         instrumentor = instrumentor_class()
         conflict = get_dependency_conflicts(instrumentor.instrumentation_dependencies())
         if conflict:
-            if conflict.found or conflict.found_any:
+            if conflict.found:
                 logger.error(
                     "Not instrumenting '%s': installed version %s does not satisfy %s.",
                     class_name,
-                    conflict.found or conflict.found_any,
-                    conflict.required or conflict.required_any,
+                    conflict.found,
+                    conflict.required,
                 )
             else:
                 logger.debug(
