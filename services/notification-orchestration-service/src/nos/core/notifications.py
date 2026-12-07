@@ -145,6 +145,58 @@ Link to the Access Request in the Data Portal:
 """,
 )
 
+# One email to the DAC and the requester, with the helpdesk in blind copy. It does not
+# mention the helpdesk ticket, since the DAC and the requester should not see that
+# GHGA tracks the request in one. The data stewards own the wording.
+ACCESS_REQUEST_CREATED_TO_DAC = Notification(
+    "New Data Access Request for {dataset_id} – {full_user_name}"
+    " (DAR-ID: {request_id})",
+    """
+A new data access request has been submitted in the GHGA Data Portal for the dataset {dataset_id}.
+This message is addressed to both the requester and the responsible Data Access Committee (DAC), so that all further communication about the request can take place directly between you.
+
+Information for the requester
+-----------------------------
+The DAC evaluates your request and may contact you with questions.
+Please allow at least four weeks for the evaluation.
+GHGA is not involved in the evaluation.
+
+Information for the DAC
+-----------------------
+Please evaluate the request and reply to this email with:
+- your decision
+- the expiration date of the approval
+- the name of the approved requester
+- confirmation that you verified the requester through the IVA given below
+
+If you need help regarding the GHGA Data Portal, please see our documentation at https://docs.ghga.de/ or write to {helpdesk_email}.
+
+Access request details
+----------------------
+Request ID: {request_id}
+Dataset ID: {dataset_id}
+Dataset title: {dataset_title}
+DAC: {dac_alias}
+
+{form_answers}
+""",
+)
+
+
+def name_with_title(*, name: str, title: str | None) -> str:
+    """Put the academic title, if any, in front of a user's name."""
+    return f"{title} {name}" if title else name
+
+
+def dac_email_greeting_name(*, full_user_name: str, dac_alias: str) -> str:
+    """Name both addressees of the email to the DAC for the greeting.
+
+    The notification service greets one recipient name, so this joins the requester
+    and the DAC into one.
+    """
+    return f"{full_user_name} and members of the {dac_alias}"
+
+
 # Services store a day without a time as the start of that day in this time zone
 LOCAL_TIME_ZONE = ZoneInfo("Europe/Berlin")
 
@@ -230,13 +282,14 @@ def _optional_paragraph(text: str | None) -> Paragraph | None:
     return Paragraph(text) if text else None
 
 
-def form_answers(
+def form_answers(  # noqa: PLR0913
     *,
     access_request: AccessRequestDetails,
     form: AccessRequestForm,
     full_user_name: str,
     email: str,
     ls_login_id: str | None = None,
+    requester_heading: str = "You",
 ) -> str:
     """List the answers to the access request form in plain text, section by section.
 
@@ -244,6 +297,8 @@ def form_answers(
     the access period are not part of the form object but are answers in the form.
     The LS Login ID is not an answer; it is shown when NOS knows it, and users stored
     before the user event carried it have none.
+    The first section is headed `requester_heading`: "You" as in the form, or another
+    heading where the email is not addressed to the requester alone.
     """
     requester = form.requester
     project = form.project
@@ -253,7 +308,7 @@ def form_answers(
     investigator = requester.responsible_investigator
     sections = [
         _section(
-            "You",
+            requester_heading,
             [
                 ("Name", full_user_name),
                 ("LS Login ID", ls_login_id),

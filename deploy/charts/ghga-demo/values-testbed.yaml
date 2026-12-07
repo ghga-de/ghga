@@ -132,3 +132,9 @@ data-portal:
     oidc_client_id: test-client
     oidc_use_discovery: true
     oidc_account_url: http://localhost/api/op.test
+
+# NOS sends a new request to the DAC, the requester and the helpdesk, which features
+# 400 and 503 expect
+nos:
+  config:
+    notify_dac_on_access_request: true

@@ -148,8 +148,13 @@ class TokenGenerator:
 
     def get_email(self, full_name: str) -> str:
         """Get the email address of the user with the given full name."""
+        # The addresses the demo chart configures, and the DAC of the test datasets
         if full_name == "Central Data Steward":
             return "central@test.dev"
+        if full_name == "Helpdesk":
+            return "helpdesk@test.dev"
+        if full_name == "Data Access Committee":
+            return "dac_institute_a@dac.dac"
         name = self.split_title(full_name)[1].lower().replace(" ", ".")
         return f"{name}@{self.user_domain}"
 

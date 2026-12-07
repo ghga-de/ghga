@@ -403,7 +403,7 @@
   // kafka-map-data:start
   // Generated from docs/architecture/kafka-cascades.yaml by scripts/kafka_map.py.
   // Edit the YAML and run `just kafka-map`; do not edit this block.
-  var META = { "updated": "2026-11-25", "topics": 24, "entrypoints": 24 };
+  var META = { "updated": "2026-12-02", "topics": 24, "entrypoints": 24 };
 
   var SVC = {
     "MASS": "metadata search & access service",
@@ -1412,7 +1412,14 @@
             "e": { "tp": "access-requests", "ty": "upserted", "k": "outbox" },
             "s": "NOS",
             "a": "stores the request and emits the created-notifications",
+            "cond": "with notify_dac_on_access_request and a form, only the email to the DAC; otherwise the confirmation and the notice",
             "kids": [
+              {
+                "e": { "tp": "notifications", "ty": "email_notification", "k": "plain" },
+                "s": "NS",
+                "a": "sends the request to the DAC, the requester in copy and the helpdesk in blind copy",
+                "term": true
+              },
               {
                 "e": { "tp": "notifications", "ty": "email_notification", "k": "plain" },
                 "s": "NS",

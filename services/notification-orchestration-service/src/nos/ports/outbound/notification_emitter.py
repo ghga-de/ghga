@@ -27,10 +27,21 @@ class NotificationEmitterPort(ABC):
     """Emits notification events."""
 
     @abstractmethod
-    async def email_notify(
-        self, *, email: str, full_name: str, notification: Notification
+    async def email_notify(  # noqa: PLR0913
+        self,
+        *,
+        email: str,
+        full_name: str,
+        notification: Notification,
+        cc: list[str] | None = None,
+        bcc: list[str] | None = None,
+        reply_to: str | None = None,
     ) -> None:
-        """Send notification to the specified email address."""
+        """Send notification to the specified email address.
+
+        Copies go to the addresses in `cc` and blind copies to those in `bcc`.
+        Replies go to `reply_to` instead of the sender, if it is given.
+        """
         ...
 
     @abstractmethod

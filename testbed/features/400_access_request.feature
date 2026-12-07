@@ -16,16 +16,19 @@ Feature: 320 Access Request
 
     When "Dr. John Doe" requests access to the test dataset "DS_A"
     Then the response status code is "201"
-    And "Access Request Created" email was sent to "Central Data Steward"
+    And "Access Request To DAC" email was sent to "Data Access Committee"
+    And the email has "Dr. John Doe" in copy and the helpdesk in blind copy and as reply address
     And the email lists the form answers
-    And "Access Request Registered" email was sent to "Dr. John Doe"
 
   Scenario: Requesting access to the dataset B
 
     When "Dr. John Doe" requests access to the test dataset "DS_B"
     Then the response status code is "201"
-    And "Access Request Created" email was sent to "Central Data Steward"
-    And "Access Request Registered" email was sent to "Dr. John Doe"
+    And "Access Request To DAC" email was sent to "Data Access Committee"
+    And the email has "Dr. John Doe" in copy and the helpdesk in blind copy and as reply address
+    # NOS would have sent the emails for dataset A before the request for dataset B
+    And no "Access Request Created" email was sent
+    And no "Access Request Registered" email was sent
 
   Scenario: Viewing the pending access requests
 
