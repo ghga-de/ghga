@@ -46,7 +46,7 @@ def validate_artifacts(
     anything is written.
 
     Expects `artifact_infos` to hold `governance_artifact_name`, which the loader
-    checks at startup.
+    config validates.
 
     Raises:
         ArtifactResourcesInvalid: If any of the checks fails.

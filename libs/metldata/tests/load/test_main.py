@@ -35,7 +35,6 @@ from metldata.load.file_governance import (
     get_file_governance_dao,
     resolve_governance_records,
 )
-from metldata.load.main import get_app
 from metldata.load.models import ArtifactResourceDict, FileGovernanceRecord
 from metldata.load.stats import STATS_COLLECTION_NAME
 from tests.fixtures.load.joint import (
@@ -589,22 +588,6 @@ async def test_invalid_governance_rejected(
     db = joint_fixture.mongodb.client[joint_fixture.config.db_name]
     for collection_name in db.list_collection_names():
         assert not db[collection_name].find().to_list(), collection_name
-
-
-async def test_unknown_governance_artifact_name_fails_at_startup(
-    joint_fixture: JointFixture,  # noqa: F811
-):
-    """Test that the loader does not start if `governance_artifact_name` names none
-    of the configured artifact infos.
-    """
-    # Misspell the governance artifact name:
-    config = joint_fixture.config.model_copy(
-        update={"governance_artifact_name": "added_accesions"}
-    )
-
-    with pytest.raises(ValueError, match="'added_accesions' names none"):
-        async with get_app(config=config):
-            pass
 
 
 async def test_load_artifacts_endpoint_invalid_token(

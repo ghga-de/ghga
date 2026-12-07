@@ -3,6 +3,205 @@
 artifact_infos:
   [
     {
+      "name": "added_accessions",
+      "description": "added_accessions",
+      "resource_classes":
+        {
+          "Analysis":
+            {
+              "name": "Analysis",
+              "description": "An Analysis is a data transformation that transforms input data to output data.",
+              "anchor_point":
+                {
+                  "target_class": "Analysis",
+                  "identifier_slot": "accession",
+                  "root_slot": "analyses",
+                },
+              "json_schema": {},
+            },
+          "AnalysisMethod":
+            {
+              "name": "AnalysisMethod",
+              "description": "An Analysis Method captures the workflow steps that were performed to analyze data obtained from an Experiment.",
+              "anchor_point":
+                {
+                  "target_class": "AnalysisMethod",
+                  "identifier_slot": "accession",
+                  "root_slot": "analysis_methods",
+                },
+              "json_schema": {},
+            },
+          "AnalysisMethodSupportingFile":
+            {
+              "name": "AnalysisMethodSupportingFile",
+              "description": "An Analysis Method Supporting File is a File that contains additional information relevant for the Analysis Method, such as (unstructured) protocols or task descriptions.",
+              "anchor_point":
+                {
+                  "target_class": "AnalysisMethodSupportingFile",
+                  "identifier_slot": "accession",
+                  "root_slot": "analysis_method_supporting_files",
+                },
+              "json_schema": {},
+            },
+          "DataAccessCommittee":
+            {
+              "name": "DataAccessCommittee",
+              "description": "A group of members that are delegated to grant access to one or more datasets after ensuring the criteria for data sharing has been met,  and request for data use does not raise ethical and/or legal concerns.",
+              "anchor_point":
+                {
+                  "target_class": "DataAccessCommittee",
+                  "identifier_slot": "accession",
+                  "root_slot": "data_access_committees",
+                },
+              "json_schema": {},
+            },
+          "DataAccessPolicy":
+            {
+              "name": "DataAccessPolicy",
+              "description": "A Data Access Policy specifies under which circumstances, legal or otherwise, a user can have access to one or more Datasets belonging to one or more Studies.",
+              "anchor_point":
+                {
+                  "target_class": "DataAccessPolicy",
+                  "identifier_slot": "accession",
+                  "root_slot": "data_access_policies",
+                },
+              "json_schema": {},
+            },
+          "Dataset":
+            {
+              "name": "Dataset",
+              "description": "A Dataset is a collection of Files that is prepared for distribution and is tied to a Data Access Policy.",
+              "anchor_point":
+                {
+                  "target_class": "Dataset",
+                  "identifier_slot": "accession",
+                  "root_slot": "datasets",
+                },
+              "json_schema": {},
+            },
+          "Experiment":
+            {
+              "name": "Experiment",
+              "description": "An Experiment is an investigation that consists of a coordinated set of actions and observations designed to generate data with the goal of verifying, falsifying, or establishing the validity of a hypothesis.",
+              "anchor_point":
+                {
+                  "target_class": "Experiment",
+                  "identifier_slot": "accession",
+                  "root_slot": "experiments",
+                },
+              "json_schema": {},
+            },
+          "ExperimentMethod":
+            {
+              "name": "ExperimentMethod",
+              "description": "The Experiment Method captures technical metadata describing the parameters used to generate output from the Sample.",
+              "anchor_point":
+                {
+                  "target_class": "ExperimentMethod",
+                  "identifier_slot": "accession",
+                  "root_slot": "experiment_methods",
+                },
+              "json_schema": {},
+            },
+          "ExperimentMethodSupportingFile":
+            {
+              "name": "ExperimentMethodSupportingFile",
+              "description": "An Experiment Method Supporting File is a File that contains additional information relevant for the Experiment Method, such as (unstructured) protocols.",
+              "anchor_point":
+                {
+                  "target_class": "ExperimentMethodSupportingFile",
+                  "identifier_slot": "accession",
+                  "root_slot": "experiment_method_supporting_files",
+                },
+              "json_schema": {},
+            },
+          "Individual":
+            {
+              "name": "Individual",
+              "description": "An Individual is a Person who is participating in a Study.",
+              "anchor_point":
+                {
+                  "target_class": "Individual",
+                  "identifier_slot": "accession",
+                  "root_slot": "individuals",
+                },
+              "json_schema": {},
+            },
+          "IndividualSupportingFile":
+            {
+              "name": "IndividualSupportingFile",
+              "description": "An Individual Supporting File is a File that contains additional information relevant for the Individual, such as ped-files, phenopackets or imaging data.",
+              "anchor_point":
+                {
+                  "target_class": "IndividualSupportingFile",
+                  "identifier_slot": "accession",
+                  "root_slot": "individual_supporting_files",
+                },
+              "json_schema": {},
+            },
+          "ProcessDataFile":
+            {
+              "name": "ProcessDataFile",
+              "description": "A Process Data File is a File that contains data produced by an Analysis or workflow.",
+              "anchor_point":
+                {
+                  "target_class": "ProcessDataFile",
+                  "identifier_slot": "accession",
+                  "root_slot": "process_data_files",
+                },
+              "json_schema": {},
+            },
+          "Publication":
+            {
+              "name": "Publication",
+              "description": "A Publication represents an article that is published. The minimum expectation is that the publication has a valid DOI.",
+              "anchor_point":
+                {
+                  "target_class": "Publication",
+                  "identifier_slot": "accession",
+                  "root_slot": "publications",
+                },
+              "json_schema": {},
+            },
+          "ResearchDataFile":
+            {
+              "name": "ResearchDataFile",
+              "description": "A Research Data File is a File that contains raw data originating from an Experiment.",
+              "anchor_point":
+                {
+                  "target_class": "ResearchDataFile",
+                  "identifier_slot": "accession",
+                  "root_slot": "research_data_files",
+                },
+              "json_schema": {},
+            },
+          "Sample":
+            {
+              "name": "Sample",
+              "description": "A Sample is a limited quantity of something to be used for testing, analysis, inspection, investigation, demonstration, or trial use.  It is prepared from a Biospecimen.",
+              "anchor_point":
+                {
+                  "target_class": "Sample",
+                  "identifier_slot": "accession",
+                  "root_slot": "samples",
+                },
+              "json_schema": {},
+            },
+          "Study":
+            {
+              "name": "Study",
+              "description": "A Study is an experimental investigation of a particular phenomenon. It involves a detailed examination and analysis of a subject to learn more about the phenomenon being studied.",
+              "anchor_point":
+                {
+                  "target_class": "Study",
+                  "identifier_slot": "accession",
+                  "root_slot": "studies",
+                },
+              "json_schema": {},
+            },
+        },
+    },
+    {
       "name": "embedded_restricted",
       "description": "embedded_restricted",
       "resource_classes":

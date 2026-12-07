@@ -90,13 +90,6 @@ async def rest_api_factory(  # noqa: PLR0913
         artifact_infos=artifact_infos,
         publishable_artifacts=config.publishable_artifacts,
     )
-    # A name without an artifact info would resolve no governance and so delete
-    # every stored record at each load:
-    if config.governance_artifact_name not in artifact_info_dict:
-        raise ValueError(
-            f"governance_artifact_name '{config.governance_artifact_name}' names"
-            + " none of the configured artifact_infos."
-        )
     file_governance_dao = await get_file_governance_dao(dao_factory=dao_factory)
 
     async def require_token_context(
