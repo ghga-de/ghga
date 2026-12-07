@@ -27,6 +27,8 @@ import { MatInputModule } from '@angular/material/input';
 import { catchError, debounceTime, map, Observable, of, switchMap } from 'rxjs';
 import { Institution, RorOrganization } from '../../models/ror';
 import { cleanRorQuery, MIN_ROR_QUERY_LENGTH, RorService } from '../../services/ror';
+import { ExternalLink } from '../../ui/external-link/external-link';
+import { FieldHelp } from '../../ui/field-help/field-help';
 
 /** Wait this long after the last key stroke before asking ROR */
 const DEBOUNCE_MS = 250;
@@ -43,7 +45,13 @@ type Suggestions = RorOrganization[] | 'unreachable' | undefined;
 @Component({
   selector: 'app-institution-picker',
   host: { class: 'block' },
-  imports: [MatAutocompleteModule, MatFormFieldModule, MatInputModule],
+  imports: [
+    ExternalLink,
+    FieldHelp,
+    MatAutocompleteModule,
+    MatFormFieldModule,
+    MatInputModule,
+  ],
   templateUrl: './institution-picker.html',
 })
 export class InstitutionPicker implements FormValueControl<Institution> {
@@ -54,6 +62,9 @@ export class InstitutionPicker implements FormValueControl<Institution> {
 
   /** The label of the field */
   label = input('Institution');
+
+  /** A help text for the field, shown behind a "?" button; lines starting with "- " become a list */
+  help = input<readonly string[]>();
 
   /** Validation errors from the parent form */
   errors = input<readonly ValidationError.WithOptionalFieldTree[]>([]);

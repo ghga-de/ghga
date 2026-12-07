@@ -57,6 +57,7 @@ import {
   FRIENDLY_DATE_FORMAT,
 } from '@app/shared/utils/date-formats';
 import { html } from '@app/shared/utils/html';
+import { AccessRequestFormAnswers } from '../access-request-form-answers/access-request-form-answers';
 import { AccessRequestDurationEdit } from '../access-request-duration-edit/access-request-duration-edit';
 import { interval, map } from 'rxjs';
 import { AccessRequestFieldEdit } from '../access-request-field-edit/access-request-field-edit';
@@ -88,6 +89,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
     ExternalLink,
     RouterLink,
     AccessRequestDurationEdit,
+    AccessRequestFormAnswers,
   ],
   providers: [IvaTypePipe, CommonDatePipe],
   templateUrl: './access-request-manager-detail.html',

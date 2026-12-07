@@ -96,3 +96,34 @@ test('requests access to a dataset with the form', async ({ loggedInPage: page }
     page.getByText('Your access request has been submitted successfully.'),
   ).toBeVisible();
 });
+
+test('copies the answers of an earlier request and explains the fields', async ({
+  loggedInPage: page,
+}) => {
+  await page.goto(`/dataset/${DATASET_ID}/request-access`);
+  const main = page.locator('main');
+
+  // the earlier request comes from the user's requests in the mocked access request service
+  const reuse = main.getByRole('region', { name: 'Reuse an earlier request' });
+  await expect(reuse).toContainText('You asked for GHGAD12345678901235');
+  await reuse.getByRole('button', { name: 'Copy answers' }).click();
+  await expect(reuse).toContainText('Copied from your request');
+  await expect(main.getByRole('combobox', { name: 'Institution' })).toHaveValue(
+    'German Cancer Research Center',
+  );
+  await expect(main.getByRole('textbox', { name: 'Street and number' })).toHaveValue(
+    'Im Neuenheimer Feld 280',
+  );
+  await expect(main.getByRole('textbox', { name: 'Project title' })).toHaveValue('');
+
+  // the help opens in an overlay next to the field and closes on Escape
+  const help = main.getByRole('button', {
+    name: 'About this field: Street and number',
+  });
+  await help.click();
+  const note = page.getByRole('note');
+  await expect(note).toContainText('not your home address');
+  await page.keyboard.press('Escape');
+  await expect(note).toHaveCount(0);
+  await expect(help).toBeFocused();
+});
