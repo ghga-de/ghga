@@ -23,14 +23,9 @@ from ghga_service_commons.utils.accessions import (
     STUDY_PID_PREFIX,
 )
 from ghga_service_commons.utils.utc_dates import now_as_utc
-from metldata.accession_registry.accession_registry_utils import (
-    find_unused_pid,
-    generate_random_block,
-)
+from metldata.accession_registry.accession_registry_utils import choose_unused_pid
 from metldata.accession_registry.accession_store import AccessionStore
 from metldata.model_utils.config import ModelClassesConfig
-
-MAX_RANDOM_ATTEMPTS = 100
 
 
 class AccessionRegistry:
@@ -54,25 +49,6 @@ class AccessionRegistry:
         """Compose the dataset PID '{study_pid}.DS.XXX'."""
         return f"{study_pid}.{DATASET_PID_PREFIX}.{random_block}"
 
-    def _choose_unused_study_random_block(self, *, year: str) -> str:
-        """Pick a random block of a study PID still unused in the given year.
-
-        Raises:
-            AccessionGenerationError: If every study PID root of the year is taken.
-        """
-        random_block = find_unused_pid(
-            alphabet=BASE32_ALPHABET,
-            random_block_length=RANDOM_BLOCK_LENGTH,
-            compose=lambda random_block: random_block,
-            used_pids=self._accession_store.get_random_blocks(year=year),
-        )
-        if random_block is None:
-            raise self.AccessionGenerationError(
-                f"All study PIDs of the year '{year}' are in use."
-            )
-
-        return random_block
-
     def generate_study_accession(self) -> str:
         """Generate and register the PID 'PREFIX.YY.XXX.1' of a new study lineage.
 
@@ -85,44 +61,21 @@ class AccessionRegistry:
         # fixed once, so a call crossing midnight on New Year's Eve stays in one year
         year = now_as_utc().strftime("%y")
 
-        for _ in range(MAX_RANDOM_ATTEMPTS):
-            random_block = generate_random_block(BASE32_ALPHABET, RANDOM_BLOCK_LENGTH)
-            try:
-                self._accession_store.save(year=year, random_block=random_block)
-            except AccessionStore.AccessionAlreadyExistsError:
-                continue
+        random_block = choose_unused_pid(
+            alphabet=BASE32_ALPHABET,
+            random_block_length=RANDOM_BLOCK_LENGTH,
+            compose=lambda random_block: random_block,
+            used_pids=self._accession_store.get_random_blocks(year=year),
+        )
+        if random_block is None:
+            raise self.AccessionGenerationError(
+                f"All study PIDs of the year '{year}' are in use."
+            )
 
-            root = self._compose_study_pid_root(year=year, random_block=random_block)
-            return f"{root}.1"
-
-        random_block = self._choose_unused_study_random_block(year=year)
         self._accession_store.save(year=year, random_block=random_block)
         root = self._compose_study_pid_root(year=year, random_block=random_block)
 
         return f"{root}.1"
-
-    def _choose_unused_dataset_pid(
-        self, *, study_pid: str, used_accessions: set[str]
-    ) -> str:
-        """Pick a dataset PID still unused in the given study.
-
-        Raises:
-            AccessionGenerationError: If every dataset PID of the study is taken.
-        """
-        dataset_pid = find_unused_pid(
-            alphabet=BASE32_ALPHABET,
-            random_block_length=RANDOM_BLOCK_LENGTH,
-            compose=lambda random_block: self._compose_dataset_pid(
-                study_pid=study_pid, random_block=random_block
-            ),
-            used_pids=used_accessions,
-        )
-        if dataset_pid is None:
-            raise self.AccessionGenerationError(
-                f"All dataset PIDs of the study '{study_pid}' are in use."
-            )
-
-        return dataset_pid
 
     def generate_dataset_accession(
         self, *, study_pid: str, used_accessions: set[str]
@@ -141,17 +94,20 @@ class AccessionRegistry:
         # lineage. Neither is done yet: every revision draws fresh random blocks,
         # checked only against the datasets of the same revision.
         # For (2), the store will have to keep every dataset block of the lineage.
-        for _ in range(MAX_RANDOM_ATTEMPTS):
-            random_block = generate_random_block(BASE32_ALPHABET, RANDOM_BLOCK_LENGTH)
-            dataset_pid = self._compose_dataset_pid(
+        dataset_pid = choose_unused_pid(
+            alphabet=BASE32_ALPHABET,
+            random_block_length=RANDOM_BLOCK_LENGTH,
+            compose=lambda random_block: self._compose_dataset_pid(
                 study_pid=study_pid, random_block=random_block
-            )
-            if dataset_pid not in used_accessions:
-                return dataset_pid
-
-        return self._choose_unused_dataset_pid(
-            study_pid=study_pid, used_accessions=used_accessions
+            ),
+            used_pids=used_accessions,
         )
+        if dataset_pid is None:
+            raise self.AccessionGenerationError(
+                f"All dataset PIDs of the study '{study_pid}' are in use."
+            )
+
+        return dataset_pid
 
     def is_study_class(self, class_name: str) -> bool:
         """Tell whether the given class is the one whose entity takes the study PID."""
