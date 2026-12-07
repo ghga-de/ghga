@@ -19,6 +19,8 @@ const mockConfig = {
   rts_url: '/test/rts',
   wps_url: '/test/wps',
   wkvs_url: null,
+  ror_url: 'https://api.ror.org/v2/',
+  ror_client_id: null,
   ribbon_text: 'Test ribbon text',
   max_facet_options: 12,
   access_upfront_max_days: 180,
@@ -77,6 +79,11 @@ describe('ConfigService', () => {
 
   it('should provide the default Well-Known Value Service URL', () => {
     expect(service.wkvsUrl).toBe('/.well-known');
+  });
+
+  it('should provide the ROR API URL without a client ID by default', () => {
+    expect(service.rorUrl).toBe('https://api.ror.org/v2');
+    expect(service.rorClientId).toBeUndefined();
   });
 
   it('should provide the OIDC client ID', () => {

@@ -70,6 +70,17 @@ export const routes: Routes = [
   },
   // routes that need user authentication
   {
+    path: 'dataset/:id/request-access',
+    canActivate: [() => inject(AuthService).guardAuthenticated()],
+    canDeactivate: [pendingEditsGuard],
+    loadComponent: () =>
+      import('./access-requests/features/new-access-request/new-access-request').then(
+        (m) => m.NewAccessRequest,
+      ),
+    title: 'Request Access',
+    data: { transition: 'detail' },
+  },
+  {
     path: 'account',
     canActivate: [() => inject(AuthService).guardAuthenticated()],
     loadComponent: () =>

@@ -5,6 +5,7 @@
  */
 
 import { Iva } from '@app/ivas/models/iva';
+import { Institution } from '@app/shared/models/ror';
 
 /**
  * The status of an access request.
@@ -81,15 +82,132 @@ export interface AccessRequest {
   ticket_id: null | string;
   internal_note: null | string;
   note_to_requester: null | string;
+  form?: AccessRequestForm | null;
 }
 
-export interface AccessRequestDetailData {
-  datasetID: string;
+/**
+ * The primary purpose of the research, as a Data Use Ontology (DUO) code
+ */
+export enum ResearchPurpose {
+  DS = 'DS',
+  HMB = 'HMB',
+  POA = 'POA',
+  MDS = 'MDS',
+  OTHER = 'OTHER',
+}
+
+export const ResearchPurposeLabel: Record<ResearchPurpose, string> = {
+  [ResearchPurpose.DS]: 'Research on a specific disease',
+  [ResearchPurpose.HMB]: 'Health, medical or biomedical research',
+  [ResearchPurpose.POA]: 'Population or ancestry research',
+  [ResearchPurpose.MDS]: 'Methods or tool development',
+  [ResearchPurpose.OTHER]: 'Other',
+};
+
+/**
+ * The status of the ethics approval of the project
+ */
+export enum EthicsStatus {
+  approved = 'approved',
+  applied = 'applied',
+  not_required = 'not_required',
+}
+
+export const EthicsStatusLabel: Record<EthicsStatus, string> = {
+  [EthicsStatus.approved]: 'Approved',
+  [EthicsStatus.applied]: 'Applied for',
+  [EthicsStatus.not_required]: 'Not required in my jurisdiction',
+};
+
+/**
+ * Where the data will be stored, decrypted and analysed
+ */
+export enum DataLocation {
+  hpc = 'hpc',
+  workstation = 'workstation',
+  cloud = 'cloud',
+  other = 'other',
+}
+
+export const DataLocationLabel: Record<DataLocation, string> = {
+  [DataLocation.hpc]: 'Institutional HPC or server',
+  [DataLocation.workstation]: 'Workstation',
+  [DataLocation.cloud]: 'Cloud',
+  [DataLocation.other]: 'Other',
+};
+
+export interface ContactPerson {
+  name: string;
   email: string;
-  description: string;
-  fromDate: Date | undefined;
-  untilDate: Date | undefined;
-  userId: string;
+}
+
+export interface AccessRequestRequester {
+  institution: Institution;
+  department: string | null;
+  street: string;
+  postcode: string;
+  city: string;
+  country: string;
+  is_responsible_investigator: boolean;
+  responsible_investigator: ContactPerson | null;
+  orcid: string | null;
+}
+
+export interface AccessRequestProject {
+  title: string;
+  aims: string;
+  analysis: string;
+  keywords: string[];
+  lay_summary: string;
+  reporting_consent: boolean;
+  purpose: ResearchPurpose;
+  purpose_details: string | null;
+  disease: string | null;
+  commercial: boolean;
+}
+
+export interface AccessRequestEthics {
+  status: EthicsStatus;
+  committee: string | null;
+  approval_date: string | null;
+  reference: string | null;
+  reason_not_required: string | null;
+}
+
+export interface AccessRequestDataHandling {
+  location: DataLocation;
+  cloud_provider: string | null;
+  cloud_region: string | null;
+  environment: string;
+  security_confirmed: boolean;
+  has_data_protection_concept: boolean;
+  dpo: ContactPerson;
+  it_security: { name: string | null; email: string };
+}
+
+/**
+ * The answers to the access request form
+ */
+export interface AccessRequestForm {
+  version: number;
+  requester: AccessRequestRequester;
+  project: AccessRequestProject;
+  ethics: AccessRequestEthics;
+  data_handling: AccessRequestDataHandling;
+}
+
+/**
+ * The data sent to create an access request
+ */
+export interface AccessRequestCreationData {
+  user_id: string;
+  iva_id: string;
+  dataset_id: string;
+  email: string;
+  request_text: string;
+  access_starts: string;
+  access_ends: string;
+  form: AccessRequestForm;
 }
 
 export interface AccessRequestFilter {
