@@ -13,7 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""General testing utilities"""
+"""Governance artifact info and artifact for the loader's governance tests."""
 
 import json
 
