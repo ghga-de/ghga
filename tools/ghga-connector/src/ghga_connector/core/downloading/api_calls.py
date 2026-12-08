@@ -196,7 +196,7 @@ class DownloadClient:
         Returns a tuple containing the starting position and bytes.
 
         Raises:
-            RangeIgnoredError: if the storage returns other bytes than the range.
+            RangeIgnoredError: if the storage returns other bytes than the requested range.
         """
         headers = httpx2.Headers(
             {
