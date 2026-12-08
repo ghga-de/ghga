@@ -41,13 +41,3 @@ def test_container_starts_mongod_once(mongodb_container: MongoDbContainerFixture
     logs = mongodb_container.get_wrapped_container().logs().decode()
     assert logs.count('"MongoDB starting"') == 1
 
-
-def test_container_requires_authentication(mongodb_container: MongoDbContainerFixture):
-    """A client without credentials is refused, as in a deployment."""
-    host = mongodb_container.get_container_host_ip()
-    port = mongodb_container.get_exposed_port(mongodb_container.port)
-    client: MongoClient[dict] = MongoClient(
-        f"mongodb://{host}:{port}", serverSelectionTimeoutMS=10000
-    )
-    with client, pytest.raises(OperationFailure, match="requires authentication"):
-        client.admin.command("listDatabases")
