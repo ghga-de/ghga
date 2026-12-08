@@ -6,7 +6,7 @@
 
 import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { inject, Service } from '@angular/core';
-import { map, Observable, of } from 'rxjs';
+import { map, Observable, of, switchMap } from 'rxjs';
 import { RorItem, RorName, RorOrganization, RorSearchResponse } from '../models/ror';
 import { ConfigService } from './config';
 
@@ -26,6 +26,67 @@ export function cleanRorQuery(query: string): string {
     .replace(/[+\-=&|<>!(){}[\]^"~*?:\\/]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+/**
+ * What marks an organization as large and well known, since ROR records no size
+ *
+ * ROR returns 20 organizations in the order of its score, and all names that start with
+ * a typed word score alike. Each of these adds to the score, without excluding anything,
+ * so that the large organizations are among the 20 that are sorted here.
+ */
+const SIGNS_OF_SIZE = [
+  'types:education',
+  'types:funder',
+  'external_ids.type:fundref',
+  'external_ids.type:wikidata',
+  'external_ids.type:isni',
+  'links.type:wikipedia',
+];
+
+/**
+ * Build the query for the organizations whose names have a word starting with each typed word
+ *
+ * The plain `query` of ROR matches whole words only, so it finds nothing while a word is
+ * still being typed, and it takes any one of the words as a match.
+ * @param cleaned - the text as typed, without the characters of the query syntax
+ * @returns the query in the syntax of the `query.advanced` parameter
+ */
+export function rorNameQuery(cleaned: string): string {
+  // in lower case no word reads as one of the operators AND, OR and NOT
+  const words = cleaned.toLowerCase().split(' ');
+  // the whole word next to the prefix makes ROR list the names with exactly that word first
+  const names = words.map((word) => `(${word} OR ${word}*)`).join(' AND ');
+  // naming the status in a query lifts the limit of ROR to active organizations, so set it
+  // again; the first alternative holds for all of them, which keeps the rest optional
+  const size = ['status:active', ...SIGNS_OF_SIZE].join(' OR ');
+  return `names.value:(${names}) AND status:active AND (${size})`;
+}
+
+/**
+ * Estimate how large an organization is
+ *
+ * A large organization has more related organizations, such as institutes and hospitals,
+ * and more identifiers in other registries.
+ * @param item - the organization as returned by ROR
+ * @returns a number that is higher for a larger organization
+ */
+function prominence(item: RorItem): number {
+  return (item.relationships?.length ?? 0) + (item.external_ids?.length ?? 0);
+}
+
+/**
+ * Compare two organizations for the order of the suggestions
+ *
+ * Companies come last, however large, since requesters mostly work at research
+ * organizations; within both groups the larger ones come first.
+ * @param a - an organization as returned by ROR
+ * @param b - another one
+ * @returns a negative number if the first one comes first
+ */
+function bySuggestionOrder(a: RorItem, b: RorItem): number {
+  const company = (item: RorItem) => Number(item.types?.includes('company') ?? false);
+  return company(a) - company(b) || prominence(b) - prominence(a);
 }
 
 /**
@@ -85,25 +146,43 @@ export class RorService {
 
   /**
    * Search ROR for organizations matching the query
+   *
+   * The organizations whose names have a word starting with each typed word come with
+   * the larger ones first and companies last. If there are none, as for a name typed
+   * together with its city or misspelled, the plain search of ROR decides, in its own order.
    * @param query - the text as typed
    * @returns the best matches, none if the query is too short
    */
   search(query: string): Observable<RorOrganization[]> {
     const cleaned = cleanRorQuery(query);
     if (cleaned.length < MIN_ROR_QUERY_LENGTH) return of([]);
+    return this.#fetch({ 'query.advanced': rorNameQuery(cleaned) }).pipe(
+      // the sort is stable, so the order of ROR decides between equally large ones
+      map((items) => [...items].sort(bySuggestionOrder)),
+      switchMap((items) =>
+        items.length ? of(items) : this.#fetch({ query: cleaned }),
+      ),
+      map((items) =>
+        items
+          .slice(0, MAX_ROR_SUGGESTIONS)
+          .map((item) => rorItemToOrganization(item, cleaned)),
+      ),
+    );
+  }
+
+  /**
+   * Fetch the first page of organizations that ROR finds
+   * @param params - the query parameters
+   * @returns the organizations in the order of ROR
+   */
+  #fetch(params: Record<string, string>): Observable<RorItem[]> {
     const clientId = this.#config.rorClientId;
     const headers = clientId ? new HttpHeaders({ 'Client-Id': clientId }) : undefined;
     return this.#http
       .get<RorSearchResponse>(`${this.#config.rorUrl}/organizations`, {
-        params: { query: cleaned },
+        params,
         headers,
       })
-      .pipe(
-        map((response) =>
-          (response.items ?? [])
-            .slice(0, MAX_ROR_SUGGESTIONS)
-            .map((item) => rorItemToOrganization(item, cleaned)),
-        ),
-      );
+      .pipe(map((response) => response.items ?? []));
   }
 }
