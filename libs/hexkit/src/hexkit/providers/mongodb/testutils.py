@@ -19,6 +19,7 @@
 Please note, only use for testing purposes.
 """
 
+import json
 from collections.abc import AsyncGenerator, Generator
 from dataclasses import dataclass
 
@@ -92,9 +93,36 @@ class MongoDbFixture:
 
 
 class MongoDbContainerFixture(MongoDbContainer):
-    """MongoDB test container with MongoDB configuration."""
+    """MongoDB test container with MongoDB configuration.
+
+    The server enforces authentication, and the root user is created here rather
+    than by the image. Given root credentials, the image starts a temporary mongod
+    to create the user and then the real one, which can fail to bind port 27017
+    while the temporary one still holds it; the container then exits with code 48.
+    """
 
     mongodb_config: MongoDbConfig
+
+    def _configure(self) -> None:
+        """Start mongod with authentication but without the image's init phase."""
+        self.with_command("--auth")
+
+    def _connect(self) -> None:
+        """Create the root user once mongod accepts connections.
+
+        testcontainers calls this method after its readiness wait. While no user
+        exists, MongoDB lets a client inside the container create the first one.
+        """
+        user = {
+            "user": self.username,
+            "pwd": self.password,
+            "roles": [{"role": "root", "db": "admin"}],
+        }
+        command = f"db.createUser({json.dumps(user)})"
+        result = self.exec(["mongosh", "admin", "--quiet", "--eval", command])
+        if result.exit_code != 0:
+            output = result.output.decode()
+            raise RuntimeError(f"Could not create the MongoDB root user: {output}")
 
 
 def _mongodb_container_fixture() -> Generator[MongoDbContainerFixture, None, None]:
