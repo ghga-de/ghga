@@ -82,8 +82,8 @@ class UploadDaoPublisherFactory(UploadDaoPublisherFactoryPort):
                     properties={"unique": True, "sparse": True},
                 ),
                 # Supports the stale upload cleanup job, which queries by
-                #  storage_alias and state, and lets the file upload gauge count
-                #  from the index instead of the documents
+                #  storage_alias and state, and covers the count of the
+                #  FileUploads gauge, which also needs secret_id
                 MongoDbIndex(fields={"storage_alias": 1, "state": 1, "secret_id": 1}),
                 # Covering index for the box stats aggregation: matching on
                 #  box_id + state and summing decrypted_size can be served entirely
