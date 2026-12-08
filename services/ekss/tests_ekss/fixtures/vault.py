@@ -23,7 +23,7 @@ from testcontainers.core.generic import DockerContainer
 
 from ekss.adapters.outbound.vault import VaultClient
 from ekss.config import VaultConfig
-from hexkit.providers.vault.testutils import VAULT_IMAGE, wait_for_vault
+from hexkit.providers.vault.testutils import VAULT_IMAGE, vault_wait_strategy
 
 VAULT_URL = "http://0.0.0.0:8200"
 VAULT_NAMESPACE = "vault"
@@ -47,6 +47,7 @@ def vault_fixture() -> Generator[VaultFixture]:
         .with_exposed_ports(VAULT_PORT)
         .with_env("VAULT_ADDR", VAULT_URL)
         .with_env("VAULT_DEV_ROOT_TOKEN_ID", VAULT_TOKEN)
+        .waiting_for(vault_wait_strategy(VAULT_TOKEN))
     )
     with vault_container:
         host = vault_container.get_container_host_ip()
@@ -67,7 +68,6 @@ def vault_fixture() -> Generator[VaultFixture]:
 def configure_vault(*, host: str, port: int):
     """Configure vault using direct interaction with hvac.Client"""
     client = hvac.Client(url=f"http://{host}:{port}", token=VAULT_TOKEN)
-    wait_for_vault(client)
 
     # use a non-default secret engine to test "vault_secrets_mount_point"
     client.sys.move_backend("secret", "secret-mount-point")

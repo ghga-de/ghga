@@ -19,7 +19,6 @@
 Please note, only use for testing purposes.
 """
 
-import time
 import warnings
 from collections.abc import Generator
 from contextlib import suppress
@@ -30,6 +29,7 @@ import hvac.exceptions
 import pytest
 from pydantic import SecretStr
 from testcontainers.core.container import DockerContainer
+from testcontainers.core.wait_strategies import HttpWaitStrategy
 
 from hexkit.custom_types import PytestScope
 from hexkit.providers.vault.config import VaultConfig
@@ -46,13 +46,14 @@ __all__ = [
     "persistent_vault_fixture",
     "vault_container_fixture",
     "vault_fixture",
-    "wait_for_vault",
+    "vault_wait_strategy",
 ]
 
 VAULT_IMAGE = "hashicorp/vault:1.21.4"
 VAULT_TEST_ROOT_TOKEN = "test-root-token"  # noqa: S105
-VAULT_STARTUP_TIMEOUT = 30.0
-VAULT_POLL_INTERVAL = 0.5
+VAULT_PORT = 8200
+VAULT_STARTUP_TIMEOUT = 30
+VAULT_POLL_INTERVAL = 0.1
 
 
 @dataclass(frozen=True)
@@ -101,22 +102,20 @@ class VaultFixture:
             )
 
 
-def wait_for_vault(client: hvac.Client, timeout: float = VAULT_STARTUP_TIMEOUT) -> None:
-    """Wait until the Vault dev server has mounted its `secret/` engine.
+def vault_wait_strategy(root_token: str = VAULT_TEST_ROOT_TOKEN) -> HttpWaitStrategy:
+    """Get the wait strategy for a Vault dev container, to pass to `waiting_for`.
 
-    Raises:
-        RuntimeError: if the mount does not appear before `timeout` elapses.
+    The container counts as started once the server has mounted its `secret/`
+    engine. Docker publishes the port before Vault listens, and the dev server
+    reports itself healthy before it mounts the engine, so neither is enough.
     """
-    deadline = time.monotonic() + timeout
-    while True:
-        # Docker publishes the port before Vault listens, so early requests fail
-        with suppress(OSError, hvac.exceptions.VaultError):
-            if "secret/" in client.sys.list_mounted_secrets_engines()["data"]:
-                return
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            raise RuntimeError(f"Vault was not ready within {timeout} seconds")
-        time.sleep(min(VAULT_POLL_INTERVAL, remaining))
+    return (
+        HttpWaitStrategy(VAULT_PORT, "/v1/sys/mounts")
+        .with_header("X-Vault-Token", root_token)
+        .for_response_predicate(lambda body: '"secret/"' in body)
+        .with_startup_timeout(VAULT_STARTUP_TIMEOUT)
+        .with_poll_interval(VAULT_POLL_INTERVAL)
+    )
 
 
 def _vault_container_fixture() -> Generator[VaultFixture, None, None]:
@@ -125,17 +124,17 @@ def _vault_container_fixture() -> Generator[VaultFixture, None, None]:
     container = DockerContainer(image=VAULT_IMAGE)
     container.with_env("VAULT_DEV_ROOT_TOKEN_ID", VAULT_TEST_ROOT_TOKEN)
     container.with_env("VAULT_DEV_LISTEN_ADDRESS", "0.0.0.0:8200")
-    container.with_exposed_ports(8200)
+    container.with_exposed_ports(VAULT_PORT)
     container.with_command("server -dev")
+    container.waiting_for(vault_wait_strategy())
 
     with container:
         # Get connection details
         host = container.get_container_host_ip()
-        port = container.get_exposed_port(8200)
+        port = container.get_exposed_port(VAULT_PORT)
         vault_url = f"http://{host}:{port}"
 
         client = hvac.Client(url=vault_url, token=VAULT_TEST_ROOT_TOKEN, verify=False)
-        wait_for_vault(client)
 
         # Enable AppRole auth method
         with suppress(hvac.exceptions.InvalidRequest):

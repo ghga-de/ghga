@@ -23,7 +23,7 @@ from hvac.api.auth_methods import Kubernetes
 from hvac.exceptions import InvalidPath
 from testcontainers.core.generic import DockerContainer
 
-from hexkit.providers.vault.testutils import VAULT_IMAGE, wait_for_vault
+from hexkit.providers.vault.testutils import VAULT_IMAGE, vault_wait_strategy
 from sms.core.secrets_handler import VaultConfig
 from tests.fixtures.config import DEFAULT_TEST_CONFIG
 
@@ -135,6 +135,7 @@ class VaultContainer(DockerContainer):
         self.with_exposed_ports(port)
         self.with_env("VAULT_ADDR", VAULT_URL)
         self.with_env("VAULT_DEV_ROOT_TOKEN_ID", VAULT_TOKEN)
+        self.waiting_for(vault_wait_strategy(VAULT_TOKEN))
 
 
 class VaultContainerFixture(VaultContainer):
@@ -174,7 +175,6 @@ def vault_fixture(
 def configure_vault(*, host: str, port: int):
     """Configure vault using direct interaction with hvac.Client"""
     client = hvac.Client(url=f"http://{host}:{port}", token=VAULT_TOKEN)
-    wait_for_vault(client)
 
     # use a non-default secret engine to test configured secrets mount point
     client.sys.move_backend("secret", VAULT_MOUNT_POINT)
