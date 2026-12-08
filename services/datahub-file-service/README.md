@@ -49,6 +49,9 @@ The executable `dhfs` takes one of these commands:
 - `cleanup` cleans up the S3 interrogation bucket
 - `verify` re-encrypts a dummy file to verify that the service works with the current S3 backend
 
+`cleanup` deletes only the objects that GHGA Central marks as removable, which belong to archived or cancelled files.
+It keeps objects that GHGA Central has no record of, objects whose IDs aren't UUID4s, and open multipart uploads, because GHGA Central can't confirm that they are safe to delete.
+
 [Running a service](../README.md#running-a-service) shows how to start, build and deploy it.
 
 ## Configuration
