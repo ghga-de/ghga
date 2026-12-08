@@ -1253,3 +1253,63 @@ def test_submit_replaces_unknown_study_writes_nothing(
         PredecessorNotFoundError(study_pid="GHGA.24.ZZZ.1")
     )
     assert not submission_paths()
+
+
+@pytest.mark.usefixtures("legacy_amendment")
+def test_submit_merge_of_legacy_accessions_asks_nothing(
+    example_workdir: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """A merge of legacy accessions only gets a new root without asking, since none
+    of them can be continued.
+    """
+    _, legacy_map = submit_legacy()
+    first = next(iter(legacy_map["studies"].values()))
+    # the legacy fixture holds the default promised accession already
+    second = "GHGAS00000000000002"
+    submit_promised(study_accession=second)
+    pretend_terminal(monkeypatch)
+    monkeypatch.setattr(typer, "prompt", _fail_if_asked)
+
+    successor = submit_study(replaces=[first, second])
+
+    assert study_pid_of(successor).endswith(".1")
+    assert successor["supersedes"] == [first, second]
+
+
+def test_submit_merge_offers_only_study_pids(
+    example_workdir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+):
+    """A merge of a study PID and a legacy accession offers that study PID and a new
+    root, but not the legacy accession, which cannot be continued.
+    """
+    study_pid = study_pid_of(submit_study())
+    _, legacy_map = submit_legacy()
+    legacy_accession = next(iter(legacy_map["studies"].values()))
+    pretend_terminal(monkeypatch)
+    monkeypatch.setattr(typer, "prompt", lambda *args, **kwargs: 1)
+    capsys.readouterr()
+
+    successor = submit_study(replaces=[study_pid, legacy_accession])
+
+    options = [
+        line for line in capsys.readouterr().out.splitlines() if line.startswith("  ")
+    ]
+    assert options == [f"  1) {study_pid}", "  2) none, start a new lineage"]
+    assert study_pid_of(successor) == study_pid.removesuffix(".1") + ".2"
+
+
+def test_submit_replaces_continues_a_continued_study(example_workdir: Path):
+    """Superseding a study that itself continued another raises the version again on
+    the same root: A.1, then A.2, then A.3.
+    """
+    first = study_pid_of(submit_study())
+    root = first.removesuffix(".1")
+
+    second = study_pid_of(submit_study(replaces=[first]))
+    third_submission = submit_study(replaces=[second])
+
+    assert second == f"{root}.2"
+    assert study_pid_of(third_submission) == f"{root}.3"
+    assert third_submission["supersedes"] == [second]
