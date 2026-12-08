@@ -16,9 +16,7 @@
 
 """Testing of the MongoDB testutils."""
 
-import pytest
 from pymongo import MongoClient
-from pymongo.errors import OperationFailure
 
 from hexkit.providers.mongodb.testutils import (
     MongoDbContainerFixture,
@@ -40,4 +38,3 @@ def test_container_starts_mongod_once(mongodb_container: MongoDbContainerFixture
     # Read after the ping: the temporary mongod is not reachable from the host
     logs = mongodb_container.get_wrapped_container().logs().decode()
     assert logs.count('"MongoDB starting"') == 1
-
