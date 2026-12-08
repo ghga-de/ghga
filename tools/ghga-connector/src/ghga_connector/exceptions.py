@@ -442,6 +442,14 @@ class PubKeyMismatchError(RuntimeError):
         super().__init__(message)
 
 
+class RangeIgnoredError(RuntimeError):
+    """Thrown when a request for a range of a file returns the whole file."""
+
+    def __init__(self, *, start: int, end: int):
+        message = f"The storage returned the whole file instead of bytes {start}-{end}."
+        super().__init__(message)
+
+
 class RenameDownloadedFileError(RuntimeError):
     """
     Thrown when a downloaded file cannot be moved to its final location, as another file

@@ -194,6 +194,9 @@ class DownloadClient:
         """Download a specific range of a file's content using a presigned download URL.
 
         Returns a tuple containing the starting position and bytes.
+
+        Raises:
+            RangeIgnoredError: if the storage returns the whole file instead.
         """
         headers = httpx2.Headers(
             {
@@ -208,9 +211,13 @@ class DownloadClient:
 
         status_code = response.status_code
 
-        # 200, if the full file was returned, 206 else. `match` offers no advantage here
-        if status_code in (200, 206):
+        if status_code == 206:
             return (start, response.content)
+
+        if status_code == 200:
+            # The storage ignored the range; writing the whole file at this part's
+            # offset would corrupt the download
+            raise exceptions.RangeIgnoredError(start=start, end=end)
 
         if status_code == 403:
             raise exceptions.UnauthorizedAPICallError(
