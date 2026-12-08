@@ -94,9 +94,20 @@ class InterrogationHandlerPort(ABC):
             super().__init__(msg)
 
     @abstractmethod
-    async def check_if_removable(self, *, object_id: UUID4) -> bool:
-        """Return `True` if an object can be removed from the interrogation bucket and
-        `False` otherwise.
+    async def get_removable_object_ids(
+        self, *, storage_alias: str, object_ids: list[UUID4]
+    ) -> list[UUID4]:
+        """Return the given object IDs that can be removed from the interrogation
+        bucket of the Data Hub named by `storage_alias`.
+
+        Object IDs that don't correspond to FileUploads in the database are not
+        considered removable. This prevents timing issues where objects are deleted
+        in the gap between when DHFS creates the re-encrypted object and when FIS
+        finishes processing the InterrogationReport. It also guards against accidental
+        database issues that could cause FIS not to recognize legitimate files.
+
+        Raises:
+        - RuntimeError if more than one file has the same object ID.
         """
 
     @abstractmethod

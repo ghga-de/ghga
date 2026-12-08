@@ -64,20 +64,39 @@ def get_lease(file: models.FileUnderInterrogation) -> dict:
     return file.model_dump(include=set(CLEARED_LEASE))
 
 
-async def test_check_if_removable(rig: JointRig):
-    """Test the `.check_if_removable()` method"""
-    # A non-existent file should net us a return value of True
-    file = create_file_under_interrogation(HUB1)
-    assert await rig.interrogation_handler.check_if_removable(object_id=file.object_id)
+async def test_get_removable_object_ids(
+    rig: JointRig, caplog: pytest.LogCaptureFixture
+):
+    """Test that `.get_removable_object_ids()` returns only the objects of files
+    marked removable, and logs unknown objects in a single warning (not one per
+    file).
+    """
+    # Store one file marked removable and one that isn't
+    removable_file = create_file_under_interrogation(HUB1)
+    removable_file.can_remove = True
+    kept_file = create_file_under_interrogation(HUB1)
+    await rig.file_dao.insert(removable_file)
+    await rig.file_dao.insert(kept_file)
 
-    await rig.file_dao.insert(file)
-    assert not await rig.interrogation_handler.check_if_removable(
-        object_id=file.object_id
+    # Ask about both files' objects and two objects that match no file
+    unknown_object_ids = [uuid4(), uuid4()]
+    caplog.clear()
+    caplog.set_level("WARNING")
+    removable_object_ids = await rig.interrogation_handler.get_removable_object_ids(
+        storage_alias=HUB1,
+        object_ids=[removable_file.object_id, kept_file.object_id, *unknown_object_ids],
     )
 
-    file.can_remove = True
-    await rig.file_dao.update(file)
-    assert await rig.interrogation_handler.check_if_removable(object_id=file.object_id)
+    # Only the object of the file marked removable comes back
+    assert removable_object_ids == [removable_file.object_id]
+
+    # The unknown objects are named in one warning
+    warnings = [
+        record for record in caplog.records if record.levelno == logging.WARNING
+    ]
+    assert len(warnings) == 1
+    assert "Did not find a record of 2 object(s)" in warnings[0].getMessage()
+    assert warnings[0].__dict__["unknown_object_ids"] == unknown_object_ids
 
 
 async def test_report_handling_successful(rig: JointRig):

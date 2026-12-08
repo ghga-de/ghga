@@ -445,7 +445,10 @@ paths:
       description: 'Returns a subset of the provided object ID list containing the
         IDs of all S3
 
-        objects which may be now removed from the interrogation bucket.'
+        objects which may be now removed from the interrogation bucket.
+
+
+        Object IDs that don''t matching any FileUploads in the database are not removable.'
       operationId: getRemovableFiles
       parameters:
       - in: path

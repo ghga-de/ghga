@@ -67,6 +67,15 @@ async def test_typical_journey(joint_fixture: JointFixture):
     assert len(files_to_interrogate) == 1
     assert files_to_interrogate[0].id == file.id
 
+    # Verify that unknown object IDs aren't considered removable
+    reencrypted_object_id = uuid4()
+    assert (
+        await joint_fixture.interrogation_handler.get_removable_object_ids(
+            storage_alias=HUB1, object_ids=[reencrypted_object_id]
+        )
+        == []
+    )
+
     # Submit a successful interrogation report and check for the published event
     # (the EKSS call is served by the mock router mounted in the joint fixture)
     interrogation_topic = joint_fixture.config.file_interrogations_topic
@@ -77,7 +86,7 @@ async def test_typical_journey(joint_fixture: JointFixture):
             file_id=file.id,
             storage_alias=file.storage_alias,
             bucket_id="interrogation1",
-            object_id=file.object_id,
+            object_id=reencrypted_object_id,
             interrogated_at=now_utc_ms_prec(),
             passed=True,
             secret=b"secret_data_here",
@@ -108,8 +117,17 @@ async def test_typical_journey(joint_fixture: JointFixture):
         )
     ) == []
 
-    # Publish a File Upload event that indicates the file was archived
-    archived_file = file.model_copy()
+    # The recorded object stays unremovable until the file is archived
+    assert (
+        await joint_fixture.interrogation_handler.get_removable_object_ids(
+            storage_alias=HUB1, object_ids=[reencrypted_object_id]
+        )
+        == []
+    )
+
+    # Publish a File Upload event that indicates the file was archived, carrying the
+    #  re-encrypted object ID as UCS does
+    archived_file = file.model_copy(update={"object_id": reencrypted_object_id})
     archived_file.state = "archived"
     archived_file.state_updated = now_utc_ms_prec()
     await joint_fixture.kafka.publish_event(
@@ -128,11 +146,10 @@ async def test_typical_journey(joint_fixture: JointFixture):
     assert file_in_db.interrogated  # triple check that this wasn't overwritten to False
     assert file_in_db.state == "archived"
 
-    # Assert that check_if_removable() returns True for this file
-    can_remove = await joint_fixture.interrogation_handler.check_if_removable(
-        object_id=file.object_id
-    )
-    assert can_remove is True
+    # The re-encrypted object is now removable
+    assert await joint_fixture.interrogation_handler.get_removable_object_ids(
+        storage_alias=HUB1, object_ids=[reencrypted_object_id]
+    ) == [reencrypted_object_id]
 
 
 @pytest.mark.parametrize(

@@ -412,6 +412,8 @@ async def get_removable_files(
 ) -> list[UUID4]:
     """Returns a subset of the provided object ID list containing the IDs of all S3
     objects which may be now removed from the interrogation bucket.
+
+    Object IDs that don't matching any FileUploads in the database are not removable.
     """
     check_and_log_user_agent_header(
         request=request,
@@ -420,9 +422,9 @@ async def get_removable_files(
         storage_alias=storage_alias,
     )
     try:
-        return [
-            o for o in object_ids if await interrogator.check_if_removable(object_id=o)
-        ]
+        return await interrogator.get_removable_object_ids(
+            storage_alias=storage_alias, object_ids=object_ids
+        )
     except Exception as err:
         error = HTTPException(status_code=500, detail="Something went wrong.")
         log.error(error, exc_info=True)

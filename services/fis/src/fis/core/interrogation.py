@@ -83,23 +83,53 @@ class InterrogationHandler(InterrogationHandlerPort):
         self._publisher = event_publisher
         self._secrets_client = secrets_client
 
-    async def check_if_removable(self, *, object_id: UUID4) -> bool:
-        """Return `True` if an object can be removed from the interrogation bucket and
-        `False` otherwise.
+    async def get_removable_object_ids(
+        self, *, storage_alias: str, object_ids: list[UUID4]
+    ) -> list[UUID4]:
+        """Return the given object IDs that can be removed from the interrogation
+        bucket of the Data Hub named by `storage_alias`.
+
+        Object IDs that don't correspond to FileUploads in the database are not
+        considered removable. This prevents timing issues where objects are deleted
+        in the gap between when DHFS creates the re-encrypted object and when FIS
+        finishes processing the InterrogationReport. It also guards against accidental
+        database issues that could cause FIS not to recognize legitimate files.
+
+        Raises:
+        - RuntimeError if more than one file has the same object ID.
         """
-        try:
-            file = await self._file_dao.find_one(filter_={"object_id": object_id})
-        except NoHitsFoundError:
-            # If not found, log a warning, but indicate the file is removable
-            log.warning("Did not find a record of a file with ID %s.", object_id)
-            return True
-        except MultipleHitsFoundError as err:
-            # This should never happen, and if it does then we need eyes on it.
-            msg = f"Found multiple files with the same object_id of {object_id}"
-            log.critical(msg, extra={"object_id": object_id})
-            raise RuntimeError(msg) from err
-        else:
-            return file.can_remove
+        removable_object_ids: list[UUID4] = []
+        unknown_object_ids: list[UUID4] = []
+        for object_id in object_ids:
+            try:
+                file = await self._file_dao.find_one(filter_={"object_id": object_id})
+            except NoHitsFoundError:
+                # Collected for the warning below
+                log.debug(
+                    "Did not find a record of a file with object ID %s.", object_id
+                )
+                unknown_object_ids.append(object_id)
+            except MultipleHitsFoundError as err:
+                # This should never happen, and if it does then we need eyes on it.
+                msg = f"Found multiple files with the same object_id of {object_id}."
+                log.critical(msg, extra={"object_id": object_id})
+                raise RuntimeError(msg) from err
+            else:
+                if file.can_remove:
+                    removable_object_ids.append(object_id)
+
+        if unknown_object_ids:
+            log.warning(
+                "Did not find a record of %i object(s) in the interrogation bucket of"
+                + " %s, so they are not removable.",
+                len(unknown_object_ids),
+                storage_alias,
+                extra={
+                    "storage_alias": storage_alias,
+                    "unknown_object_ids": unknown_object_ids,
+                },
+            )
+        return removable_object_ids
 
     async def handle_interrogation_report(
         self, *, report: models.InterrogationReportWithSecret
