@@ -91,7 +91,7 @@
     <span>Prototype controls, not part of the form.</span>
     <label><input type="checkbox" id="demoPrev"> Applicant has an earlier request</label>
     <label><input type="checkbox" id="demoFid" checked> Field IDs</label>
-    <span id="fidKey">Every field has its own ID. <span class="fid">B7</span>question, <span class="fid sub">B7a</span>follow-up that only appears after a certain answer to B7.</span>
+    <span id="fidKey">Every field has its own ID. <span class="fid">B6</span>question, <span class="fid sub">B6a</span>follow-up that only appears after a certain answer to B6.</span>
   </div>
 
   <h1>Request access to <span id="dsTitle">a dataset</span></h1>
@@ -119,6 +119,7 @@
         <input type="hidden" name="institution_ror">
         <div class="ta-note"></div><div class="ta-linked"></div><div class="ta-live sr-only" aria-live="polite"></div>
       </div>
+      <p class="hint">Published by GHGA if access is granted.</p>
       <label for="department">Department or group <span class="hint">(optional)</span></label>
       <input type="text" id="department" name="department">
       <label for="street">Street and number</label>
@@ -147,6 +148,7 @@
       <legend>B. Project</legend>
       <label for="title">Project title</label>
       <input type="text" id="title" name="title" maxlength="150" required>
+      <p class="hint">Published by GHGA if access is granted.</p>
       <label for="aims">Specific aims</label>
       <textarea id="aims" name="aims" rows="4" maxlength="1000" required></textarea>
       <details class="ex" data-for="aims"><summary>See an example</summary><p></p></details>
@@ -157,8 +159,8 @@
       <input type="text" id="keywords" name="keywords" maxlength="200">
       <label for="lay_summary">Lay summary <span class="hint">For non-specialists.</span></label>
       <textarea id="lay_summary" name="lay_summary" rows="4" maxlength="1000" required></textarea>
+      <p class="hint">Published by GHGA if access is granted.</p>
       <details class="ex" data-for="lay_summary"><summary>See an example</summary><p></p></details>
-      <label class="check"><input type="checkbox" id="reporting_ok" name="reporting_ok"> GHGA may use the title, my institution and the lay summary for reporting purposes.</label>
 
       <label for="purpose">Primary purpose</label>
       <select id="purpose" name="purpose" required>
@@ -274,8 +276,8 @@ const PREV = { date:'12 March 2026', dataset:'GHGAD00000000003', values: {
 const FID = {
   name:'A1', email:'A2', institution:'A3', department:'A4', street:'A5', postcode:'A6', city:'A7', country:'A8',
   responsible:'A9', ri_name:'A9a', ri_email:'A9b', orcid:'A10',
-  title:'B1', aims:'B2', analysis:'B3', keywords:'B4', lay_summary:'B5', reporting_ok:'B6',
-  purpose:'B7', disease:'B7a', commercial:'B8',
+  title:'B1', aims:'B2', analysis:'B3', keywords:'B4', lay_summary:'B5',
+  purpose:'B6', disease:'B6a', commercial:'B7',
   ethics:'C1', ethics_committee:'C1a', ethics_date:'C1b', ethics_ref:'C1c', ethics_reason:'C1d',
   location:'D1', cloud_provider:'D1a', cloud_region:'D1b', env_spec:'D2', security_ok:'D3', dp_concept:'D4',
   dpo_name:'D5', dpo_email:'D6', it_name:'D7', it_email:'D8', start:'D9', end:'D10',
@@ -290,7 +292,7 @@ const EX = {
   analysis:'Gene-based rare-variant burden tests (SKAT-O), polygenic score with cross-validation, eQTL-style analysis of candidate variants against tumour expression (needs GHGAD00000000005). No linkage with other external data. Timeline: months 1–6 analysis, 7–12 replication and manuscript. Results are shared with the study PI for interpretation before submission and published in aggregate only.',
   keywords:'breast cancer, neoadjuvant chemotherapy, germline variants, polygenic score, pCR',
   lay_summary:'Chemotherapy before surgery shrinks the tumour completely in some women with early breast cancer, but not in others. We want to find out whether inherited differences in the genome help explain this. Knowing this could help doctors choose the right treatment earlier and spare patients treatments that are unlikely to work.',
-  reporting_ok:true, purpose:'DS', disease:'breast cancer (MONDO:0007254)', commercial:'no',
+  purpose:'DS', disease:'breast cancer (MONDO:0007254)', commercial:'no',
   ethics:'approved', ethics_committee:'Ethics Committee, University of Musterstadt', ethics_date:'2026-03-12', ethics_ref:'123/2026BO2',
   location:'hpc', security_ok:true,
   env_spec:'Institute HPC cluster in the university data centre, Musterstadt (ISO 27001); data stored Crypt4GH-encrypted; access via named accounts and 2FA only.',
@@ -499,6 +501,8 @@ f.addEventListener('change', e => e.target.removeAttribute?.('aria-invalid'));
 
 // ---------- field help ----------
 // One description per field, behind the ? next to its label. Lines starting with "- " become a list.
+// Closes the help of every published field, so the three texts cannot drift apart.
+const PUBLISHED = `If access is granted, GHGA publishes the project title, your institution and the lay summary, in reports or on its website. Your name and the rest of the request are not published.`;
 const HELP = {
   name: [`Taken from your GHGA account, so you can't change it here.`,
     `Access is granted to this account only. If this isn't the account that should get access, stop here and sign in with the right one.`],
@@ -506,7 +510,8 @@ const HELP = {
     `Check that this is the account you'll use to download the data. Access can't be moved to another account later.`],
   institution: [`The organisation you work for and carry out the project at, usually a university, university hospital or research institute. Your department goes in the next field.`,
     `Start typing and pick your institution from the list. The suggestions come from the Research Organization Registry (ROR), a public directory of research organisations. Picking from the list links your request to the ROR record and fills in city and country.`,
-    `If your institution isn't listed, choose "Use as typed". The DAC then checks the name by hand.`],
+    `If your institution isn't listed, choose "Use as typed". The DAC then checks the name by hand.`,
+    PUBLISHED],
   department: [`Your department, institute, clinic or research group within the institution, for example "Institute of Human Genetics".`,
     `In a large institution, this tells the DAC where the work happens.`],
   street: [`Street and building number of your institution's official address, not your home address.`,
@@ -523,8 +528,8 @@ const HELP = {
   ri_email: [`Their institutional email address, not a private one.`],
   orcid: [`An ORCID iD is a free, permanent identifier for researchers, with 16 characters like 0000-0002-1825-0097. It helps the DAC find your publications and tell you apart from people with similar names.`,
     `The form checks the last character, which catches most typos. If you don't have an ORCID iD, you can register at orcid.org or leave this empty.`],
-  title: [`A short, descriptive title for the project, up to 150 characters.`,
-    `If you agree to reporting further down, GHGA may name this title alongside the dataset you requested on the GHGA Data Portal in its reports, so leave out confidential details.`],
+  title: [`A short, descriptive title for the project, up to 150 characters. Leave out confidential details.`,
+    PUBLISHED],
   aims: [`What the project wants to find out, as concrete research questions or hypotheses. Numbered aims work well.`,
     `The DAC checks your aims against the conditions under which the data was collected. Vague aims such as "study genetic variation" make that hard and often lead to follow-up questions.`],
   analysis: [`How you'll work with the data. Include:`,
@@ -534,9 +539,8 @@ const HELP = {
     `- how you'll share results, for example publications or talks, and whether only aggregate results leave your environment`],
   keywords: [`Up to five terms that describe the project, separated by commas, for example a disease, a method or a data type.`],
   lay_summary: [`A short description that someone without a scientific background can follow: what you want to find out, why it matters, and how this data helps.`,
-    `Avoid jargon and abbreviations. Three to six sentences are usually enough. If you agree to reporting below, GHGA may use this summary in its reports.`],
-  reporting_ok: [`GHGA may list the project in reports about GHGA, with its title, your institution and the lay summary, to show how the data is used. Your name and the rest of the request aren't part of this.`,
-    `Agreeing is voluntary and doesn't affect the DAC's decision.`],
+    `Avoid jargon and abbreviations. Three to six sentences are usually enough.`,
+    PUBLISHED],
   purpose: [`The main reason you need the data. Pick the option that fits best:`,
     `- Research on a specific disease: the project is about one disease or group of diseases.`,
     `- Health, medical or biomedical research: broader health research, not limited to one disease.`,
@@ -728,7 +732,7 @@ badges();
 if (new URLSearchParams(location.search).has('example')) {
   setDataset('example');
   document.querySelector('h1').textContent = 'Appendix A: Example request (filled in)';
-  document.querySelector('.lead').textContent = 'Fictitious example. Orange badges give the field IDs used in Section 3 and Appendix B. Every field has its own ID. Outlined badges mark follow-up fields, which only appear after a certain answer and carry the number of that question plus a letter (B7a follows B7). They are shown as they appear for this request.';
+  document.querySelector('.lead').textContent = 'Fictitious example. Orange badges give the field IDs used in Section 3 and Appendix B. Every field has its own ID. Outlined badges mark follow-up fields, which only appear after a certain answer and carry the number of that question plus a letter (B6a follows B6). They are shown as they appear for this request.';
   $('#demoFid').checked = true;
   fill(EX);
   document.querySelectorAll('details.ex').forEach(d => d.classList.add('hidden'));

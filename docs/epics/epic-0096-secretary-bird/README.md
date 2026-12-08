@@ -80,8 +80,8 @@ Stage 3, the helpdesk ticket:
 - Requests for several datasets, and requests on behalf of several requesters.
 - Reminders, and closing requests that see no activity.
 - Messages between data stewards and DACs inside the Data Portal.
-- Listing granted requests in reports about GHGA, with their project title, institution and lay summary.
-  The form only records the consent.
+- Listing granted requests in reports or on the GHGA website, with their project title, institution and lay summary.
+  The form only informs that these will be published.
 - Uploading documents, such as the ethics approval letter.
 - Changing the form answers after submission.
 
@@ -162,7 +162,6 @@ Example body for `POST /access-requests`:
       "analysis": "...",
       "keywords": ["breast cancer", "polygenic score"],
       "lay_summary": "...",
-      "reporting_consent": true,
       "purpose": "DS",
       "purpose_details": null,
       "disease": "breast cancer (MONDO:0007254)",
@@ -238,11 +237,10 @@ The contact email, the project start and end and the note to the DAC are propert
 | B3 | Analysis plan and use of results | `analysis` | required; 1500 characters |
 | B4 | Keywords | `keywords` | optional; up to 5 |
 | B5 | Lay summary | `lay_summary` | required; 1000 characters |
-| B6 | Use of title, institution and lay summary for reporting | `reporting_consent` | optional |
-| B7 | Primary purpose | `purpose` | required; one of `DS`, `HMB`, `POA`, `MDS`, `OTHER` |
-| B7a | Disease | `disease` | shown if B7 is `DS` |
-| new | Details on the purpose | `purpose_details` | changed: required if B7 is `OTHER`, optional otherwise; 300 characters |
-| B8 | Commercial involvement | `commercial` | required |
+| B6 | Primary purpose | `purpose` | required; one of `DS`, `HMB`, `POA`, `MDS`, `OTHER` |
+| B6a | Disease | `disease` | shown if B6 is `DS` |
+| new | Details on the purpose | `purpose_details` | changed: required if B6 is `OTHER`, optional otherwise; 300 characters |
+| B7 | Commercial involvement | `commercial` | required |
 | C1 | Ethics approval | `status` | required; `approved`, `applied` or `not_required` |
 | C1a–C1c | Committee, approval date, reference | `committee`, `approval_date`, `reference` | shown if C1 is `approved`; the date as a UTC datetime at the start of that day in Europe/Berlin |
 | C1d | Why not required | `reason_not_required` | shown if C1 is `not_required`; 300 characters |
