@@ -367,11 +367,6 @@ def form_answers(  # noqa: PLR0913
                 ("Keywords", ", ".join(project.keywords)),
                 ("Lay summary", _optional_paragraph(project.lay_summary)),
                 (
-                    "GHGA may use the title, my institution and the lay summary"
-                    " for reporting purposes",
-                    yes_no(project.reporting_consent),
-                ),
-                (
                     "Primary purpose",
                     f"{PURPOSES[project.purpose]} ({project.purpose})",
                 ),

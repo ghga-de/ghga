@@ -545,13 +545,6 @@ class AccessRequestProject(_FormModel):
         default_factory=list, description="Keywords describing the project"
     )
     lay_summary: str = Field(..., description="Summary of the project for laypersons")
-    reporting_consent: bool = Field(
-        default=False,
-        description=(
-            "Whether GHGA may use the title, institution and lay summary"
-            " in reports about GHGA"
-        ),
-    )
     purpose: ResearchPurpose = Field(
         ..., description="Primary purpose of the research as a DUO code"
     )

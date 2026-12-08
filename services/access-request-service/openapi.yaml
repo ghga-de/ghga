@@ -498,12 +498,6 @@ components:
           - type: 'null'
           description: Details on the purpose, required if the purpose is OTHER
           title: Purpose Details
-        reporting_consent:
-          default: false
-          description: Whether GHGA may use the title, institution and lay summary
-            in reports about GHGA
-          title: Reporting Consent
-          type: boolean
         title:
           description: Title of the project
           title: Title

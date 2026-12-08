@@ -71,7 +71,6 @@ FORM: dict[str, Any] = {
         "analysis": "Some analysis",
         "keywords": ["genomics", "cancer"],
         "lay_summary": "A summary",
-        "reporting_consent": True,
         "purpose": "DS",
         "disease": "Breast cancer",
         "commercial": False,
@@ -149,14 +148,12 @@ def test_keywords_are_optional():
     assert details.form.project.keywords == []
 
 
-def test_form_checkboxes_are_optional():
-    """Consent to reporting and the security confirmation default to unticked."""
+def test_security_confirmation_is_optional():
+    """The security confirmation defaults to unticked."""
     form = deepcopy(FORM)
-    del form["project"]["reporting_consent"]
     del form["data_handling"]["security_confirmed"]
     details = AccessRequestDetails.model_validate({**OLD_PAYLOAD, "form": form})
     assert details.form is not None
-    assert details.form.project.reporting_consent is False
     assert details.form.data_handling.security_confirmed is False
 
 

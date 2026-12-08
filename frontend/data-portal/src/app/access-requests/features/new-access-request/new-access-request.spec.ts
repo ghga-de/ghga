@@ -327,7 +327,6 @@ describe('NewAccessRequest', () => {
           analysis: 'Association tests.',
           keywords: [],
           lay_summary: 'We look for inherited differences.',
-          reporting_consent: false,
           purpose: 'HMB',
           purpose_details: null,
           disease: null,
@@ -567,6 +566,24 @@ describe('NewAccessRequest', () => {
       screen.getByRole('button', { name: /About this field: Project end/ }),
     );
     expect(await screen.findByText(/can last at most 2 years/)).toBeVisible();
+  });
+
+  it('marks the three answers that GHGA publishes', async () => {
+    await setup();
+    const published = /Published by GHGA if access is granted\./;
+    expect(screen.getAllByText(published)).toHaveLength(3);
+    for (const name of ['Institution', 'Project title', 'Lay summary']) {
+      expect(screen.getByLabelText(name)).toHaveAccessibleDescription(published);
+    }
+
+    await user.click(
+      screen.getByRole('button', { name: 'About this field: Project title' }),
+    );
+    expect(
+      await screen.findByText(
+        /Your name and the rest of the request are not published/,
+      ),
+    ).toBeVisible();
   });
 
   it('shows examples of the free text answers', async () => {

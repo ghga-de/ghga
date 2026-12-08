@@ -72,7 +72,7 @@ import { FieldHelp } from '@app/shared/ui/field-help/field-help';
 import { Paragraphs } from '@app/shared/ui/paragraphs/paragraphs';
 import { plainEmail } from '@app/shared/utils/email';
 import { checkOrcid } from '@app/shared/utils/orcid';
-import { EXAMPLES, fieldHelp } from './form-help';
+import { EXAMPLES, fieldHelp, PUBLISHED_HINT } from './form-help';
 
 /** The version of the form that the access request service expects */
 const FORM_VERSION = 1;
@@ -133,7 +133,6 @@ interface RequestModel {
   analysis: string;
   keywords: string;
   laySummary: string;
-  reportingConsent: boolean;
   purpose: ResearchPurpose | '';
   disease: string;
   purposeDetails: string;
@@ -179,7 +178,6 @@ const FIELD_LABELS: Record<FieldName, string> = {
   analysis: 'Analysis plan and use of results',
   keywords: 'Keywords',
   laySummary: 'Lay summary',
-  reportingConsent: 'Use for reporting',
   purpose: 'Primary purpose',
   disease: 'Disease',
   purposeDetails: 'Details on the purpose',
@@ -385,6 +383,7 @@ export class NewAccessRequest implements OnInit, HasPendingEdits {
   protected readonly dateInputFormatHint = DATE_INPUT_FORMAT_HINT;
   protected readonly friendlyDateFormat = FRIENDLY_DATE_FORMAT;
   protected readonly examples = EXAMPLES;
+  protected readonly publishedHint = PUBLISHED_HINT;
   protected readonly ResearchPurpose = ResearchPurpose;
   protected readonly EthicsStatus = EthicsStatus;
   protected readonly DataLocation = DataLocation;
@@ -450,7 +449,6 @@ export class NewAccessRequest implements OnInit, HasPendingEdits {
     analysis: '',
     keywords: '',
     laySummary: '',
-    reportingConsent: false,
     purpose: '',
     disease: '',
     purposeDetails: '',
@@ -941,7 +939,6 @@ export class NewAccessRequest implements OnInit, HasPendingEdits {
         analysis: m.analysis.trim(),
         keywords: splitKeywords(m.keywords),
         lay_summary: m.laySummary.trim(),
-        reporting_consent: m.reportingConsent,
         purpose: m.purpose as ResearchPurpose,
         purpose_details: m.purposeDetails.trim() || null,
         disease: m.purpose === ResearchPurpose.DS ? m.disease.trim() : null,

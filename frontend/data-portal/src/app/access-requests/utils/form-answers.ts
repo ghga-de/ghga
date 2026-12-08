@@ -134,11 +134,6 @@ export function formAnswerSections(
       { label: 'Keywords', value: project.keywords.join(', ') },
       { label: 'Lay summary', value: project.lay_summary, paragraph: true },
       {
-        label:
-          'GHGA may use the title, my institution and the lay summary for reporting purposes.',
-        value: yesNo(project.reporting_consent),
-      },
-      {
         label: 'Primary purpose',
         value: `${ResearchPurposeLabel[project.purpose] ?? project.purpose} (${project.purpose})`,
       },
