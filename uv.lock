@@ -1379,7 +1379,7 @@ provides-extras = ["pydantic"]
 
 [[package]]
 name = "ghga-connector"
-version = "4.1.0"
+version = "4.1.1"
 source = { editable = "tools/ghga-connector" }
 dependencies = [
     { name = "async-lru" },
