@@ -84,6 +84,17 @@ class InvalidContinuationError(PredecessorError):
         super().__init__(message)
 
 
+class SuccessorWithoutStudyPidError(PredecessorError):
+    """Raised when a submission supersedes studies but holds no study PID itself."""
+
+    def __init__(self, *, submission_id: str, supersedes: Sequence[str]):
+        message = (
+            f"The submission '{submission_id}' supersedes {list(supersedes)} but"
+            + " holds no study PID."
+        )
+        super().__init__(message)
+
+
 def continuable_study_pids(predecessors: Sequence[str]) -> list[str]:
     """Return the predecessors whose lineage a successor can continue."""
     return [study_pid for study_pid in predecessors if is_study_pid(study_pid)]
@@ -119,6 +130,13 @@ class Lineage:
     ) -> Self:
         """Index the given submissions, pending ones included, so that a study
         superseded by a run that stopped before completing counts as superseded.
+
+        A submission without a study PID is left out: it has no metadata yet.
+
+        Raises:
+            SuccessorWithoutStudyPidError: If a submission supersedes studies but
+                holds no study PID, since `supersedes` is only ever saved together
+                with the study PID.
         """
         submissions_by_study: dict[str, SubmissionSummary] = {}
         successor_by_study: dict[str, str] = {}
@@ -127,13 +145,16 @@ class Lineage:
             study_pid = lookup_study_pid(
                 anchor=study_anchor, accession_map=submission.accession_map
             )
-            if study_pid is not None:
-                submissions_by_study[study_pid] = submission
+            if study_pid is None:
+                if submission.supersedes:
+                    raise SuccessorWithoutStudyPidError(
+                        submission_id=submission.id, supersedes=submission.supersedes
+                    )
+                continue
 
-            # `supersedes` is saved together with the study PID, so the ID only
-            # stands in for a submission edited by hand
+            submissions_by_study[study_pid] = submission
             for predecessor in submission.supersedes:
-                successor_by_study[predecessor] = study_pid or submission.id
+                successor_by_study[predecessor] = study_pid
 
         return cls(
             submissions_by_study=submissions_by_study,

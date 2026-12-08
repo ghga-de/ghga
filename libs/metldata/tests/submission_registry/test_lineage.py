@@ -28,6 +28,7 @@ from metldata.submission_registry.lineage import (
     PredecessorAlreadySupersededError,
     PredecessorNotCompletedError,
     PredecessorNotFoundError,
+    SuccessorWithoutStudyPidError,
     check_continued_study_pid,
 )
 from metldata.submission_registry.models import (
@@ -121,6 +122,18 @@ def test_check_predecessors_refuses(
     """
     with pytest.raises(expected_error, match=STUDY_A):
         make_lineage(*submissions).check_predecessors(predecessors)
+
+
+def test_index_refuses_successor_without_study_pid():
+    """A submission that supersedes studies but holds no study PID means the store
+    is compromised, since both are always saved together, so indexing fails.
+    """
+    submission = make_submission(STUDY_B, supersedes=(STUDY_A,)).model_copy(
+        update={"accession_map": {}}
+    )
+
+    with pytest.raises(SuccessorWithoutStudyPidError, match=STUDY_A):
+        make_lineage(submission)
 
 
 def test_check_continued_study_pid_accepts_superseded_study():
