@@ -28,16 +28,28 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
 from contextlib import asynccontextmanager, suppress
 from weakref import WeakKeyDictionary
 
-from opentelemetry.metrics import CallbackOptions, Meter, Observation, get_meter
+from opentelemetry.metrics import (
+    CallbackOptions,
+    Counter,
+    Meter,
+    Observation,
+    get_meter,
+)
 from pydantic import BaseModel, ConfigDict, Field
 
-__all__ = ["METRIC_NAMESPACE", "AttributeValue", "GaugeReading", "refresh_gauge"]
+__all__ = [
+    "METRIC_NAMESPACE",
+    "AttributeValue",
+    "GaugeReading",
+    "create_counter",
+    "refresh_gauge",
+]
 
 log = logging.getLogger(__name__)
 
 # Goes in front of the name of every metric GHGA defines, to tell them apart from the
 # metrics of libraries and auto-instrumentation, which keep their standard names.
-# refresh_gauge adds it; counters and histograms must name it themselves.
+# refresh_gauge and create_counter add it; histograms must name it themselves.
 METRIC_NAMESPACE = "ghga"
 
 # Prometheus turns every separator OpenTelemetry allows (".", "-", "/") into "_", so
@@ -74,6 +86,48 @@ _DEFAULT_METER = _DefaultMeter()
 # SDK keeps the callback of the first observable gauge with a name and ignores later
 # ones, even after the first context closed, so a second one would never report.
 _names_by_meter: WeakKeyDictionary[object, set[str]] = WeakKeyDictionary()
+
+
+def _namespaced(name: str, *, kind: str) -> str:
+    """Return the name prefixed with `METRIC_NAMESPACE`.
+
+    Raises a `ValueError` if the name already starts with it.
+    """
+    if _PREFIXED_NAME.match(name):
+        raise ValueError(
+            f"The {kind} name {name!r} must not start with {METRIC_NAMESPACE!r},"
+            + " which is added to it"
+        )
+    return f"{METRIC_NAMESPACE}.{name}"
+
+
+def create_counter(
+    *, name: str, description: str, unit: str = "", meter: Meter | None = None
+) -> Counter:
+    """Create a counter to add up events inline, such as the bytes a task processed.
+
+    A counter only grows: add a non-negative amount for each event. To get back the
+    amount per event, divide the increase over a time window by that of a second
+    counter, e.g. the seconds spent by the bytes processed.
+
+    The metric name is prefixed with `METRIC_NAMESPACE`, e.g. `fis.interrogations`
+    becomes `ghga.fis.interrogations`. A name that already starts with it, followed by
+    `.`, `_`, `-`, `/` or nothing, raises a `ValueError`.
+
+    A counter can be created at import time: until a MeterProvider is set, the default
+    meter records into a proxy, which forwards to the provider once set.
+
+    Args:
+        name: The metric name, e.g. `fis.interrogations`.
+        description: What the counter counts.
+        unit: The unit of the amounts, following the UCUM codes OpenTelemetry uses.
+        meter: The meter to create the counter with; defaults to one from the global
+            MeterProvider.
+    """
+    meter = meter or get_meter(__name__)
+    return meter.create_counter(
+        _namespaced(name, kind="counter"), unit=unit, description=description
+    )
 
 
 @asynccontextmanager
@@ -130,12 +184,7 @@ async def refresh_gauge(  # noqa: PLR0913
         meter: The meter to create the gauge with; defaults to one from the global
             MeterProvider.
     """
-    if _PREFIXED_NAME.match(name):
-        raise ValueError(
-            f"The gauge name {name!r} must not start with {METRIC_NAMESPACE!r},"
-            + " which is added to it"
-        )
-    name = f"{METRIC_NAMESPACE}.{name}"
+    name = _namespaced(name, kind="gauge")
     names = _names_by_meter.setdefault(meter or _DEFAULT_METER, set())
     if name.lower() in names:
         raise ValueError(f"A gauge named {name!r} was already created on this meter")

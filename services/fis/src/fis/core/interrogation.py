@@ -41,6 +41,7 @@ from fis.ports.outbound.event_pub import EventPubTranslatorPort
 from fis.ports.outbound.interrogation_queue import InterrogationQueuePort
 from fis.ports.outbound.secrets import SecretsClientPort
 from ghga_event_schemas import pydantic_ as event_schemas
+from ghga_service_commons.metrics import create_counter
 from ghga_service_commons.utils.utc_dates import UTCDatetime
 from hexkit.protocols.dao import (
     MultipleHitsFoundError,
@@ -55,8 +56,50 @@ from hexkit.utils import now_utc_ms_prec
 STATES = event_schemas.FileUploadState
 log = logging.getLogger(__name__)
 
-# DHFS sets these afresh on every submission, so they don't tell reports apart.
-_TIMING_FIELDS = {"interrogated_at", "wall_time_seconds", "stage_seconds"}
+# DHFS sets the timestamp afresh on every submission, so it doesn't tell reports apart
+_TIMESTAMP_FIELDS = {"interrogated_at"}
+
+# The secret goes to the EKSS and the timings to metrics, so neither is stored
+_UNSTORED_FIELDS = {"secret", "wall_time_seconds", "stage_seconds"}
+
+# Counters only grow, so the time per file or per byte comes from dividing their
+# increases over a time window, e.g. bytes by seconds for the throughput
+_interrogations = create_counter(
+    name="fis.interrogations",
+    description="Interrogation reports processed.",
+    unit="{interrogation}",
+)
+_interrogated_bytes = create_counter(
+    name="fis.interrogation.bytes",
+    description="Encrypted bytes of the files whose interrogation DHFS timed.",
+    unit="By",
+)
+_interrogation_seconds = create_counter(
+    name="fis.interrogation.seconds",
+    description="Wall time DHFS reported for interrogating the files.",
+    unit="s",
+)
+_stage_seconds = create_counter(
+    name="fis.interrogation.stage.seconds",
+    description="Time DHFS reported per interrogation stage, summed over all file"
+    + " parts.",
+    unit="s",
+)
+
+
+def _record_timings(
+    report: models.InterrogationReportWithSecret, *, file: models.FileUnderInterrogation
+) -> None:
+    """Count the report, and add the timings DHFS sent with it, if any."""
+    alias = {"ghga.storage_alias": report.storage_alias}
+    _interrogations.add(1, {**alias, "ghga.interrogation.passed": report.passed})
+    # Bytes and seconds are only added together, so their ratio stays a throughput
+    if report.wall_time_seconds is not None:
+        _interrogated_bytes.add(file.encrypted_size, alias)
+        _interrogation_seconds.add(report.wall_time_seconds, alias)
+    # DHFS names a fixed set of stages, so the stage keeps the series bounded
+    for stage, seconds in (report.stage_seconds or {}).items():
+        _stage_seconds.add(seconds, {**alias, "ghga.interrogation.stage": stage})
 
 
 class InterrogationHandler(InterrogationHandlerPort):
@@ -144,6 +187,9 @@ class InterrogationHandler(InterrogationHandlerPort):
         else:
             await self._handle_failure_report(report=report, file=file)
 
+        # Only a processed report counts, so a resent one is not recorded twice
+        _record_timings(report, file=file)
+
     async def _check_if_report_is_duplicate(
         self, *, report: models.InterrogationReportWithSecret
     ) -> bool:
@@ -164,9 +210,11 @@ class InterrogationHandler(InterrogationHandlerPort):
             )
             return False
         else:
-            # See if the reports differ - the timing differs on every resend
-            report_subset = report.model_dump(exclude=_TIMING_FIELDS | {"secret"})
-            stored_subset = stored_report.model_dump(exclude=_TIMING_FIELDS)
+            # See if the reports differ - the timestamp differs on every resend
+            report_subset = report.model_dump(
+                exclude=_TIMESTAMP_FIELDS | _UNSTORED_FIELDS
+            )
+            stored_subset = stored_report.model_dump(exclude=_TIMESTAMP_FIELDS)
             # List different fields
             different_fields = {
                 k for k, v in report_subset.items() if stored_subset[k] != v
@@ -206,7 +254,7 @@ class InterrogationHandler(InterrogationHandlerPort):
 
         # Store DB copy of report
         await self._interrogation_report_dao.insert(
-            models.InterrogationReport(**report.model_dump(exclude={"secret"}))
+            models.InterrogationReport(**report.model_dump(exclude=_UNSTORED_FIELDS))
         )
         log.debug("Stored InterrogationReport for file %s", file.id)
 
@@ -264,7 +312,9 @@ class InterrogationHandler(InterrogationHandlerPort):
         try:
             # Store DB copy of report
             await self._interrogation_report_dao.insert(
-                models.InterrogationReport(**report.model_dump(exclude={"secret"}))
+                models.InterrogationReport(
+                    **report.model_dump(exclude=_UNSTORED_FIELDS)
+                )
             )
             log.debug("Stored InterrogationReport for file %s", file.id)
 

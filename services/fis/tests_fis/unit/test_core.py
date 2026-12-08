@@ -20,13 +20,13 @@ from asyncio import sleep
 from collections.abc import Mapping
 from datetime import timedelta
 from typing import Any
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock, call
 from uuid import UUID, uuid4
 
 import pytest
 
 from fis.constants import MAX_FILES_PER_REQUEST
-from fis.core import models
+from fis.core import interrogation, models
 from fis.ports.inbound.interrogation import InterrogationHandlerPort
 from fis.ports.outbound.dao import ResourceNotFoundError
 from fis.ports.outbound.secrets import SecretsClientPort
@@ -602,11 +602,29 @@ async def test_report_handling_duplicate(rig: JointRig):
     assert db_file.state == "interrogated"
 
 
-async def test_report_handling_duplicate_with_new_timing(rig: JointRig):
+@pytest.fixture
+def counters(monkeypatch: pytest.MonkeyPatch) -> dict[str, Mock]:
+    """Replace the interrogation counters with mocks, by their names in the module."""
+    names = (
+        "_interrogations",
+        "_interrogated_bytes",
+        "_interrogation_seconds",
+        "_stage_seconds",
+    )
+    mocks = {name: Mock() for name in names}
+    for name, mock in mocks.items():
+        monkeypatch.setattr(interrogation, name, mock)
+    return mocks
+
+
+async def test_report_handling_duplicate_with_new_timing(
+    rig: JointRig, counters: dict[str, Mock]
+):
     """Test that a resent report differing only in its timing is a duplicate.
 
     DHFS measures the timing afresh on every submission, so a resend must not
-    conflict, and the stored report keeps the timing of the first submission.
+    conflict. The timing goes to the counters, not to the database, and only the
+    first submission is counted.
     """
     file = create_file_under_interrogation(HUB1)
     await rig.file_dao.insert(file)
@@ -618,7 +636,7 @@ async def test_report_handling_duplicate_with_new_timing(rig: JointRig):
         passed=False,
         reason="Checksum mismatch",
         wall_time_seconds=12.5,
-        stage_seconds={"reencrypt": 3.0},
+        stage_seconds={"reencrypt": 3.0, "upload": 4.0},
     )
     await rig.interrogation_handler.handle_interrogation_report(report=report)
 
@@ -631,9 +649,39 @@ async def test_report_handling_duplicate_with_new_timing(rig: JointRig):
     )
     await rig.interrogation_handler.handle_interrogation_report(report=resent)
 
+    alias = {"ghga.storage_alias": HUB1}
+    counters["_interrogations"].add.assert_called_once_with(
+        1, {**alias, "ghga.interrogation.passed": False}
+    )
+    counters["_interrogated_bytes"].add.assert_called_once_with(
+        file.encrypted_size, alias
+    )
+    counters["_interrogation_seconds"].add.assert_called_once_with(12.5, alias)
+    assert counters["_stage_seconds"].add.call_args_list == [
+        call(3.0, {**alias, "ghga.interrogation.stage": "reencrypt"}),
+        call(4.0, {**alias, "ghga.interrogation.stage": "upload"}),
+    ]
     stored = await rig.interrogation_report_dao.get_by_id(file.id)
-    assert stored.wall_time_seconds == report.wall_time_seconds
-    assert stored.stage_seconds == report.stage_seconds
+    assert "wall_time_seconds" not in stored.model_dump()
+
+
+async def test_report_handling_without_timing(rig: JointRig, counters: dict[str, Mock]):
+    """Test that a report without timing is counted, but adds no bytes or seconds."""
+    file = create_file_under_interrogation(HUB1)
+    await rig.file_dao.insert(file)
+    report = models.InterrogationReportWithSecret(
+        file_id=file.id,
+        storage_alias=file.storage_alias,
+        interrogated_at=now_utc_ms_prec(),
+        passed=False,
+        reason="Checksum mismatch",
+    )
+    await rig.interrogation_handler.handle_interrogation_report(report=report)
+
+    counters["_interrogations"].add.assert_called_once()
+    counters["_interrogated_bytes"].add.assert_not_called()
+    counters["_interrogation_seconds"].add.assert_not_called()
+    counters["_stage_seconds"].add.assert_not_called()
 
 
 async def test_report_handling_conflict(rig: JointRig):
