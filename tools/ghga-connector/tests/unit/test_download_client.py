@@ -15,6 +15,7 @@
 
 """Unit tests for the Download Client's range requests"""
 
+from collections.abc import Callable
 from unittest.mock import Mock
 
 import httpx2
@@ -30,37 +31,51 @@ pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("set_runtime_test_con
 FILE = bytes(range(256)) * 4
 URL = "https://storage.example/presigned"
 
+Answer = Callable[[int, int], httpx2.Response]
 
-def _storage(status_code: int) -> httpx2.MockTransport:
-    """A storage that answers a range request with the range (206) or the file (200)."""
+
+def _download_client(answer: Answer) -> DownloadClient:
+    """A Download Client whose storage answers bytes start-end with `answer`."""
 
     def handler(request: httpx2.Request) -> httpx2.Response:
-        if status_code == 200:
-            return httpx2.Response(200, content=FILE)
-        start, end = map(
-            int, request.headers["Range"].removeprefix("bytes=").split("-")
-        )
-        return httpx2.Response(206, content=FILE[start : end + 1])
+        requested = request.headers["Range"].removeprefix("bytes=")
+        start, end = map(int, requested.split("-"))
+        return answer(start, end)
 
-    return httpx2.MockTransport(handler)
-
-
-def _download_client(status_code: int) -> DownloadClient:
-    client = httpx2.AsyncClient(transport=_storage(status_code))
+    client = httpx2.AsyncClient(transport=httpx2.MockTransport(handler))
     return DownloadClient(
         client=client, work_package_client=Mock(spec=WorkPackageClient)
     )
 
 
+def _range(start: int, end: int) -> httpx2.Response:
+    """Answer with the given range, as S3 does."""
+    content_range = f"bytes {start}-{end}/{len(FILE)}"
+    return httpx2.Response(
+        206, content=FILE[start : end + 1], headers={"Content-Range": content_range}
+    )
+
+
 async def test_range_request_returns_the_range():
-    """A 206 answer is returned with the start of the range."""
-    download_client = _download_client(206)
+    """A 206 answer naming the requested range is returned with its start."""
+    download_client = _download_client(_range)
     result = await download_client.download_content_range(url=URL, start=100, end=199)
     assert result == (100, FILE[100:200])
 
 
-async def test_range_request_rejects_the_whole_file():
-    """A 200 answer means the storage ignored the range, so it is not returned as a part."""
-    download_client = _download_client(200)
+@pytest.mark.parametrize(
+    "answer",
+    [
+        pytest.param(lambda start, end: httpx2.Response(200, content=FILE), id="200"),
+        pytest.param(lambda start, end: _range(0, len(FILE) - 1), id="other range"),
+        pytest.param(
+            lambda start, end: httpx2.Response(206, content=FILE[start : end + 1]),
+            id="no Content-Range",
+        ),
+    ],
+)
+async def test_range_request_rejects_other_bytes(answer: Answer):
+    """An answer that does not name the requested range is not returned as a part."""
+    download_client = _download_client(answer)
     with pytest.raises(RangeIgnoredError):
         await download_client.download_content_range(url=URL, start=100, end=199)

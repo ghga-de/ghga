@@ -224,7 +224,7 @@ async def test_download_file_parts(
                     raise
                 else:
                     await dl_task
-        # S3 ignores the malformed range and sends the whole file
+        # LocalStack ignores the malformed range and sends the whole file
         assert isinstance(exc_info.value.__cause__, RangeIgnoredError)
 
         # test exception at the end
@@ -269,5 +269,5 @@ async def test_download_file_parts(
                     raise
                 else:
                     await dl_task
-        # S3 ignores the malformed range and sends the whole file
+        # LocalStack ignores the malformed range and sends the whole file
         assert isinstance(exc_info.value.__cause__, RangeIgnoredError)

@@ -196,7 +196,7 @@ class DownloadClient:
         Returns a tuple containing the starting position and bytes.
 
         Raises:
-            RangeIgnoredError: if the storage returns the whole file instead.
+            RangeIgnoredError: if the storage returns other bytes than the range.
         """
         headers = httpx2.Headers(
             {
@@ -212,6 +212,13 @@ class DownloadClient:
         status_code = response.status_code
 
         if status_code == 206:
+            # A 206 can still carry other bytes: Ceph sends the whole file for a
+            # malformed range, and only the first of several ranges
+            content_range = response.headers.get("Content-Range", "")
+            if not content_range.startswith(f"bytes {start}-{end}/"):
+                raise exceptions.RangeIgnoredError(
+                    start=start, end=end, content_range=content_range
+                )
             return (start, response.content)
 
         if status_code == 200:
