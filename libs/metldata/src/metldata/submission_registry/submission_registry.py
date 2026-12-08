@@ -34,6 +34,7 @@ from metldata.submission_registry.identifiers import (
 from metldata.submission_registry.lineage import (
     Lineage,
     PredecessorError,
+    PredecessorNotFoundError,
     check_continued_study_pid,
 )
 from metldata.submission_registry.submission_store import SubmissionStore
@@ -54,6 +55,7 @@ class SubmissionRegistry:
     SubmissionDoesNotExistError = SubmissionStore.SubmissionDoesNotExistError
     ValidationError = MetadataValidator.ValidationError
     PredecessorError = PredecessorError
+    PredecessorNotFoundError = PredecessorNotFoundError
 
     class StatusError(RuntimeError):
         """Raised when the requested action requires a different submission status."""

@@ -47,7 +47,6 @@ from ghga_datasteward_kit.cli.metadata import submit_pending as submit_pending_c
 from ghga_service_commons.utils.accessions import STUDY_PID_PATTERN
 from metldata.model_utils.anchors import AnchorPoint
 from metldata.model_utils.metadata_validator import MetadataValidationError
-from metldata.submission_registry.lineage import PredecessorNotFoundError
 from metldata.submission_registry.models import Submission
 from metldata.submission_registry.submission_registry import SubmissionRegistry
 from metldata.submission_registry.submission_store import SubmissionStore
@@ -1250,7 +1249,7 @@ def test_submit_replaces_unknown_study_writes_nothing(
         submit_study(replaces=["GHGA.24.ZZZ.1"])
 
     assert capsys.readouterr().out.splitlines()[-1] == str(
-        PredecessorNotFoundError(study_pid="GHGA.24.ZZZ.1")
+        SubmissionRegistry.PredecessorNotFoundError(study_pid="GHGA.24.ZZZ.1")
     )
     assert not submission_paths()
 

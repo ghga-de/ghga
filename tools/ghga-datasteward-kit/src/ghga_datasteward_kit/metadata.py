@@ -27,6 +27,7 @@ from pydantic import Field, model_validator
 
 from ghga_datasteward_kit.utils import load_config_yaml
 from metldata.accession_registry.accession_registry import AccessionRegistry
+from metldata.accession_registry.accession_registry_utils import is_study_pid
 from metldata.accession_registry.accession_store import AccessionStore
 from metldata.accession_registry.config import Config as AccessionConfig
 from metldata.artifacts_rest.artifact_info import load_artifact_info
@@ -38,7 +39,6 @@ from metldata.model_utils.essentials import MetadataModel
 from metldata.submission_registry.config import Config as SubmissionConfig
 from metldata.submission_registry.event_publisher import SourceEventPublisher
 from metldata.submission_registry.identifiers import MissingStudyError
-from metldata.submission_registry.lineage import continuable_study_pids
 from metldata.submission_registry.models import SubmissionHeader
 from metldata.submission_registry.submission_registry import SubmissionRegistry
 from metldata.submission_registry.submission_store import SubmissionStore
@@ -137,7 +137,7 @@ def _decide_continued_study_pid(
     root. A single study with a study PID is continued, flat accessions alone get a
     new root, and for a merge the data steward is asked.
     """
-    continuable = continuable_study_pids(supersedes)
+    continuable = [pid for pid in supersedes if is_study_pid(pid)]
     if not continuable:
         return None
     if len(supersedes) == 1:

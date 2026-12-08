@@ -95,11 +95,6 @@ class SuccessorWithoutStudyPidError(PredecessorError):
         super().__init__(message)
 
 
-def continuable_study_pids(predecessors: Sequence[str]) -> list[str]:
-    """Return the predecessors whose lineage a successor can continue."""
-    return [study_pid for study_pid in predecessors if is_study_pid(study_pid)]
-
-
 def check_continued_study_pid(
     *, predecessors: Sequence[str], continued_study_pid: str
 ) -> None:
@@ -110,7 +105,7 @@ def check_continued_study_pid(
     Raises:
         InvalidContinuationError: If it is not.
     """
-    continuable = continuable_study_pids(predecessors)
+    continuable = [pid for pid in predecessors if is_study_pid(pid)]
     if continued_study_pid not in continuable:
         raise InvalidContinuationError(
             study_pid=continued_study_pid, continuable=continuable
