@@ -18,6 +18,7 @@
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager, nullcontext
 
+from ghga_service_commons.metrics import refresh_gauge
 from ghga_service_commons.utils.multinode_storage import S3ObjectStorages
 from hexkit.providers.akafka import (
     ComboTranslator,
@@ -32,6 +33,7 @@ from ifrs.adapters.inbound.event_sub import (
 )
 from ifrs.adapters.outbound import dao
 from ifrs.adapters.outbound.event_pub import EventPubTranslator
+from ifrs.adapters.outbound.metrics import registered_file_counter
 from ifrs.config import Config
 from ifrs.core.file_registry import FileRegistry
 from ifrs.ports.inbound.file_registry import FileRegistryPort
@@ -96,6 +98,21 @@ def prepare_core_with_override(
 
 
 @asynccontextmanager
+async def report_registered_files(*, config: Config) -> AsyncGenerator[None]:
+    """Report the registered files per bucket as the gauge `ifrs.registered_files`."""
+    async with (
+        registered_file_counter(config=config) as count,
+        refresh_gauge(
+            name="ifrs.registered_files",
+            description="Files registered in permanent storage.",
+            unit="{file}",
+            read=count,
+        ),
+    ):
+        yield
+
+
+@asynccontextmanager
 async def prepare_event_subscriber(
     *,
     config: Config,
@@ -121,6 +138,9 @@ async def prepare_event_subscriber(
             ]
         )
         async with (
+            report_registered_files(config=config)
+            if config.enable_opentelemetry and config.enable_otel_metrics
+            else nullcontext(),
             KafkaEventPublisher.construct(config=config) as dlq_publisher,
             KafkaEventSubscriber.construct(
                 config=config,
