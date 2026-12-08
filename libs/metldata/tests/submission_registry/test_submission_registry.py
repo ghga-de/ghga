@@ -409,6 +409,7 @@ def test_supersede_continues_lineage(
         submission_id=submission_id,
         content=VALID_MINIMAL_METADATA_WITH_STUDY_EXAMPLES[1],
         supersedes=[predecessor],
+        continued_study_pid=predecessor,
     )
 
     successor = submission_store.get_by_id(submission_id)
@@ -443,6 +444,34 @@ def test_supersede_refused_writes_nothing(
     assert submission_store.get_by_id(submission_id) == submission_before
 
 
+def test_supersede_refuses_continuing_a_study_not_superseded(
+    config_sub_fixture: SubmissionConfig,  # noqa: F811
+    file_system_event_fixture: FileSystemEventFixture,  # noqa: F811
+):
+    """Continuing a study that is not in `supersedes` is refused, and the submission
+    stays as it was, since that study was never checked for being superseded.
+    """
+    submission_store, _, submission_registry = build_submission_registry(
+        config=config_sub_fixture, event_fixture=file_system_event_fixture
+    )
+    predecessor = submit_completed(submission_registry)
+    other_study = submit_completed(submission_registry)
+    submission_id = submission_registry.init_submission(
+        header=models.SubmissionHeader(title="successor")
+    )
+    submission_before = submission_store.get_by_id(submission_id)
+
+    with pytest.raises(SubmissionRegistry.PredecessorError):
+        submission_registry.upsert_submission_content(
+            submission_id=submission_id,
+            content=VALID_MINIMAL_METADATA_WITH_STUDY_EXAMPLES[1],
+            supersedes=[predecessor],
+            continued_study_pid=other_study,
+        )
+
+    assert submission_store.get_by_id(submission_id) == submission_before
+
+
 def test_supersede_rerun_keeps_pid_and_supersedes(
     config_sub_fixture: SubmissionConfig,  # noqa: F811
     file_system_event_fixture: FileSystemEventFixture,  # noqa: F811
@@ -459,7 +488,10 @@ def test_supersede_rerun_keeps_pid_and_supersedes(
     )
     content = VALID_MINIMAL_METADATA_WITH_STUDY_EXAMPLES[1]
     submission_registry.upsert_submission_content(
-        submission_id=submission_id, content=content, supersedes=[predecessor]
+        submission_id=submission_id,
+        content=content,
+        supersedes=[predecessor],
+        continued_study_pid=predecessor,
     )
     first_run = submission_store.get_by_id(submission_id)
 

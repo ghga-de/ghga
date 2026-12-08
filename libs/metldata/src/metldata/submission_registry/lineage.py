@@ -74,12 +74,12 @@ class PredecessorAlreadySupersededError(PredecessorError):
 
 
 class InvalidContinuationError(PredecessorError):
-    """Raised when the lineage chosen for a merge is not one that can be continued."""
+    """Raised when the study to continue is not a superseded one with a study PID."""
 
     def __init__(self, *, study_pid: str, continuable: Sequence[str]):
         message = (
-            f"The lineage of '{study_pid}' cannot be continued: choose one of the"
-            + f" superseded studies with a study PID, {list(continuable)}, or none."
+            f"The study '{study_pid}' cannot be continued: it must be one of the"
+            + f" superseded studies with a study PID, {list(continuable)}."
         )
         super().__init__(message)
 
@@ -89,31 +89,21 @@ def continuable_study_pids(predecessors: Sequence[str]) -> list[str]:
     return [study_pid for study_pid in predecessors if is_study_pid(study_pid)]
 
 
-def choose_continued_study_pid(
-    *, predecessors: Sequence[str], chosen_study_pid: str | None = None
-) -> str | None:
-    """Return the predecessor whose lineage the successor continues, or None for a
-    new lineage.
-
-    A single predecessor is continued if it has a study PID. For a merge the data
-    steward chooses: if `chosen_study_pid` is given, that predecessor is continued;
-    if it is not given, the successor gets a new root.
+def check_continued_study_pid(
+    *, predecessors: Sequence[str], continued_study_pid: str
+) -> None:
+    """Check that the study to continue is one of the superseded studies with a study
+    PID. Only those are checked for being superseded already, so continuing any
+    other study could mint a study PID that another submission has.
 
     Raises:
-        InvalidContinuationError: If `chosen_study_pid` is not a predecessor with a
-            study PID.
+        InvalidContinuationError: If it is not.
     """
     continuable = continuable_study_pids(predecessors)
-
-    if chosen_study_pid is None and len(predecessors) == 1:
-        return next(iter(continuable), None)
-
-    if chosen_study_pid is not None and chosen_study_pid not in continuable:
+    if continued_study_pid not in continuable:
         raise InvalidContinuationError(
-            study_pid=chosen_study_pid, continuable=continuable
+            study_pid=continued_study_pid, continuable=continuable
         )
-
-    return chosen_study_pid
 
 
 @dataclass(frozen=True)

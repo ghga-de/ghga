@@ -114,16 +114,18 @@ class MergeLineageAbortedError(RuntimeError):
 ChooseMergeLineage = Callable[[Sequence[str]], str | None]
 
 
-def _get_chosen_study_pid(
+def _decide_continued_study_pid(
     supersedes: Sequence[str], choose_merge_lineage: ChooseMergeLineage | None
 ) -> str | None:
-    """Ask which predecessor of a merge the new study continues, offering only those
-    with a study PID; None means a new lineage. A single predecessor needs no
-    question, nor a merge of flat accessions only.
+    """Decide which superseded study the new study PID continues, or None for a new
+    root. A single study with a study PID is continued, flat accessions alone get a
+    new root, and for a merge the data steward is asked.
     """
     continuable = continuable_study_pids(supersedes)
-    if len(supersedes) < 2 or not continuable:
+    if not continuable:
         return None
+    if len(supersedes) == 1:
+        return continuable[0]
 
     if choose_merge_lineage is None:
         raise MergeLineageAbortedError(
@@ -153,7 +155,7 @@ def submit_metadata(  # noqa: PLR0913
     """
     submission_registry = build_submission_registry(config=config)
     submission_registry.check_predecessors(supersedes=supersedes)
-    chosen_study_pid = _get_chosen_study_pid(supersedes, choose_merge_lineage)
+    continued_study_pid = _decide_continued_study_pid(supersedes, choose_merge_lineage)
 
     submission_header = SubmissionHeader(
         title=submission_title, description=submission_description
@@ -163,7 +165,7 @@ def submit_metadata(  # noqa: PLR0913
         submission_id=submission_id,
         content=metadata,
         supersedes=supersedes,
-        chosen_study_pid=chosen_study_pid,
+        continued_study_pid=continued_study_pid,
     )
     submission_registry.complete_submission(id_=submission_id)
 

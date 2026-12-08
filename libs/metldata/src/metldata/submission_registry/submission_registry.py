@@ -34,7 +34,7 @@ from metldata.submission_registry.identifiers import (
 from metldata.submission_registry.lineage import (
     Lineage,
     PredecessorError,
-    choose_continued_study_pid,
+    check_continued_study_pid,
 )
 from metldata.submission_registry.submission_store import SubmissionStore
 
@@ -260,18 +260,19 @@ class SubmissionRegistry:
         submission_id: str,
         content: SubmissionContent,
         supersedes: Sequence[str] | None = None,
-        chosen_study_pid: str | None = None,
+        continued_study_pid: str | None = None,
     ) -> None:
         """Insert or update the content of a pending submission.
         The metadata is validated against the model, persisted in the submission store,
         and finally published as source event.
 
-        `supersedes` declares the studies the submission's study supersedes. They are
-        checked before anything is minted, and a new study PID continues the lineage
-        of the single one. For a merge, it continues `chosen_study_pid` if given,
-        and gets a new root if not. A study PID the
-        submission holds already is kept. Leaving `supersedes` out keeps the declared
-        studies, so that a run that stopped before completing can be repeated.
+        `supersedes` declares the studies the submission's study supersedes; they are
+        checked before anything is minted. Leaving it out keeps the declared studies,
+        so that a run that stopped before completing can be repeated.
+
+        A new study PID continues `continued_study_pid` if given, which must be one of
+        the superseded studies, and gets a new root if not. A study PID the
+        submission holds already is kept.
 
         Raises:
             SubmissionRegistry.SubmissionDoesNotExistError:
@@ -281,8 +282,8 @@ class SubmissionRegistry:
             SubmissionRegistry.StatusError:
                 when the status of the specified submission is not pending.
             SubmissionRegistry.PredecessorError:
-                when a declared study cannot be superseded, or `chosen_study_pid` is not
-                one whose lineage can be continued.
+                when a declared study cannot be superseded, or `continued_study_pid`
+                is not one of the superseded studies with a study PID.
         """
         submission = self._get_submission_with_status(
             id_=submission_id,
@@ -294,7 +295,6 @@ class SubmissionRegistry:
         self._metadata_validator.check_aliases_are_ascii(content)
         self._metadata_validator.check_alias_uniqueness(content)
 
-        continued_study_pid = None
         if supersedes is None:
             supersedes = submission.supersedes
         else:
@@ -302,8 +302,10 @@ class SubmissionRegistry:
             self._read_lineage(excluded_submission_id=submission_id).check_predecessors(
                 supersedes
             )
-            continued_study_pid = choose_continued_study_pid(
-                predecessors=supersedes, chosen_study_pid=chosen_study_pid
+
+        if continued_study_pid is not None:
+            check_continued_study_pid(
+                predecessors=supersedes, continued_study_pid=continued_study_pid
             )
 
         updated_accession_map = generate_accession_map(

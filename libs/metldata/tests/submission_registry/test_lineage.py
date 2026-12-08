@@ -28,7 +28,7 @@ from metldata.submission_registry.lineage import (
     PredecessorAlreadySupersededError,
     PredecessorNotCompletedError,
     PredecessorNotFoundError,
-    choose_continued_study_pid,
+    check_continued_study_pid,
 )
 from metldata.submission_registry.models import (
     StatusChange,
@@ -123,45 +123,22 @@ def test_check_predecessors_refuses(
         make_lineage(*submissions).check_predecessors(predecessors)
 
 
-@pytest.mark.parametrize(
-    "predecessors, chosen_study_pid, expected",
-    [
-        ([], None, None),
-        ([STUDY_A], None, STUDY_A),
-        ([LEGACY_STUDY], None, None),
-        ([STUDY_A, STUDY_B], None, None),
-        ([STUDY_A, STUDY_B], STUDY_B, STUDY_B),
-        ([STUDY_A, LEGACY_STUDY], STUDY_A, STUDY_A),
-    ],
-    ids=[
-        "no_predecessor",
-        "one_study_pid",
-        "one_flat_accession",
-        "merge_new_lineage",
-        "merge_continues_choice",
-        "merge_with_flat_accession",
-    ],
-)
-def test_choose_continued_study_pid(
-    predecessors: list[str], chosen_study_pid: str | None, expected: str | None
-):
-    """The PID that gets the next version: a single study PID, or the one chosen for a
-    merge. None means a new lineage.
-    """
-    assert (
-        choose_continued_study_pid(
-            predecessors=predecessors, chosen_study_pid=chosen_study_pid
-        )
-        == expected
+def test_check_continued_study_pid_accepts_superseded_study():
+    """A superseded study with a study PID can be continued."""
+    check_continued_study_pid(
+        predecessors=[STUDY_A, LEGACY_STUDY], continued_study_pid=STUDY_A
     )
 
 
 @pytest.mark.parametrize(
-    "chosen_study_pid", [LEGACY_STUDY, "GHGA.24.ZZZ.1"], ids=["flat", "not_superseded"]
+    "continued_study_pid",
+    [LEGACY_STUDY, "GHGA.24.ZZZ.1"],
+    ids=["flat_accession", "not_superseded"],
 )
-def test_choose_continued_study_pid_refuses(chosen_study_pid: str):
-    """A merge cannot continue a flat accession, nor a study it does not supersede."""
+def test_check_continued_study_pid_refuses(continued_study_pid: str):
+    """A flat accession cannot be continued, nor a study that is not superseded."""
     with pytest.raises(InvalidContinuationError):
-        choose_continued_study_pid(
-            predecessors=[STUDY_A, LEGACY_STUDY], chosen_study_pid=chosen_study_pid
+        check_continued_study_pid(
+            predecessors=[STUDY_A, LEGACY_STUDY],
+            continued_study_pid=continued_study_pid,
         )
