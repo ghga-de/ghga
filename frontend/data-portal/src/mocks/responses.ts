@@ -45,6 +45,7 @@ import {
   uploadBoxTestFileIds,
   uploadBoxTestStudyData,
   uploadGrants,
+  USE_REAL_ROR,
   users,
   workPackageResponse,
 } from './data';
@@ -249,7 +250,9 @@ export const responses: { [endpoint: string]: ResponseValue } = {
   /**
    * ROR API, which the browser queries directly
    */
-  'GET https://api.ror.org/v2/organizations': rorOrganizations,
+  'GET https://api.ror.org/v2/organizations': USE_REAL_ROR
+    ? undefined
+    : rorOrganizations,
 
   /**
    * RTS API

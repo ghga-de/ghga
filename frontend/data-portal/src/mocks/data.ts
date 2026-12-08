@@ -2464,7 +2464,17 @@ export const studiesWithUnmappedFiles: RsStudy[] = [
 ];
 
 /**
+ * Whether the institution search asks the real ROR API instead of the mock
+ *
+ * Set it to true by hand to try the search against the registry, and never commit
+ * it that way: the Playwright tests rely on the organizations below.
+ */
+export const USE_REAL_ROR = false as boolean;
+
+/**
  * ROR suggestions for institutions, as the ROR API (v2) returns them
+ *
+ * The mock returns all of them, whatever the query.
  */
 
 export const rorOrganizations: RorSearchResponse = {
@@ -2496,6 +2506,22 @@ export const rorOrganizations: RorSearchResponse = {
         {
           geonames_details: {
             name: 'Heidelberg',
+            country_code: 'DE',
+            country_name: 'Germany',
+          },
+        },
+      ],
+    },
+    {
+      id: 'https://ror.org/03a1kwz48',
+      names: [
+        { value: 'Eberhard Karls Universität Tübingen', types: ['label'] },
+        { value: 'University of Tübingen', types: ['ror_display', 'label'] },
+      ],
+      locations: [
+        {
+          geonames_details: {
+            name: 'Tübingen',
             country_code: 'DE',
             country_name: 'Germany',
           },
