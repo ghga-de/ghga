@@ -443,9 +443,9 @@ class PubKeyMismatchError(RuntimeError):
 
 
 class RangeIgnoredError(RuntimeError):
-    """Thrown when a request for a range of a file returns other bytes.
+    """Thrown when a request returns other bytes than specified by its header.
 
-    Without a `content_range`, the storage returned the whole file.
+    Without a `content_range`, assume the storage returned the whole file.
     """
 
     def __init__(self, *, start: int, end: int, content_range: str | None = None):
