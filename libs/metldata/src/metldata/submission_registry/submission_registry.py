@@ -268,7 +268,8 @@ class SubmissionRegistry:
 
         `supersedes` declares the studies the submission's study supersedes. They are
         checked before anything is minted, and a new study PID continues the lineage
-        of the single one, or of `chosen_study_pid` for a merge. A study PID the
+        of the single one. For a merge, it continues `chosen_study_pid` if given,
+        and gets a new root if not. A study PID the
         submission holds already is kept. Leaving `supersedes` out keeps the declared
         studies, so that a run that stopped before completing can be repeated.
 

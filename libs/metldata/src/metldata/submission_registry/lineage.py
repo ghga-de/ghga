@@ -96,8 +96,8 @@ def choose_continued_study_pid(
     new lineage.
 
     A single predecessor is continued if it has a study PID. For a merge the data
-    steward chooses: `chosen_study_pid` is one of the predecessors with a study PID,
-    or None for a new lineage.
+    steward chooses: if `chosen_study_pid` is given, that predecessor is continued;
+    if it is not given, the successor gets a new root.
 
     Raises:
         InvalidContinuationError: If `chosen_study_pid` is not a predecessor with a
