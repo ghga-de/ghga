@@ -56,7 +56,7 @@ class AccessionRegistry:
         """Compose the study PID '{root}.V'."""
         return f"{root}.{version}"
 
-    def _continue_study_pid(self, study_pid: str) -> str:
+    def _next_version_pid(self, study_pid: str) -> str:
         """Return the next version of the given study PID, on the same root.
 
         Nothing is registered: the root's random block already is, under the year
@@ -75,21 +75,21 @@ class AccessionRegistry:
         return self._compose_study_pid(root=root, version=int(version) + 1)
 
     def generate_study_accession(
-        self, *, continued_study_pid: str | None = None
+        self, *, predecessor_to_continue: str | None = None
     ) -> str:
         """Generate the PID of a study.
 
-        Without `continued_study_pid`, a new lineage 'PREFIX.YY.XXX.1' is minted. Its
-        random block 'XXX' is registered under its year, since it must be unique within
-        its year across all versions. With it, that lineage is continued instead: its
-        root with the version raised by one.
+        Without `predecessor_to_continue`, a new lineage 'PREFIX.YY.XXX.1' is minted.
+        Its random block 'XXX' is registered under its year, since it must be unique
+        within its year across all versions. With it, that predecessor's lineage is
+        continued instead: its root with the version raised by one.
 
         Raises:
             AccessionGenerationError: If every study PID root of the year is taken, or
-                `continued_study_pid` is not a study PID.
+                `predecessor_to_continue` is not a study PID.
         """
-        if continued_study_pid is not None:
-            return self._continue_study_pid(continued_study_pid)
+        if predecessor_to_continue is not None:
+            return self._next_version_pid(predecessor_to_continue)
 
         # fixed once, so a call crossing midnight on New Year's Eve stays in one year
         year = now_as_utc().strftime("%y")

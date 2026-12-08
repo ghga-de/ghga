@@ -130,7 +130,7 @@ def build_submission_registry(*, config: MetadataConfig) -> SubmissionRegistry:
 ChooseMergeLineage = Callable[[Sequence[str]], str | None]
 
 
-def _decide_continued_study_pid(
+def _decide_predecessor_to_continue(
     supersedes: Sequence[str], choose_merge_lineage: ChooseMergeLineage | None
 ) -> str | None:
     """Decide which superseded study the new study PID continues, or None for a new
@@ -171,7 +171,9 @@ def submit_metadata(  # noqa: PLR0913
     """
     submission_registry = build_submission_registry(config=config)
     submission_registry.check_predecessors(supersedes=supersedes)
-    continued_study_pid = _decide_continued_study_pid(supersedes, choose_merge_lineage)
+    predecessor_to_continue = _decide_predecessor_to_continue(
+        supersedes, choose_merge_lineage
+    )
 
     submission_header = SubmissionHeader(
         title=submission_title, description=submission_description
@@ -182,7 +184,7 @@ def submit_metadata(  # noqa: PLR0913
             submission_id=submission_id,
             content=metadata,
             supersedes=supersedes,
-            continued_study_pid=continued_study_pid,
+            predecessor_to_continue=predecessor_to_continue,
         )
         submission_registry.complete_submission(id_=submission_id)
     # the errors that can occur once the submission exists; any other is a bug

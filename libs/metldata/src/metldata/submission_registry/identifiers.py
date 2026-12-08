@@ -138,14 +138,15 @@ def get_study_pid(
     *,
     content: SubmissionContent,
     params: SubmissionParams,
-    continued_study_pid: str | None = None,
+    predecessor_to_continue: str | None = None,
 ) -> str:
     """Get the PID of the study in the provided content.
 
     A submission is assumed to hold exactly one study. The PID found under the study
     in the provided accession map is kept, whatever its alias, so re-upserting a
     submission never changes it. Otherwise one is requested from the accession
-    registry: the next version of `continued_study_pid` if given, else a new lineage.
+    registry: the next version of `predecessor_to_continue` if given, else a new
+    lineage.
 
     Raises:
         MissingStudyError: If the content holds no study.
@@ -161,7 +162,7 @@ def get_study_pid(
         return lookup_study_pid(
             anchor=anchor, accession_map=params.accession_map
         ) or params.accession_registry.generate_study_accession(
-            continued_study_pid=continued_study_pid
+            predecessor_to_continue=predecessor_to_continue
         )
 
     raise MissingStudyError("The submission content holds no study.")
@@ -188,7 +189,7 @@ def generate_accession_map(
     existing_accession_map: AccessionMap | None = None,
     accession_registry: AccessionRegistry,
     anchor_points_by_target: dict[str, AnchorPoint],
-    continued_study_pid: str | None = None,
+    predecessor_to_continue: str | None = None,
 ) -> AccessionMap:
     """Generate an accession map for the provided content, holding the study PID
     and the dataset PIDs only. Every other accession is composed from the study PID
@@ -199,7 +200,7 @@ def generate_accession_map(
     the corresponding content resource still exists, otherwise they are removed.
 
     The study PID is settled first, since every other accession derives from it. A
-    new one continues the lineage of `continued_study_pid` if given.
+    new one continues the lineage of `predecessor_to_continue` if given.
 
     Raises:
         MissingStudyError: If the content holds no study.
@@ -217,7 +218,9 @@ def generate_accession_map(
     )
 
     study_pid = get_study_pid(
-        content=content, params=params, continued_study_pid=continued_study_pid
+        content=content,
+        params=params,
+        predecessor_to_continue=predecessor_to_continue,
     )
 
     existing_accessions = {

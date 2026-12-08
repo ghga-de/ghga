@@ -31,13 +31,13 @@ from metldata.submission_registry.identifiers import (
     generate_submission_id,
     lookup_study_pid,
 )
-from metldata.submission_registry.lineage import (
-    Lineage,
+from metldata.submission_registry.submission_store import SubmissionStore
+from metldata.submission_registry.supersede import (
     PredecessorError,
     PredecessorNotFoundError,
-    check_continued_study_pid,
+    SupersedeIndex,
+    check_predecessor_to_continue,
 )
-from metldata.submission_registry.submission_store import SubmissionStore
 
 # a Submission is a SubmissionHeader too, so a header argument may carry the other
 # fields of a submission, which must not be copied with the header
@@ -242,7 +242,9 @@ class SubmissionRegistry:
                 submission_id=submission_id, study_pid=study_pid
             )
 
-    def _read_lineage(self, *, excluded_submission_id: str | None = None) -> Lineage:
+    def _read_supersede_index(
+        self, *, excluded_submission_id: str | None = None
+    ) -> SupersedeIndex:
         """Index the studies of every stored submission and their successors, read
         without the metadata content. The excluded submission is left out, so a
         submission that is filled again does not count as superseding its own
@@ -253,7 +255,9 @@ class SubmissionRegistry:
             for submission_id in self._submission_store.get_all_submission_ids()
             if submission_id != excluded_submission_id
         )
-        return Lineage.from_submissions(submissions, study_anchor=self._study_anchor)
+        return SupersedeIndex.from_submissions(
+            submissions, study_anchor=self._study_anchor
+        )
 
     def check_predecessors(self, *, supersedes: Sequence[str]) -> None:
         """Check that a new submission can supersede the given studies, so that a
@@ -264,7 +268,7 @@ class SubmissionRegistry:
                 superseded and why.
         """
         if supersedes:
-            self._read_lineage().validate_predecessors(supersedes)
+            self._read_supersede_index().validate_predecessors(supersedes)
 
     def upsert_submission_content(
         self,
@@ -272,7 +276,7 @@ class SubmissionRegistry:
         submission_id: str,
         content: SubmissionContent,
         supersedes: Sequence[str] | None = None,
-        continued_study_pid: str | None = None,
+        predecessor_to_continue: str | None = None,
     ) -> None:
         """Insert or update the content of a pending submission.
         The metadata is validated against the model, persisted in the submission store,
@@ -282,8 +286,8 @@ class SubmissionRegistry:
         checked before anything is minted. Leaving it out keeps the declared studies,
         so that a run that stopped before completing can be repeated.
 
-        A new study PID continues `continued_study_pid` if given, which must be one of
-        the superseded studies, and gets a new root if not. A study PID the
+        A new study PID continues `predecessor_to_continue` if given, which must be one
+        of the superseded studies, and gets a new root if not. A study PID the
         submission holds already is kept.
 
         Raises:
@@ -294,8 +298,9 @@ class SubmissionRegistry:
             SubmissionRegistry.StatusError:
                 when the status of the specified submission is not pending.
             SubmissionRegistry.PredecessorError:
-                when a declared study cannot be superseded, or `continued_study_pid`
-                is not one of the superseded studies with a study PID.
+                when a declared study cannot be superseded, or
+                `predecessor_to_continue` is not one of the superseded studies with a
+                study PID.
             SubmissionRegistry.StudyPidInUseError:
                 when another submission holds the study PID already.
         """
@@ -310,17 +315,19 @@ class SubmissionRegistry:
         self._metadata_validator.check_alias_uniqueness(content)
 
         # every other submission, for the predecessor checks and the PID check
-        lineage = self._read_lineage(excluded_submission_id=submission_id)
+        supersede_index = self._read_supersede_index(
+            excluded_submission_id=submission_id
+        )
 
         if supersedes is None:
             supersedes = submission.supersedes
         else:
             supersedes = tuple(supersedes)
-            lineage.validate_predecessors(supersedes)
+            supersede_index.validate_predecessors(supersedes)
 
-        if continued_study_pid is not None:
-            check_continued_study_pid(
-                predecessors=supersedes, continued_study_pid=continued_study_pid
+        if predecessor_to_continue is not None:
+            check_predecessor_to_continue(
+                predecessors=supersedes, predecessor_to_continue=predecessor_to_continue
             )
 
         updated_accession_map = generate_accession_map(
@@ -328,7 +335,7 @@ class SubmissionRegistry:
             existing_accession_map=submission.accession_map,
             accession_registry=self._accession_registry,
             anchor_points_by_target=self._anchor_points_by_target,
-            continued_study_pid=continued_study_pid,
+            predecessor_to_continue=predecessor_to_continue,
         )
 
         # the submission store is the source of truth for the study PIDs, and a
@@ -337,7 +344,7 @@ class SubmissionRegistry:
             anchor=self._study_anchor, accession_map=updated_accession_map
         )
         if study_pid is not None and (
-            holder := lineage.submissions_by_study.get(study_pid)
+            holder := supersede_index.submissions_by_study.get(study_pid)
         ):
             raise self.StudyPidInUseError(study_pid=study_pid, submission_id=holder.id)
 

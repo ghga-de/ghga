@@ -409,7 +409,7 @@ def test_supersede_continues_lineage(
         submission_id=submission_id,
         content=VALID_MINIMAL_METADATA_WITH_STUDY_EXAMPLES[1],
         supersedes=[predecessor],
-        continued_study_pid=predecessor,
+        predecessor_to_continue=predecessor,
     )
 
     successor = submission_store.get_by_id(submission_id)
@@ -466,7 +466,7 @@ def test_supersede_refuses_continuing_a_study_not_superseded(
             submission_id=submission_id,
             content=VALID_MINIMAL_METADATA_WITH_STUDY_EXAMPLES[1],
             supersedes=[predecessor],
-            continued_study_pid=other_study,
+            predecessor_to_continue=other_study,
         )
 
     assert submission_store.get_by_id(submission_id) == submission_before
@@ -491,7 +491,7 @@ def test_supersede_rerun_keeps_pid_and_supersedes(
         submission_id=submission_id,
         content=content,
         supersedes=[predecessor],
-        continued_study_pid=predecessor,
+        predecessor_to_continue=predecessor,
     )
     first_run = submission_store.get_by_id(submission_id)
 
@@ -538,7 +538,7 @@ def test_continuing_refuses_a_study_pid_held_already(
             submission_id=submission_id,
             content=VALID_MINIMAL_METADATA_WITH_STUDY_EXAMPLES[1],
             supersedes=[predecessor],
-            continued_study_pid=predecessor,
+            predecessor_to_continue=predecessor,
         )
 
     assert submission_store.get_by_id(submission_id) == submission_before

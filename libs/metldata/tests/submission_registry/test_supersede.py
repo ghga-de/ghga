@@ -21,20 +21,20 @@ from datetime import timedelta
 import pytest
 
 from ghga_service_commons.utils.utc_dates import now_as_utc
-from metldata.submission_registry.lineage import (
-    DuplicatePredecessorError,
-    InvalidContinuationError,
-    Lineage,
-    PredecessorAlreadySupersededError,
-    PredecessorNotCompletedError,
-    PredecessorNotFoundError,
-    SuccessorWithoutStudyPidError,
-    check_continued_study_pid,
-)
 from metldata.submission_registry.models import (
     StatusChange,
     SubmissionStatus,
     SubmissionSummary,
+)
+from metldata.submission_registry.supersede import (
+    DuplicatePredecessorError,
+    InvalidContinuationError,
+    PredecessorAlreadySupersededError,
+    PredecessorNotCompletedError,
+    PredecessorNotFoundError,
+    SuccessorWithoutStudyPidError,
+    SupersedeIndex,
+    check_predecessor_to_continue,
 )
 
 STUDY_A = "GHGA.24.AAA.1"
@@ -70,14 +70,14 @@ def make_submission(
     )
 
 
-def make_lineage(*submissions: SubmissionSummary) -> Lineage:
+def make_supersede_index(*submissions: SubmissionSummary) -> SupersedeIndex:
     """Index the given submissions."""
-    return Lineage.from_submissions(submissions, study_anchor="studies")
+    return SupersedeIndex.from_submissions(submissions, study_anchor="studies")
 
 
-def test_check_predecessors_accepts_completed_study():
+def test_validate_predecessors_accepts_completed_study():
     """A completed study that nothing supersedes yet can be superseded."""
-    make_lineage(make_submission(STUDY_A)).validate_predecessors([STUDY_A])
+    make_supersede_index(make_submission(STUDY_A)).validate_predecessors([STUDY_A])
 
 
 @pytest.mark.parametrize(
@@ -112,7 +112,7 @@ def test_check_predecessors_accepts_completed_study():
         "declared_twice",
     ],
 )
-def test_check_predecessors_refuses(
+def test_validate_predecessors_refuses(
     submissions: list[SubmissionSummary],
     predecessors: list[str],
     expected_error: type[Exception],
@@ -121,7 +121,19 @@ def test_check_predecessors_refuses(
     pending submission superseding it counts too, such as a run that crashed.
     """
     with pytest.raises(expected_error, match=STUDY_A):
-        make_lineage(*submissions).validate_predecessors(predecessors)
+        make_supersede_index(*submissions).validate_predecessors(predecessors)
+
+
+def test_validate_predecessors_refuses_a_merge_with_one_invalid_study():
+    """In a merge, every superseded study is validated: one that is not completed
+    refuses the merge, even though the other one is valid.
+    """
+    supersede_index = make_supersede_index(
+        make_submission(STUDY_A), make_submission(STUDY_B, completed=False)
+    )
+
+    with pytest.raises(PredecessorNotCompletedError, match=STUDY_B):
+        supersede_index.validate_predecessors([STUDY_A, STUDY_B])
 
 
 def test_index_refuses_successor_without_study_pid():
@@ -133,25 +145,25 @@ def test_index_refuses_successor_without_study_pid():
     )
 
     with pytest.raises(SuccessorWithoutStudyPidError, match=STUDY_A):
-        make_lineage(submission)
+        make_supersede_index(submission)
 
 
-def test_check_continued_study_pid_accepts_superseded_study():
+def test_check_predecessor_to_continue_accepts_superseded_study():
     """A superseded study with a study PID can be continued."""
-    check_continued_study_pid(
-        predecessors=[STUDY_A, LEGACY_STUDY], continued_study_pid=STUDY_A
+    check_predecessor_to_continue(
+        predecessors=[STUDY_A, LEGACY_STUDY], predecessor_to_continue=STUDY_A
     )
 
 
 @pytest.mark.parametrize(
-    "continued_study_pid",
+    "predecessor_to_continue",
     [LEGACY_STUDY, "GHGA.24.ZZZ.1"],
     ids=["flat_accession", "not_superseded"],
 )
-def test_check_continued_study_pid_refuses(continued_study_pid: str):
+def test_check_predecessor_to_continue_refuses(predecessor_to_continue: str):
     """A flat accession cannot be continued, nor a study that is not superseded."""
     with pytest.raises(InvalidContinuationError):
-        check_continued_study_pid(
+        check_predecessor_to_continue(
             predecessors=[STUDY_A, LEGACY_STUDY],
-            continued_study_pid=continued_study_pid,
+            predecessor_to_continue=predecessor_to_continue,
         )

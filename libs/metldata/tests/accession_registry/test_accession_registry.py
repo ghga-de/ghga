@@ -91,7 +91,7 @@ def test_study_pid_fallback_finds_last_unused_root(
     assert study_pid == f"{STUDY_PID_PREFIX}.{year}.{BASE32_ALPHABET[-1]}.1"
 
 
-def test_continued_study_pid(
+def test_continuing_a_predecessor_raises_its_version(
     config_sub_fixture: SubmissionConfig,  # noqa: F811
 ):
     """Continuing a lineage keeps the root, its year included, raises the version by
@@ -100,7 +100,7 @@ def test_continued_study_pid(
     accession_registry, accession_store = make_registry(config_sub_fixture)
 
     study_pid = accession_registry.generate_study_accession(
-        continued_study_pid="GHGA.24.K7Q.9"
+        predecessor_to_continue="GHGA.24.K7Q.9"
     )
 
     assert study_pid == "GHGA.24.K7Q.10"
@@ -109,7 +109,7 @@ def test_continued_study_pid(
     assert accession_store.get_random_blocks(year=year) == set()
 
 
-def test_continued_study_pid_refuses_flat_accession(
+def test_continuing_a_flat_accession_is_refused(
     config_sub_fixture: SubmissionConfig,  # noqa: F811
 ):
     """A flat accession has no root and version, so its lineage cannot continue."""
@@ -117,7 +117,7 @@ def test_continued_study_pid_refuses_flat_accession(
 
     with pytest.raises(AccessionRegistry.AccessionGenerationError):
         accession_registry.generate_study_accession(
-            continued_study_pid="GHGAS00000000000001"
+            predecessor_to_continue="GHGAS00000000000001"
         )
 
 

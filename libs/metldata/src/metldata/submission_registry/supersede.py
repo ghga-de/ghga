@@ -95,8 +95,8 @@ class SuccessorWithoutStudyPidError(PredecessorError):
         super().__init__(message)
 
 
-def check_continued_study_pid(
-    *, predecessors: Sequence[str], continued_study_pid: str
+def check_predecessor_to_continue(
+    *, predecessors: Sequence[str], predecessor_to_continue: str
 ) -> None:
     """Check that the study to continue is one of the superseded studies with a study
     PID. Only those are checked for being superseded already, so continuing any
@@ -106,14 +106,14 @@ def check_continued_study_pid(
         InvalidContinuationError: If it is not.
     """
     continuable = [pid for pid in predecessors if is_study_pid(pid)]
-    if continued_study_pid not in continuable:
+    if predecessor_to_continue not in continuable:
         raise InvalidContinuationError(
-            study_pid=continued_study_pid, continuable=continuable
+            study_pid=predecessor_to_continue, continuable=continuable
         )
 
 
 @dataclass(frozen=True)
-class Lineage:
+class SupersedeIndex:
     """The studies held by the submissions, and the successor of each superseded one."""
 
     submissions_by_study: dict[str, SubmissionSummary]
