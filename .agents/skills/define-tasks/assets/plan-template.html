@@ -1488,7 +1488,7 @@ dl.facts dd { margin: 0; }
     }
     var target = p.replyTo && p.list.querySelector('[data-thread="' + CSS.escape(p.replyTo) + '"]');
     if (target) target.appendChild(p.replyForm);
-    else { p.replyTo = null; p.replyForm.hidden = true; }
+    else { p.replyTo = null; p.replyForm.hidden = true; if (p.quotes.reply) setQuote(p, "reply", null); }
     p.newForm.hidden = !canWrite;
     var ask = p.newForm.querySelector('[value="claude"]');
     var busy = threads.some(function (t) { return askPending(t.root); });
@@ -1665,15 +1665,14 @@ dl.facts dd { margin: 0; }
     var id = newId();
     var item = { point: ref, thread: root ? root.id : null, text: text, createdAt: new Date().toISOString() };
     if (root && root.owner !== viewerId) item.threadOwner = root.owner;
-    // The owner's reply to a teammate carries what it answers, so a refine reads both
-    if (viewerIsOwner) quote = quote || quoteOf(root);
+    // Only the quote the form showed, so nothing reaches a refine that the owner did not see
     if (viewerIsOwner && quote) item.quote = quote;
     if (!threadId) item.resolved = false;
     if (toClaude) item.askedClaude = true;
     ensureListed().then(function () { return commentRef(viewerId, id).set(item); }).then(function () {
       writing = false;
       textarea.value = "";
-      if (!threadId && panels[ref]) setQuote(panels[ref], null);
+      if (panels[ref]) setQuote(panels[ref], threadId ? "reply" : "comment", null);
       if (toClaude) askClaude(ref, id, text, note);
       else note("");
       if (threadId && panels[ref]) { panels[ref].replyTo = null; panels[ref].replyForm.hidden = true; }
@@ -1690,7 +1689,8 @@ dl.facts dd { margin: 0; }
     writing = true;
     var write;
     if (!c.thread && liveReplies(c).length) {
-      write = commentRef(c.owner, c.id).update({ text: "", removed: true, removedBy: viewerId, removedAt: new Date().toISOString() });
+      // The page shows a removed comment without its quote, so the quote goes too
+      write = commentRef(c.owner, c.id).update({ text: "", quote: null, removed: true, removedBy: viewerId, removedAt: new Date().toISOString() });
     } else {
       var root = rootOf(c);
       write = commentRef(c.owner, c.id).delete().then(function () {
@@ -1708,6 +1708,7 @@ dl.facts dd { margin: 0; }
     var id = ref.toLowerCase().replace(/[^a-z0-9]+/g, "-");
     return '<div class="thread-list"></div>' +
       '<form class="reply-form" hidden><label class="sr-only" for="reply-' + id + '">Reply</label>' +
+      '<div class="quote-slot"></div>' +
       '<textarea id="reply-' + id + '" rows="2" maxlength="4000" placeholder="Reply"></textarea>' +
       '<div class="form-actions"><button type="submit" class="btn-primary">Reply</button>' +
       '<button type="button" class="btn-link" data-act="cancel-reply">Cancel</button>' +
@@ -1720,10 +1721,11 @@ dl.facts dd { margin: 0; }
       '<span class="form-note" aria-live="polite"></span></div></form>';
   }
 
-  // The new-comment form shows the quote it will carry, with a way to drop it
-  function setQuote(p, quote) {
-    p.quote = quote;
-    var slot = p.newForm.querySelector(".quote-slot");
+  // Each form shows the quote it will carry, with a way to drop it: a new comment's from
+  // Quote, a reply's from the teammate's first comment it answers
+  function setQuote(p, form, quote) {
+    p.quotes[form] = quote;
+    var slot = (form === "reply" ? p.replyForm : p.newForm).querySelector(".quote-slot");
     slot.textContent = "";
     if (!quote) return;
     slot.appendChild(quoteEl(quote));
@@ -1755,26 +1757,26 @@ dl.facts dd { margin: 0; }
     var p = panels[ref] = {
       host: host, panel: panel, list: panel.querySelector(".thread-list"),
       replyForm: panel.querySelector(".reply-form"), newForm: panel.querySelector(".new-form"),
-      replyTo: null, showResolved: false, confirm: null, quote: null
+      replyTo: null, showResolved: false, confirm: null, quotes: { comment: null, reply: null }
     };
     var newNote = function (t) { p.newForm.querySelector(".form-note").textContent = t; };
     var replyNote = function (t) { p.replyForm.querySelector(".form-note").textContent = t; };
     p.newForm.addEventListener("submit", function (ev) {
       ev.preventDefault();
-      save(ref, null, p.newForm.querySelector("textarea"), newNote, !!ev.submitter && ev.submitter.value === "claude", p.quote);
+      save(ref, null, p.newForm.querySelector("textarea"), newNote, !!ev.submitter && ev.submitter.value === "claude", p.quotes.comment);
     });
     p.replyForm.addEventListener("submit", function (ev) {
       ev.preventDefault();
-      if (p.replyTo) save(ref, p.replyTo, p.replyForm.querySelector("textarea"), replyNote, false);
+      if (p.replyTo) save(ref, p.replyTo, p.replyForm.querySelector("textarea"), replyNote, false, p.quotes.reply);
     });
     panel.addEventListener("click", function (ev) {
       var act = ev.target.getAttribute && ev.target.getAttribute("data-act");
-      if (act === "cancel-reply") { p.replyTo = null; p.replyForm.hidden = true; return; }
-      if (act === "drop-quote") { setQuote(p, null); return; }
+      if (act === "cancel-reply") { p.replyTo = null; p.replyForm.hidden = true; setQuote(p, "reply", null); return; }
+      if (act === "drop-quote") { setQuote(p, ev.target.closest(".reply-form") ? "reply" : "comment", null); return; }
       var item = ev.target.closest && ev.target.closest("[data-comment]");
       var c = item && byKey(item.getAttribute("data-comment"));
       if (c && act === "quote") {
-        setQuote(p, quoteOf(c));
+        setQuote(p, "comment", quoteOf(c));
         p.newForm.querySelector("textarea").focus();
         return;
       }
@@ -1790,6 +1792,7 @@ dl.facts dd { margin: 0; }
       if (act === "reply") {
         p.replyTo = tid;
         replyNote("");
+        setQuote(p, "reply", viewerIsOwner ? quoteOf(byKey(tid)) : null);
         thread.appendChild(p.replyForm);
         p.replyForm.hidden = false;
         p.replyForm.querySelector("textarea").focus();

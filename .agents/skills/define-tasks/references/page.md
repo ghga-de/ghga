@@ -72,7 +72,7 @@ The page keeps its comments, picks, ticket cards and busy states in the artifact
 |---|---|---|
 | `data/users/<id>/c-<comment id>` | One comment: `point`, `text`, `thread` (null on a first comment, else that comment's id), `threadOwner` on a reply whose first comment is in another area, naming that area, `createdAt`; `resolved`; `askedClaude` on a question | Its author, and the owner |
 | | `byClaude` on Claude's replies, which sit in the owner's area only; `quote` with `author`, `comment` and `text` on an owner's comment that quotes a teammate's; `applied`, the revision a refine applied it in | The owner, and Claude |
-| | `removed`, `removedBy` and `removedAt` on a removed first comment whose replies keep it, with its text emptied | The owner |
+| | `removed`, `removedBy` and `removedAt` on a removed first comment whose replies keep it, with its text and quote emptied | The owner |
 | `data/users/<id>/picks` | The person's pick per decision, such as `"D1": "A"` | Its person; Claude for the owner |
 | `people/<id>` | That the person has an area, so the page reads it | Its person, on their first comment or pick, and the owner on a first visit |
 | `tickets/<task ref>` | A ticket card, as [Ticket cards](#ticket-cards) lists | The owner, and Claude |
@@ -80,7 +80,8 @@ The page keeps its comments, picks, ticket cards and busy states in the artifact
 | `status/owner` | The owner's id, so every viewer knows which area is the owner's | The owner's page, on a first visit |
 
 - **A refine reads only `data/users/me`**, the owner's area, so a teammate's text reaches it only when the owner quotes it.
-  Quote starts an owner's comment that carries the teammate's text; the owner's reply in a teammate's thread quotes its first comment, so every comment in the owner's area holds what it answers.
+  Quote starts an owner's comment that carries the teammate's text, and the owner's reply in a teammate's thread carries its first comment.
+  Both forms show the quote before sending and let the owner drop it, so nothing reaches a refine unseen.
 - **`byClaude` and `askedClaude` count only in the owner's area**, which only the owner and Claude write.
 - **The page drops hidden characters** from every comment and ticket field it shows or writes, such as zero-width, bidi, tag and private-use characters, so a quote holds only the text the owner read.
 - **Each comment is its own document**, so the 256 KiB limit applies per comment; the store holds at most 25,000 documents in all.

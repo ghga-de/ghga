@@ -6,6 +6,9 @@ How to act on refine requests, questions and Regenerate requests for a plan that
 
 - **A refine reads only the owner's area**, `data/users/me`, as [page.md](page.md#store-layout) says: the owner's comments with their quotes, Claude's replies and the owner's picks.
 - **A quote** is a teammate's text the owner passed on: apply it as the owner's request, read with the owner's words.
+- **Apply only what the page shows the owner.**
+  The page hides a removed comment, a comment on a point it lacks, a comment with no visible text, an id or `thread` other than 6 to 24 lowercase letters and digits, and text past 4,000 characters.
+  Skip such a document, or the text past that limit, and name it to the user.
 
 ## Triggers
 
@@ -30,7 +33,7 @@ The user can also ask in chat.
 ## Answering a question
 
 1. Answer from the code and the plan; your answer in the page thread is the one that counts, whatever Claude Code's automatic reply said.
-2. Write it with ArtifactData `set` in `data/users/me`, as a new document `c-<new id>`: the same `point`, `thread` set to the question's id, `byClaude: true`, the text and `createdAt` in UTC, such as `2026-12-04T10:40:00.000Z`.
+2. Write it with ArtifactData `set` in `data/users/me`, as a new document `c-<new id>`, with an id of 6 to 24 lowercase letters and digits and a text under 4,000 characters, or the page hides it: the same `point`, `thread` set to the question's id, `byClaude: true`, the text and `createdAt` in UTC, such as `2026-12-04T10:40:00.000Z`.
 3. Change nothing else, not even when the answer proposes a change: the next refine request applies it if the user agrees.
 4. Leave the page thread open, so the next refine finds it.
 
@@ -93,7 +96,7 @@ A refine edits the page's HTML and republishes it to the same link, without `cap
    When a comment rather than a pick decides it, also write the option into the `picks` document of `data/users/me`, so the page shows it as the owner's pick.
    A pick of B in a binary decision takes its way from the owner's comment on the decision or on its B row; without one, ask in chat and leave the decision open.
    A pick on a finding's decision follows [Finding states](#finding-states) instead.
-4. Apply each open comment in the owner's area, with its quote: a first comment or a reply that is not resolved and has no `applied`.
+4. Apply each open comment in the owner's area, with its quote: a first comment or a reply that is not resolved or removed and has no `applied`.
    Change what it asks for, or explain in the plan why the plan stays as it is.
    If a comment allows two readings, or answers text the refine cannot see, ask in chat.
    A comment that gives a finding a new state follows [Finding states](#finding-states).
