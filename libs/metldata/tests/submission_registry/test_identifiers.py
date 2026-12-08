@@ -45,8 +45,12 @@ class FakeAccessionRegistry:
         """Tell whether the accessions of the given class are kept in the map."""
         return self.is_study_class(class_name) or self.is_dataset_class(class_name)
 
-    def generate_study_accession(self) -> str:
-        """Generate the PID of a study."""
+    def generate_study_accession(
+        self, *, continued_study_pid: str | None = None
+    ) -> str:
+        """Generate the PID of a study, marking a continued lineage."""
+        if continued_study_pid is not None:
+            return f"{continued_study_pid}.continued"
         return "generated_study_pid"
 
     def generate_accession(
@@ -178,6 +182,47 @@ def test_new_study_alias_keeps_pid():
         "study_anchor": {"new_study_alias": "existing_study_pid"},
         "dataset_anchor": {"DS_A": "existing_study_pid.DS.ABC"},
     }
+
+
+@pytest.mark.parametrize(
+    "existing_accession_map, expected_study_pid",
+    [
+        ({}, "GHGA.24.ABC.1.continued"),
+        ({"study_anchor": {"test_study": "held_study_pid"}}, "held_study_pid"),
+    ],
+    ids=["no_study_pid_held", "study_pid_held"],
+)
+def test_continued_study_pid(
+    existing_accession_map: dict[str, dict[str, str]], expected_study_pid: str
+):
+    """Test that the PID to continue is forwarded to the registry only when the
+    submission has no study PID yet. A submission already has one when a run
+    crashed after saving it and is now run again; that PID is kept.
+
+    The increment itself is tested in the accession registry tests.
+    """
+    accession_map = generate_accession_map(
+        content={
+            "study_anchor": [{"alias": "test_study"}],
+            "dataset_anchor": [{"alias": "DS_A"}],
+        },
+        existing_accession_map=existing_accession_map,
+        accession_registry=FakeAccessionRegistry(),  # type: ignore
+        anchor_points_by_target={
+            "Study": AnchorPoint(
+                root_slot="study_anchor", target_class="Study", identifier_slot="alias"
+            ),
+            "Dataset": AnchorPoint(
+                root_slot="dataset_anchor",
+                target_class="Dataset",
+                identifier_slot="alias",
+            ),
+        },
+        continued_study_pid="GHGA.24.ABC.1",
+    )
+
+    assert accession_map["study_anchor"] == {"test_study": expected_study_pid}
+    assert accession_map["dataset_anchor"]["DS_A"].startswith(expected_study_pid)
 
 
 def test_existing_dataset_pid_not_drawn_again(

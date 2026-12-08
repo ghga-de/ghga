@@ -94,6 +94,14 @@ class SubmissionSummary(SubmissionHeader):
         description="A history of status changes.",
     )
 
+    supersedes: tuple[str, ...] = Field(
+        default=(),
+        description=(
+            "The PIDs of the studies this submission's study supersedes, as declared"
+            + " by the data steward. More than one is a merge."
+        ),
+    )
+
     @property
     def current_status(self) -> SubmissionStatus:
         """Extract the current submission status from the status history."""
@@ -116,6 +124,15 @@ class SubmissionSummary(SubmissionHeader):
 
         if len(all_accessions) != total_resources:
             raise ValueError("Accessions are not unique.")
+
+        return value
+
+    @field_validator("supersedes")
+    @classmethod
+    def check_supersedes_uniqueness(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        """Check that no study is listed twice."""
+        if len(set(value)) != len(value):
+            raise ValueError("A superseded study is listed more than once.")
 
         return value
 

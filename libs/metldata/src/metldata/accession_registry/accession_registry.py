@@ -23,7 +23,10 @@ from ghga_service_commons.utils.accessions import (
     STUDY_PID_PREFIX,
 )
 from ghga_service_commons.utils.utc_dates import now_as_utc
-from metldata.accession_registry.accession_registry_utils import choose_unused_pid
+from metldata.accession_registry.accession_registry_utils import (
+    choose_unused_pid,
+    is_study_pid,
+)
 from metldata.accession_registry.accession_store import AccessionStore
 from metldata.model_utils.config import ModelClassesConfig
 
@@ -49,15 +52,45 @@ class AccessionRegistry:
         """Compose the dataset PID '{study_pid}.DS.XXX'."""
         return f"{study_pid}.{DATASET_PID_PREFIX}.{random_block}"
 
-    def generate_study_accession(self) -> str:
-        """Generate and register the PID 'PREFIX.YY.XXX.1' of a new study lineage.
+    def _compose_study_pid(self, *, root: str, version: int) -> str:
+        """Compose the study PID '{root}.V'."""
+        return f"{root}.{version}"
 
-        The random block 'XXX' is what gets registered under its year, since it must be
-        unique within its year across all versions.
+    def _continue_study_pid(self, study_pid: str) -> str:
+        """Return the next version of the given study PID, on the same root.
+
+        Nothing is registered: the root's random block already is, under the year
+        it was minted in, which the root keeps.
 
         Raises:
-            AccessionGenerationError: If every study PID root of the year is taken.
+            AccessionGenerationError: If the given PID is not a study PID, such as a
+                flat accession, which has no root to continue.
         """
+        if not is_study_pid(study_pid):
+            raise self.AccessionGenerationError(
+                f"'{study_pid}' is not a study PID, so its lineage cannot be continued."
+            )
+
+        root, version = study_pid.rsplit(".", 1)
+        return self._compose_study_pid(root=root, version=int(version) + 1)
+
+    def generate_study_accession(
+        self, *, continued_study_pid: str | None = None
+    ) -> str:
+        """Generate the PID of a study.
+
+        Without `continued_study_pid`, a new lineage 'PREFIX.YY.XXX.1' is minted. Its
+        random block 'XXX' is registered under its year, since it must be unique within
+        its year across all versions. With it, that lineage is continued instead: its
+        root with the version raised by one.
+
+        Raises:
+            AccessionGenerationError: If every study PID root of the year is taken, or
+                `continued_study_pid` is not a study PID.
+        """
+        if continued_study_pid is not None:
+            return self._continue_study_pid(continued_study_pid)
+
         # fixed once, so a call crossing midnight on New Year's Eve stays in one year
         year = now_as_utc().strftime("%y")
 
@@ -75,7 +108,7 @@ class AccessionRegistry:
         self._accession_store.save(year=year, random_block=random_block)
         root = self._compose_study_pid_root(year=year, random_block=random_block)
 
-        return f"{root}.1"
+        return self._compose_study_pid(root=root, version=1)
 
     def generate_dataset_accession(
         self, *, study_pid: str, used_accessions: set[str]

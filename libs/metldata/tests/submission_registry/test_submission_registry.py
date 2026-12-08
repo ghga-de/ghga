@@ -372,3 +372,106 @@ def test_update_submission_header(
         )
 
     assert submission_store.get_by_id(submission_id) == completed_submission
+
+
+def submit_completed(submission_registry: SubmissionRegistry) -> str:
+    """Submit and complete a study, and return its study PID."""
+    submission_id = submission_registry.init_submission(
+        header=models.SubmissionHeader(title="predecessor")
+    )
+    submission_registry.upsert_submission_content(
+        submission_id=submission_id,
+        content=VALID_MINIMAL_METADATA_WITH_STUDY_EXAMPLES[0],
+    )
+    submission_registry.complete_submission(id_=submission_id)
+    return submission_registry.get_submission(id_=submission_id).accession_map[
+        "studies"
+    ]["test_study"]
+
+
+def test_supersede_continues_lineage(
+    config_sub_fixture: SubmissionConfig,  # noqa: F811
+    file_system_event_fixture: FileSystemEventFixture,  # noqa: F811
+):
+    """A submission superseding a study gets the next version of its PID and saves
+    the superseded study. No new random block is registered.
+    """
+    submission_store, accession_store, submission_registry = build_submission_registry(
+        config=config_sub_fixture, event_fixture=file_system_event_fixture
+    )
+    predecessor = submit_completed(submission_registry)
+    _, year, random_block, _ = predecessor.split(".")
+    submission_id = submission_registry.init_submission(
+        header=models.SubmissionHeader(title="successor")
+    )
+
+    submission_registry.upsert_submission_content(
+        submission_id=submission_id,
+        content=VALID_MINIMAL_METADATA_WITH_STUDY_EXAMPLES[1],
+        supersedes=[predecessor],
+    )
+
+    successor = submission_store.get_by_id(submission_id)
+    expected_pid = predecessor.removesuffix(".1") + ".2"
+    assert successor.accession_map["studies"]["test_study"] == expected_pid
+    assert successor.supersedes == (predecessor,)
+    assert accession_store.get_random_blocks(year=year) == {random_block}
+
+
+def test_supersede_refused_writes_nothing(
+    config_sub_fixture: SubmissionConfig,  # noqa: F811
+    file_system_event_fixture: FileSystemEventFixture,  # noqa: F811
+):
+    """A study that cannot be superseded is refused, and the submission stays as it was."""
+    submission_store, _, submission_registry = build_submission_registry(
+        config=config_sub_fixture, event_fixture=file_system_event_fixture
+    )
+    submission_id = submission_registry.init_submission(
+        header=models.SubmissionHeader(title="successor")
+    )
+    submission_before = submission_store.get_by_id(submission_id)
+
+    with pytest.raises(SubmissionRegistry.PredecessorError):
+        submission_registry.check_predecessors(supersedes=["GHGA.24.ZZZ.1"])
+    with pytest.raises(SubmissionRegistry.PredecessorError):
+        submission_registry.upsert_submission_content(
+            submission_id=submission_id,
+            content=VALID_MINIMAL_METADATA_WITH_STUDY_EXAMPLES[1],
+            supersedes=["GHGA.24.ZZZ.1"],
+        )
+
+    assert submission_store.get_by_id(submission_id) == submission_before
+
+
+def test_supersede_rerun_keeps_pid_and_supersedes(
+    config_sub_fixture: SubmissionConfig,  # noqa: F811
+    file_system_event_fixture: FileSystemEventFixture,  # noqa: F811
+):
+    """A superseding submission that crashed before completing can be filled again,
+    with or without the superseded studies, and keeps its PID and its supersedes.
+    """
+    submission_store, _, submission_registry = build_submission_registry(
+        config=config_sub_fixture, event_fixture=file_system_event_fixture
+    )
+    predecessor = submit_completed(submission_registry)
+    submission_id = submission_registry.init_submission(
+        header=models.SubmissionHeader(title="successor")
+    )
+    content = VALID_MINIMAL_METADATA_WITH_STUDY_EXAMPLES[1]
+    submission_registry.upsert_submission_content(
+        submission_id=submission_id, content=content, supersedes=[predecessor]
+    )
+    first_run = submission_store.get_by_id(submission_id)
+
+    # as `submit-pending` does, without the superseded studies
+    submission_registry.upsert_submission_content(
+        submission_id=submission_id, content=content
+    )
+    # with them again: the submission does not count as superseding them already
+    submission_registry.upsert_submission_content(
+        submission_id=submission_id, content=content, supersedes=[predecessor]
+    )
+
+    rerun = submission_store.get_by_id(submission_id)
+    assert rerun.accession_map == first_run.accession_map
+    assert rerun.supersedes == (predecessor,)

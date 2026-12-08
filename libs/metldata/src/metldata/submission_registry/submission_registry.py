@@ -16,6 +16,8 @@
 
 """Logic for handling submissions."""
 
+from collections.abc import Sequence
+
 from ghga_service_commons.utils.utc_dates import now_as_utc
 from metldata.accession_registry.accession_registry import AccessionRegistry
 from metldata.custom_types import SubmissionContent
@@ -28,6 +30,11 @@ from metldata.submission_registry.identifiers import (
     generate_accession_map,
     generate_submission_id,
     lookup_study_pid,
+)
+from metldata.submission_registry.lineage import (
+    Lineage,
+    PredecessorError,
+    choose_continued_study_pid,
 )
 from metldata.submission_registry.submission_store import SubmissionStore
 
@@ -46,6 +53,7 @@ class SubmissionRegistry:
     # error shortcuts:
     SubmissionDoesNotExistError = SubmissionStore.SubmissionDoesNotExistError
     ValidationError = MetadataValidator.ValidationError
+    PredecessorError = PredecessorError
 
     class StatusError(RuntimeError):
         """Raised when the requested action requires a different submission status."""
@@ -222,12 +230,47 @@ class SubmissionRegistry:
                 submission_id=submission_id, study_pid=study_pid
             )
 
+    def _read_lineage(self, *, excluded_submission_id: str | None = None) -> Lineage:
+        """Index the studies of every stored submission and their successors, read
+        without the metadata content. The excluded submission is left out, so a
+        submission that is filled again does not count as superseding its own
+        predecessors.
+        """
+        submissions = (
+            self._submission_store.get_summary_by_id(submission_id=submission_id)
+            for submission_id in self._submission_store.get_all_submission_ids()
+            if submission_id != excluded_submission_id
+        )
+        return Lineage.from_submissions(submissions, study_anchor=self._study_anchor)
+
+    def check_predecessors(self, *, supersedes: Sequence[str]) -> None:
+        """Check that a new submission can supersede the given studies, so that a
+        caller can refuse them before creating the submission.
+
+        Raises:
+            SubmissionRegistry.PredecessorError: naming the study that cannot be
+                superseded and why.
+        """
+        if supersedes:
+            self._read_lineage().check_predecessors(supersedes)
+
     def upsert_submission_content(
-        self, *, submission_id: str, content: SubmissionContent
+        self,
+        *,
+        submission_id: str,
+        content: SubmissionContent,
+        supersedes: Sequence[str] | None = None,
+        chosen_study_pid: str | None = None,
     ) -> None:
         """Insert or update the content of a pending submission.
         The metadata is validated against the model, persisted in the submission store,
         and finally published as source event.
+
+        `supersedes` declares the studies the submission's study supersedes. They are
+        checked before anything is minted, and a new study PID continues the lineage
+        of the single one, or of `chosen_study_pid` for a merge. A study PID the
+        submission holds already is kept. Leaving `supersedes` out keeps the declared
+        studies, so that a run that stopped before completing can be repeated.
 
         Raises:
             SubmissionRegistry.SubmissionDoesNotExistError:
@@ -236,6 +279,9 @@ class SubmissionRegistry:
                 when the provided content failed validation against the metadata model.
             SubmissionRegistry.StatusError:
                 when the status of the specified submission is not pending.
+            SubmissionRegistry.PredecessorError:
+                when a declared study cannot be superseded, or `chosen_study_pid` is not
+                one whose lineage can be continued.
         """
         submission = self._get_submission_with_status(
             id_=submission_id,
@@ -247,15 +293,32 @@ class SubmissionRegistry:
         self._metadata_validator.check_aliases_are_ascii(content)
         self._metadata_validator.check_alias_uniqueness(content)
 
+        continued_study_pid = None
+        if supersedes is None:
+            supersedes = submission.supersedes
+        else:
+            supersedes = tuple(supersedes)
+            self._read_lineage(excluded_submission_id=submission_id).check_predecessors(
+                supersedes
+            )
+            continued_study_pid = choose_continued_study_pid(
+                predecessors=supersedes, chosen_study_pid=chosen_study_pid
+            )
+
         updated_accession_map = generate_accession_map(
             content=content,
             existing_accession_map=submission.accession_map,
             accession_registry=self._accession_registry,
             anchor_points_by_target=self._anchor_points_by_target,
+            continued_study_pid=continued_study_pid,
         )
 
         updated_submission = submission.model_copy(
-            update={"content": content, "accession_map": updated_accession_map}
+            update={
+                "content": content,
+                "accession_map": updated_accession_map,
+                "supersedes": supersedes,
+            }
         )
         self._submission_store.update_existing(submission=updated_submission)
 

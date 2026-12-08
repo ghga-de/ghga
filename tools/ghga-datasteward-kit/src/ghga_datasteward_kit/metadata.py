@@ -17,6 +17,7 @@
 
 import asyncio
 import json
+from collections.abc import Callable, Sequence
 from copy import deepcopy
 from pathlib import Path
 from typing import Self
@@ -36,6 +37,7 @@ from metldata.event_handling.event_handling import FileSystemEventPublisher
 from metldata.model_utils.essentials import MetadataModel
 from metldata.submission_registry.config import Config as SubmissionConfig
 from metldata.submission_registry.event_publisher import SourceEventPublisher
+from metldata.submission_registry.lineage import continuable_study_pids
 from metldata.submission_registry.models import SubmissionHeader
 from metldata.submission_registry.submission_registry import SubmissionRegistry
 from metldata.submission_registry.submission_store import SubmissionStore
@@ -104,34 +106,78 @@ def build_submission_registry(*, config: MetadataConfig) -> SubmissionRegistry:
     )
 
 
-def submit_metadata(
+class MergeLineageAbortedError(RuntimeError):
+    """Raised when the lineage a merged study continues could not be chosen."""
+
+
+# asks which of the given study PIDs the merged study continues; None for a new one
+ChooseMergeLineage = Callable[[Sequence[str]], str | None]
+
+
+def _get_chosen_study_pid(
+    supersedes: Sequence[str], choose_merge_lineage: ChooseMergeLineage | None
+) -> str | None:
+    """Ask which predecessor of a merge the new study continues, offering only those
+    with a study PID; None means a new lineage. A single predecessor needs no
+    question, nor a merge of flat accessions only.
+    """
+    continuable = continuable_study_pids(supersedes)
+    if len(supersedes) < 2 or not continuable:
+        return None
+
+    if choose_merge_lineage is None:
+        raise MergeLineageAbortedError(
+            "A merge needs the lineage the new study continues to be chosen."
+        )
+    return choose_merge_lineage(continuable)
+
+
+def submit_metadata(  # noqa: PLR0913
     *,
     submission_title: str,
     submission_description: str,
     metadata: Json,
     config: MetadataConfig,
+    supersedes: Sequence[str] = (),
+    choose_merge_lineage: ChooseMergeLineage | None = None,
 ) -> str:
-    """Submit metadata to the submission registry."""
+    """Submit metadata to the submission registry, its study superseding the studies
+    in `supersedes`.
+
+    The superseded studies are checked, and for a merge its lineage is chosen, before
+    the submission is created, so that a refusal leaves nothing behind.
+
+    Raises:
+        SubmissionRegistry.PredecessorError: when a study cannot be superseded.
+        MergeLineageAbortedError: when the lineage of a merge was not chosen.
+    """
     submission_registry = build_submission_registry(config=config)
+    submission_registry.check_predecessors(supersedes=supersedes)
+    chosen_study_pid = _get_chosen_study_pid(supersedes, choose_merge_lineage)
 
     submission_header = SubmissionHeader(
         title=submission_title, description=submission_description
     )
     submission_id = submission_registry.init_submission(header=submission_header)
     submission_registry.upsert_submission_content(
-        submission_id=submission_id, content=metadata
+        submission_id=submission_id,
+        content=metadata,
+        supersedes=supersedes,
+        chosen_study_pid=chosen_study_pid,
     )
     submission_registry.complete_submission(id_=submission_id)
 
     return submission_id
 
 
-def submit_metadata_from_path(
+def submit_metadata_from_path(  # noqa: PLR0913
     *,
     submission_title: str,
     submission_description: str,
     metadata_path: Path,
     config_path: Path,
+    supersedes: Sequence[str] = (),
+    choose_merge_lineage: ChooseMergeLineage | None = None,
 ):
     """Read metadata and config from the specified paths and then submit
     metadata to the submission registry.
@@ -146,6 +192,8 @@ def submit_metadata_from_path(
         submission_description=submission_description,
         metadata=metadata,
         config=config,
+        supersedes=supersedes,
+        choose_merge_lineage=choose_merge_lineage,
     )
 
 

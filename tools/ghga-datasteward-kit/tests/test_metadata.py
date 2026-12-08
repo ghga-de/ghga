@@ -47,6 +47,7 @@ from ghga_datasteward_kit.cli.metadata import submit_pending as submit_pending_c
 from ghga_service_commons.utils.accessions import STUDY_PID_PATTERN
 from metldata.model_utils.anchors import AnchorPoint
 from metldata.model_utils.metadata_validator import MetadataValidationError
+from metldata.submission_registry.lineage import PredecessorNotFoundError
 from metldata.submission_registry.models import Submission
 from metldata.submission_registry.submission_registry import SubmissionRegistry
 from metldata.submission_registry.submission_store import SubmissionStore
@@ -1146,3 +1147,109 @@ def test_submit_pending_rerun_after_stop_before_completion(
     submission = read_submission(submission_id=submission_id)
     assert submission["accession_map"] == stopped["accession_map"]
     assert submission["status_history"][-1]["new_status"] == "completed"
+
+
+def submission_paths() -> set[Path]:
+    """Return the paths of the stored submissions."""
+    return set(Path("submission_store").glob("*.json"))
+
+
+def submit_study(*, replaces: list[str] | None = None) -> dict:
+    """Run `submit` with the original metadata and return the new submission."""
+    paths_before = submission_paths()
+    submit(
+        submission_title="Test Title",
+        submission_description="Test Description",
+        metadata_path=ORIGINAL_METADATA_PATH,
+        config_path=METADATA_CONFIG_PATH,
+        replaces=replaces,
+    )
+    (path,) = submission_paths() - paths_before
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def study_pid_of(submission: dict) -> str:
+    """Return the study PID of a stored submission."""
+    return next(iter(submission["accession_map"]["studies"].values()))
+
+
+def test_submit_replaces_continues_lineage(example_workdir: Path):
+    """A study superseding one with a study PID gets the next version of that PID."""
+    predecessor = study_pid_of(submit_study())
+
+    successor = submit_study(replaces=[predecessor])
+
+    assert study_pid_of(successor) == predecessor.removesuffix(".1") + ".2"
+    assert successor["supersedes"] == [predecessor]
+    assert successor["status_history"][-1]["new_status"] == "completed"
+
+
+def test_submit_replaces_flat_accession_starts_new_lineage(example_workdir: Path):
+    """A study superseding one with a flat accession gets a new lineage."""
+    _, accession_map = submit_legacy()
+    predecessor = next(iter(accession_map["studies"].values()))
+
+    successor = submit_study(replaces=[predecessor])
+
+    assert re.fullmatch(STUDY_PID_PATTERN, study_pid_of(successor))
+    assert study_pid_of(successor).endswith(".1")
+    assert successor["supersedes"] == [predecessor]
+
+
+@pytest.mark.parametrize(
+    "answers, continues_first",
+    [([1], True), ([9, 3], False)],
+    ids=["continue_first", "new_lineage_after_invalid_answer"],
+)
+def test_submit_merge_asks_for_lineage(
+    answers: list[int],
+    continues_first: bool,
+    example_workdir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A merge asks which lineage to continue, offering the two studies and a new
+    lineage, and asks again after a number out of range.
+    """
+    first = study_pid_of(submit_study())
+    second = study_pid_of(submit_study())
+    pretend_terminal(monkeypatch)
+    replies = iter(answers)
+    monkeypatch.setattr(typer, "prompt", lambda *args, **kwargs: next(replies))
+
+    successor = submit_study(replaces=[first, second])
+
+    if continues_first:
+        assert study_pid_of(successor) == first.removesuffix(".1") + ".2"
+    else:
+        assert study_pid_of(successor).endswith(".1")
+        assert study_pid_of(successor) not in {first, second}
+    assert successor["supersedes"] == [first, second]
+    assert next(replies, None) is None
+
+
+def test_submit_merge_without_terminal_writes_nothing(
+    example_workdir: Path, capsys: pytest.CaptureFixture[str]
+):
+    """A merge is refused without a terminal, before the submission is created."""
+    first = study_pid_of(submit_study())
+    second = study_pid_of(submit_study())
+    paths_before = submission_paths()
+
+    with pytest.raises(typer.Abort):
+        submit_study(replaces=[first, second])
+
+    assert "needs a terminal" in capsys.readouterr().out
+    assert submission_paths() == paths_before
+
+
+def test_submit_replaces_unknown_study_writes_nothing(
+    example_workdir: Path, capsys: pytest.CaptureFixture[str]
+):
+    """A study no submission holds is refused, before the submission is created."""
+    with pytest.raises(typer.Abort):
+        submit_study(replaces=["GHGA.24.ZZZ.1"])
+
+    assert capsys.readouterr().out.splitlines()[-1] == str(
+        PredecessorNotFoundError(study_pid="GHGA.24.ZZZ.1")
+    )
+    assert not submission_paths()

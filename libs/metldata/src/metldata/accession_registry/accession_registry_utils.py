@@ -16,10 +16,20 @@
 
 """Util functions for accession registry"""
 
+import re
 import secrets
 from collections.abc import Callable
 
+from ghga_service_commons.utils.accessions import STUDY_PID_PATTERN
+
 MAX_RANDOM_ATTEMPTS = 100
+
+
+def is_study_pid(accession: str) -> bool:
+    """Tell whether the accession is a study PID rather than a flat accession, which
+    has no root and version, so no lineage to continue.
+    """
+    return re.fullmatch(STUDY_PID_PATTERN, accession) is not None
 
 
 def generate_random_block(alphabet: str, random_block_length: int) -> str:
