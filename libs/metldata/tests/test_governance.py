@@ -73,16 +73,18 @@ SUBMISSION_ANCHOR_POINTS = {
 
 
 @dataclass
-class Study:
-    """One study as both an artifact content and the matching submission."""
+class SubmissionFixture:
+    """A test submission, held as the content of the artifact made from it and
+    as the registry submission it maps back to.
+    """
 
     content: Json
     accession_map: AccessionMap
 
     @property
-    def submission(self) -> Submission:
-        """The submission for the artifact, with aliases as references and no
-        accessions.
+    def registry_submission(self) -> Submission:
+        """The registry submission for the artifact content, with aliases as
+        references and no accessions.
         """
         alias_by_accession = {
             accession: alias
@@ -121,17 +123,19 @@ def _map_strings(value, *, mapping: dict[str, str]):
     return value
 
 
-def load_study() -> Study:
-    """Load the added_accessions artifact as study A."""
+def load_submission_fixture() -> SubmissionFixture:
+    """Load the added_accessions artifact as submission A."""
     payload = json.loads(ADDED_ACCESSIONS_PATH.read_text())["payload"]
-    return Study(
+    return SubmissionFixture(
         content=payload["content"],
         accession_map=payload["annotation"]["accession_map"],
     )
 
 
-def derive_study(*, base: Study, prefix: str, reused_file: Json | None) -> Study:
-    """Copy a study with new accessions. Its first file reuses `reused_file`, if
+def derive_submission_fixture(
+    *, base: SubmissionFixture, prefix: str, reused_file: Json | None
+) -> SubmissionFixture:
+    """Copy a submission with new accessions. Its first file reuses `reused_file`, if
     given, and the dataset of that file uses the policy DAP_2.
     """
     new_accession_by_accession = {
@@ -163,18 +167,22 @@ def derive_study(*, base: Study, prefix: str, reused_file: Json | None) -> Study
     for dataset in content["datasets"]:
         if dataset["accession"] == first_file["dataset"]:
             dataset["data_access_policy"] = data_access_policy_2
-    return Study(content=content, accession_map=accession_map)
+    return SubmissionFixture(content=content, accession_map=accession_map)
 
 
-def both_representations(studies: list[Study]) -> list[GovernanceMetadata]:
-    """Index the same studies once as artifacts and once as submissions."""
+def both_representations(
+    submissions: list[SubmissionFixture],
+) -> list[GovernanceMetadata]:
+    """Index the same submissions once as artifacts and once as registry
+    submissions.
+    """
     return [
         GovernanceMetadata.from_artifacts(
-            contents=[study.content for study in studies],
+            contents=[submission.content for submission in submissions],
             anchor_points_by_target=ARTIFACT_ANCHOR_POINTS,
         ),
         GovernanceMetadata.from_submissions(
-            submissions=[study.submission for study in studies],
+            submissions=[submission.registry_submission for submission in submissions],
             anchor_points_by_target=SUBMISSION_ANCHOR_POINTS,
             study_class_name=STUDY_CLASS_NAME,
         ),
@@ -220,30 +228,36 @@ def test_reuse_chain_followed():
     chain and no other file, with equal results for artifacts and submissions.
     B reuses A's file, C reuses B's, and D reuses nothing.
     """
-    study_a = load_study()
-    study_b = derive_study(base=study_a, prefix="B", reused_file=study_a.first_file)
-    study_c = derive_study(base=study_a, prefix="C", reused_file=study_b.first_file)
-    study_d = derive_study(base=study_a, prefix="D", reused_file=None)
-    all_studies = [study_a, study_b, study_c, study_d]
+    submission_a = load_submission_fixture()
+    submission_b = derive_submission_fixture(
+        base=submission_a, prefix="B", reused_file=submission_a.first_file
+    )
+    submission_c = derive_submission_fixture(
+        base=submission_a, prefix="C", reused_file=submission_b.first_file
+    )
+    submission_d = derive_submission_fixture(
+        base=submission_a, prefix="D", reused_file=None
+    )
+    all_submissions = [submission_a, submission_b, submission_c, submission_d]
     cases = [
-        ([study_a, study_b], study_b, [study_a, study_b]),
-        (all_studies, study_a, [study_a, study_b, study_c]),
-        (all_studies, study_c, [study_a, study_b, study_c]),
-        (all_studies, study_d, [study_d]),
+        ([submission_a, submission_b], submission_b, [submission_a, submission_b]),
+        (all_submissions, submission_a, [submission_a, submission_b, submission_c]),
+        (all_submissions, submission_c, [submission_a, submission_b, submission_c]),
+        (all_submissions, submission_d, [submission_d]),
     ]
 
-    for studies, queried_study, expected_studies in cases:
+    for submissions, queried_submission, expected_submissions in cases:
         from_artifacts, from_submissions = (
             resolve_file_governance(
-                file_accession=queried_study.first_file["accession"],
+                file_accession=queried_submission.first_file["accession"],
                 metadata=metadata,
                 follow_reuse_chain=True,
             )
-            for metadata in both_representations(studies)
+            for metadata in both_representations(submissions)
         )
         assert from_artifacts == from_submissions
         assert [governance.dataset_accession for governance in from_artifacts] == [
-            study.first_file["dataset"] for study in expected_studies
+            submission.first_file["dataset"] for submission in expected_submissions
         ]
 
 
@@ -251,18 +265,21 @@ def test_loader_pattern_ignores_other_studies():
     """Test that metadata from one artifact alone resolves only that artifact's
     governance, even for a file that reuses another study's file.
     """
-    study_a = load_study()
-    study_b = derive_study(base=study_a, prefix="B", reused_file=study_a.first_file)
+    submission_a = load_submission_fixture()
+    submission_b = derive_submission_fixture(
+        base=submission_a, prefix="B", reused_file=submission_a.first_file
+    )
 
     governance = resolve_file_governance(
-        file_accession=study_b.first_file["accession"],
+        file_accession=submission_b.first_file["accession"],
         metadata=GovernanceMetadata.from_artifacts(
-            contents=[study_b.content], anchor_points_by_target=ARTIFACT_ANCHOR_POINTS
+            contents=[submission_b.content],
+            anchor_points_by_target=ARTIFACT_ANCHOR_POINTS,
         ),
     )
 
     assert [entry.dataset_accession for entry in governance] == [
-        study_b.first_file["dataset"]
+        submission_b.first_file["dataset"]
     ]
 
 
@@ -270,14 +287,18 @@ def test_submission_without_accessions():
     """Test that files of a submission without accessions resolve with None
     accessions.
     """
-    study_a = load_study()
-    study_b = derive_study(base=study_a, prefix="B", reused_file=study_a.first_file)
-    new_submission = study_b.submission.model_copy(update={"accession_map": {}})
+    submission_a = load_submission_fixture()
+    submission_b = derive_submission_fixture(
+        base=submission_a, prefix="B", reused_file=submission_a.first_file
+    )
+    new_submission = submission_b.registry_submission.model_copy(
+        update={"accession_map": {}}
+    )
 
     governance = resolve_file_governance(
-        file_accession=study_a.first_file["accession"],
+        file_accession=submission_a.first_file["accession"],
         metadata=GovernanceMetadata.from_submissions(
-            submissions=[study_a.submission, new_submission],
+            submissions=[submission_a.registry_submission, new_submission],
             anchor_points_by_target=SUBMISSION_ANCHOR_POINTS,
             study_class_name=STUDY_CLASS_NAME,
         ),
@@ -293,7 +314,7 @@ def test_submission_without_accessions():
 
 def test_unknown_file_accession():
     """Test that an accession that occurs in no file resolves to no governance."""
-    for metadata in both_representations([load_study()]):
+    for metadata in both_representations([load_submission_fixture()]):
         assert (
             resolve_file_governance(
                 file_accession=UNKNOWN_FILE_ACCESSION, metadata=metadata
@@ -312,14 +333,14 @@ def test_unknown_file_accession():
 )
 def test_dangling_reference(root_slot: str, slot_name: str):
     """Test that a dangling reference anywhere on the chain raises an error."""
-    study = load_study()
-    for resource in study.content[root_slot]:
+    submission = load_submission_fixture()
+    for resource in submission.content[root_slot]:
         resource[slot_name] = "DANGLING"
 
-    for metadata in both_representations([study]):
+    for metadata in both_representations([submission]):
         with pytest.raises(GovernanceResolutionError, match="DANGLING"):
             resolve_file_governance(
-                file_accession=study.first_file["accession"], metadata=metadata
+                file_accession=submission.first_file["accession"], metadata=metadata
             )
 
 
@@ -327,26 +348,27 @@ def test_resource_without_reference():
     """Test that a resource without the slot that holds its reference raises a
     GovernanceResolutionError.
     """
-    study = load_study()
-    del study.content["datasets"][0]["data_access_policy"]
-    del study.content["datasets"][1]["data_access_policy"]
+    submission = load_submission_fixture()
+    del submission.content["datasets"][0]["data_access_policy"]
+    del submission.content["datasets"][1]["data_access_policy"]
 
     with pytest.raises(GovernanceResolutionError, match="data_access_policy"):
         resolve_file_governance(
-            file_accession=study.first_file["accession"],
+            file_accession=submission.first_file["accession"],
             metadata=GovernanceMetadata.from_artifacts(
-                contents=[study.content], anchor_points_by_target=ARTIFACT_ANCHOR_POINTS
+                contents=[submission.content],
+                anchor_points_by_target=ARTIFACT_ANCHOR_POINTS,
             ),
         )
 
 
 def test_same_dataset_in_several_documents():
     """Test that a dataset in several documents yields one entry."""
-    study = load_study()
+    submission = load_submission_fixture()
 
-    for metadata in both_representations([study, study]):
+    for metadata in both_representations([submission, submission]):
         governance = resolve_file_governance(
-            file_accession=study.first_file["accession"], metadata=metadata
+            file_accession=submission.first_file["accession"], metadata=metadata
         )
         assert len(governance) == 1
 
@@ -356,26 +378,28 @@ def test_compared_by_content_only():
     their accession, alias and ega_accession differ, and unequal when content
     differs.
     """
-    study_a = load_study()
-    study_b = derive_study(base=study_a, prefix="B", reused_file=study_a.first_file)
+    submission_a = load_submission_fixture()
+    submission_b = derive_submission_fixture(
+        base=submission_a, prefix="B", reused_file=submission_a.first_file
+    )
     data_access_policy_b = next(
         policy
-        for policy in study_b.content["data_access_policies"]
+        for policy in submission_b.content["data_access_policies"]
         if policy["alias"] == "DAP_1"
     )
-    for dataset in study_b.content["datasets"]:
+    for dataset in submission_b.content["datasets"]:
         dataset["data_access_policy"] = data_access_policy_b["accession"]
     for resource in (
         data_access_policy_b,
-        *study_b.content["data_access_committees"],
+        *submission_b.content["data_access_committees"],
     ):
         resource["alias"] = f"{resource['alias']}_B"
         resource["ega_accession"] = f"{resource.get('ega_accession')}_B"
 
     governance_a, governance_b = resolve_file_governance(
-        file_accession=study_a.first_file["accession"],
+        file_accession=submission_a.first_file["accession"],
         metadata=GovernanceMetadata.from_artifacts(
-            contents=[study_a.content, study_b.content],
+            contents=[submission_a.content, submission_b.content],
             anchor_points_by_target=ARTIFACT_ANCHOR_POINTS,
         ),
     )
@@ -389,11 +413,11 @@ def test_compared_by_content_only():
         policy_a.data_access_committee.content == policy_b.data_access_committee.content
     )
 
-    study_b.content["data_access_committees"][0]["institute"] = "institute_b"
+    submission_b.content["data_access_committees"][0]["institute"] = "institute_b"
     governance_a, governance_b = resolve_file_governance(
-        file_accession=study_a.first_file["accession"],
+        file_accession=submission_a.first_file["accession"],
         metadata=GovernanceMetadata.from_artifacts(
-            contents=[study_a.content, study_b.content],
+            contents=[submission_a.content, submission_b.content],
             anchor_points_by_target=ARTIFACT_ANCHOR_POINTS,
         ),
     )
@@ -453,14 +477,17 @@ def test_root_slots_from_anchor_points():
     """Test that a model anchoring a class on the governance chain under another
     root slot resolves the same governance.
     """
-    study = load_study()
+    submission = load_submission_fixture()
     expected_governance = resolve_file_governance(
-        file_accession=study.first_file["accession"],
+        file_accession=submission.first_file["accession"],
         metadata=GovernanceMetadata.from_artifacts(
-            contents=[study.content], anchor_points_by_target=ARTIFACT_ANCHOR_POINTS
+            contents=[submission.content],
+            anchor_points_by_target=ARTIFACT_ANCHOR_POINTS,
         ),
     )
-    study.content["access_policies"] = study.content.pop("data_access_policies")
+    submission.content["access_policies"] = submission.content.pop(
+        "data_access_policies"
+    )
     anchor_points_by_target = {
         **ARTIFACT_ANCHOR_POINTS,
         "DataAccessPolicy": ARTIFACT_ANCHOR_POINTS["DataAccessPolicy"].model_copy(
@@ -469,9 +496,10 @@ def test_root_slots_from_anchor_points():
     }
 
     governance = resolve_file_governance(
-        file_accession=study.first_file["accession"],
+        file_accession=submission.first_file["accession"],
         metadata=GovernanceMetadata.from_artifacts(
-            contents=[study.content], anchor_points_by_target=anchor_points_by_target
+            contents=[submission.content],
+            anchor_points_by_target=anchor_points_by_target,
         ),
     )
 
