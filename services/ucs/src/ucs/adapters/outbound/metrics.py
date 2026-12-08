@@ -37,11 +37,11 @@ async def file_upload_counter(
         collection = client[config.db_name][FILE_UPLOADS_COLLECTION]
 
         async def count() -> list[GaugeReading]:
-            # A deleted FileUpload keeps only its ID and metadata in the outbox
-            # collection, so it has no state; the secret ID refers to a file
-            # encryption secret in the EKSS
+            # The secret ID refers to a file encryption secret in the EKSS. The
+            # hint makes MongoDB count from the index of get_file_upload_dao, which
+            # holds all three fields, so it reads no document; a $match would make
+            # it read them
             per_state: list[dict] = [
-                {"$match": {"state": {"$exists": True}}},
                 {
                     "$group": {
                         "_id": {
@@ -54,7 +54,12 @@ async def file_upload_counter(
                 },
             ]
             readings = []
-            async for group in await collection.aggregate(per_state):
+            hint = {"storage_alias": 1, "state": 1, "secret_id": 1}
+            async for group in await collection.aggregate(per_state, hint=hint):
+                # A deleted FileUpload keeps only its ID and metadata in the outbox
+                # collection, so it has no state
+                if group["_id"]["state"] is None:
+                    continue
                 attributes = {
                     "ghga.storage_alias": group["_id"]["alias"],
                     "ghga.file_upload.state": group["_id"]["state"],

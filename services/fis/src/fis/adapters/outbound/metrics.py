@@ -44,7 +44,10 @@ async def interrogated_file_counter(
                 {"$group": {"_id": "$storage_alias", "n": {"$sum": 1}}},
             ]
             readings = []
-            async for group in await collection.aggregate(per_alias):
+            # The hint makes MongoDB count from the index of get_file_dao, which
+            # holds all three fields, so it reads no document
+            hint = {"interrogated": 1, "can_remove": 1, "storage_alias": 1}
+            async for group in await collection.aggregate(per_alias, hint=hint):
                 attributes = {"ghga.storage_alias": group["_id"]}
                 readings.append(GaugeReading(value=group["n"], attributes=attributes))
             return readings
