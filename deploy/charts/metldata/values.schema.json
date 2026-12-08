@@ -97,6 +97,55 @@
       ],
       "title": "ArtifactResourceClass",
       "type": "object"
+    },
+    "RSAuthConfig": {
+      "additionalProperties": false,
+      "description": "The public key of RS and the claims to check on its work order tokens.",
+      "properties": {
+        "auth_key": {
+          "description": "The public key of the key that RS signs work order tokens with (RS's work_order_signing_key), not the GHGA internal public key.",
+          "examples": [
+            "{\"crv\": \"P-256\", \"kty\": \"EC\", \"x\": \"...\", \"y\": \"...\"}"
+          ],
+          "title": "RS work order public key",
+          "type": "string"
+        },
+        "auth_algs": {
+          "default": [
+            "ES256"
+          ],
+          "description": "A list of all algorithms used for signing GHGA internal tokens.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Auth Algs",
+          "type": "array"
+        },
+        "auth_check_claims": {
+          "additionalProperties": true,
+          "default": {
+            "iat": null,
+            "exp": null
+          },
+          "description": "A dict of the claims to verify on work order tokens of RS. Without 'exp' here, expired tokens are accepted.",
+          "title": "Auth Check Claims",
+          "type": "object"
+        },
+        "auth_map_claims": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "description": "A mapping of claims to attributes in the GHGA auth context.",
+          "title": "Auth Map Claims",
+          "type": "object"
+        }
+      },
+      "required": [
+        "auth_key"
+      ],
+      "title": "RSAuthConfig",
+      "type": "object"
     }
   },
   "type": "object",
@@ -1149,6 +1198,22 @@
           "type": [
             "boolean",
             "null"
+          ]
+        },
+        "rs_auth_config": {
+          "description": "The public key of RS, which signs the work order tokens of file governance queries.",
+          "examples": [
+            {
+              "auth_key": "{\"crv\": \"P-256\", \"kty\": \"EC\", \"x\": \"...\", \"y\": \"...\"}"
+            }
+          ],
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RSAuthConfig"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "log_level": {

@@ -16,7 +16,7 @@
 
 """Data models."""
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from typing_extensions import TypedDict
 
 from ghga_service_commons.utils.utc_dates import UTCDatetime
@@ -142,3 +142,14 @@ class FileGovernanceQuery(BaseModel):
             + f" {MAX_FILE_GOVERNANCE_QUERY_ACCESSIONS} per query."
         ),
     )
+
+
+class QueryFileGovernanceWorkOrder(BaseModel):
+    """Work order token that RS signs to query file governance.
+
+    Deployments may sign the tokens of other services with the same key, so only
+    the work type tells a token for this query apart from theirs.
+    """
+
+    work_type: Literal["query_file_governance"]
+    model_config = ConfigDict(frozen=True)

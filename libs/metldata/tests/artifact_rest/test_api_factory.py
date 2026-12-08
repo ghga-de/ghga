@@ -16,16 +16,24 @@
 
 """Test the api_factory module."""
 
+from typing import Any
+
 import httpx2
 import pytest
 from fastapi import FastAPI
+from jwcrypto import jwk
 
 from ghga_service_commons.api.testing import AsyncTestClient
+from ghga_service_commons.utils.jwt_helpers import (
+    generate_jwk,
+    sign_and_serialize_token,
+)
 from ghga_service_commons.utils.utc_dates import UTCDatetime, now_as_utc
 from hexkit.protocols.dao import DaoFactoryProtocol
 from hexkit.providers.mongodb.testutils import MongoDbFixture
 from metldata.artifacts_rest.api_factory import rest_api_factory
 from metldata.artifacts_rest.artifact_info import ArtifactInfo, get_artifact_info_dict
+from metldata.artifacts_rest.config import RSAuthConfig
 from metldata.artifacts_rest.models import MAX_FILE_GOVERNANCE_QUERY_ACCESSIONS
 from metldata.load.aggregator import MongoDbAggregator
 from metldata.load.file_governance import get_file_governance_dao
@@ -36,6 +44,24 @@ from tests.fixtures.artifact_info import EXAMPLE_ARTIFACT_INFOS, MINIMAL_ARTIFAC
 
 pytestmark = pytest.mark.asyncio()
 
+RS_SIGNING_KEY = generate_jwk()
+RS_AUTH_CONFIG = RSAuthConfig(auth_key=RS_SIGNING_KEY.export(private_key=False))
+
+
+def rs_auth_headers(
+    *,
+    work_type: str = "query_file_governance",
+    signing_key: jwk.JWK = RS_SIGNING_KEY,
+    valid_seconds: int = 60,
+) -> dict[str, str]:
+    """Return the auth header of a work order token, by default one that RS signs to
+    query file governance.
+    """
+    token = sign_and_serialize_token(
+        {"work_type": work_type}, key=signing_key, valid_seconds=valid_seconds
+    )
+    return {"Authorization": f"Bearer {token}"}
+
 
 async def get_example_app_client(
     dao_factory: DaoFactoryProtocol,
@@ -43,7 +69,9 @@ async def get_example_app_client(
 ) -> httpx2.AsyncClient:
     """Return a test client for a FastAPI generated using the artifact_rest_factory."""
     router = await rest_api_factory(
-        artifact_infos=artifact_infos, dao_factory=dao_factory
+        artifact_infos=artifact_infos,
+        dao_factory=dao_factory,
+        rs_auth_config=RS_AUTH_CONFIG,
     )
 
     app = FastAPI()
@@ -232,6 +260,7 @@ async def test_query_file_governance_endpoint(mongodb: MongoDbFixture):
                     "GHGAF99999999999999",
                 ]
             },
+            headers=rs_auth_headers(),
         )
 
     assert response.status_code == 200
@@ -246,7 +275,9 @@ async def test_query_file_governance_empty_batch(mongodb: MongoDbFixture):
     """Test that an empty batch of file accessions gives an empty result."""
     async with await get_example_app_client(dao_factory=mongodb.dao_factory) as client:
         response = await client.post(
-            "/file-governance/query", json={"file_accessions": []}
+            "/file-governance/query",
+            json={"file_accessions": []},
+            headers=rs_auth_headers(),
         )
 
     assert response.status_code == 200
@@ -273,6 +304,39 @@ async def test_query_file_governance_invalid_body(
     number of them gives a 422.
     """
     async with await get_example_app_client(dao_factory=mongodb.dao_factory) as client:
-        response = await client.post("/file-governance/query", json=body)
+        response = await client.post(
+            "/file-governance/query", json=body, headers=rs_auth_headers()
+        )
 
     assert response.status_code == 422
+
+
+@pytest.mark.parametrize(
+    "token_settings",
+    [
+        None,
+        {"work_type": "download"},
+        {"signing_key": generate_jwk()},
+        {"valid_seconds": -120},
+    ],
+    ids=["no_token", "other_work_type", "other_signing_key", "expired_token"],
+)
+async def test_query_file_governance_unauthorized(
+    token_settings: dict[str, Any] | None, mongodb: MongoDbFixture
+):
+    """Test that a file governance query without a valid work order token of RS for
+    this query gives a 401, including a token that RS's key signs for other work.
+    """
+    # Sign the token now, so that only the expired case is expired:
+    headers = {} if token_settings is None else rs_auth_headers(**token_settings)
+
+    # Query with that token:
+    async with await get_example_app_client(dao_factory=mongodb.dao_factory) as client:
+        response = await client.post(
+            "/file-governance/query",
+            json={"file_accessions": ["GHGAF00000000000001"]},
+            headers=headers,
+        )
+
+    # The query is rejected as unauthenticated:
+    assert response.status_code == 401

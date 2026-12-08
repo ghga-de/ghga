@@ -71,6 +71,17 @@ The service requires the following configuration parameters:
 - <a id="properties/enable_otel_metrics"></a>**`enable_otel_metrics`** *(boolean)*: Also export metrics via OTLP.
   Requires `enable_opentelemetry` and a collector with a metrics pipeline.
   Default: `false`.
+- <a id="properties/rs_auth_config"></a>**`rs_auth_config`** *(required)*: The public key of RS, which signs the work order tokens of file governance queries.
+  Refer to *[#/$defs/RSAuthConfig](#%24defs/RSAuthConfig)*.
+
+  Examples:
+
+  ```json
+  {
+      "auth_key": "{\"crv\": \"P-256\", \"kty\": \"EC\", \"x\": \"...\", \"y\": \"...\"}"
+  }
+  ```
+
 - <a id="properties/log_level"></a>**`log_level`** *(string)*: The minimum log level to capture.
   Must be one of: "CRITICAL", "ERROR", "WARNING", "INFO", "DEBUG", or "TRACE".
   Default: `"INFO"`.
@@ -560,6 +571,27 @@ The service requires the following configuration parameters:
     Refer to *[#/$defs/AnchorPoint](#%24defs/AnchorPoint)*.
   - <a id="%24defs/ArtifactResourceClass/properties/json_schema"></a>**`json_schema`** *(object, required)*: The JSON schema for this metadata class.
     Can contain additional properties.
+- <a id="%24defs/RSAuthConfig"></a>**`RSAuthConfig`** *(object)*: The public key of RS and the claims to check on its work order tokens.
+  Cannot contain additional properties.
+  - <a id="%24defs/RSAuthConfig/properties/auth_key"></a>**`auth_key`** *(string, required)*: The public key of the key that RS signs work order tokens with (RS's work_order_signing_key), not the GHGA internal public key.
+
+    Examples:
+
+    ```json
+    "{\"crv\": \"P-256\", \"kty\": \"EC\", \"x\": \"...\", \"y\": \"...\"}"
+    ```
+
+  - <a id="%24defs/RSAuthConfig/properties/auth_algs"></a>**`auth_algs`** *(array)*: A list of all algorithms used for signing GHGA internal tokens.
+    Default: `["ES256"]`.
+    - <a id="%24defs/RSAuthConfig/properties/auth_algs/items"></a>**Items** *(string)*
+  - <a id="%24defs/RSAuthConfig/properties/auth_check_claims"></a>**`auth_check_claims`** *(object)*: A dict of the claims to verify on work order tokens of RS.
+    Without 'exp' here, expired tokens are accepted.
+    Can contain additional properties.
+    Default: `{"iat": null, "exp": null}`.
+  - <a id="%24defs/RSAuthConfig/properties/auth_map_claims"></a>**`auth_map_claims`** *(object)*: A mapping of claims to attributes in the GHGA auth context.
+    Can contain additional properties.
+    Default: `{}`.
+    - <a id="%24defs/RSAuthConfig/properties/auth_map_claims/additionalProperties"></a>**Additional properties** *(string)*
 
 <!-- config-docs: end -->
 
