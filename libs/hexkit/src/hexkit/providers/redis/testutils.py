@@ -44,7 +44,7 @@ __all__ = [
     "redis_fixture",
 ]
 
-REDIS_IMAGE = "redis:8.4.0"
+REDIS_IMAGE = "redis:8.12.1"
 
 
 @dataclass(frozen=True)
