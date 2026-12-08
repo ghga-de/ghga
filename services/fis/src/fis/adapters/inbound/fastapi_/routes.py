@@ -413,7 +413,7 @@ async def get_removable_files(
     """Returns a subset of the provided object ID list containing the IDs of all S3
     objects which may be now removed from the interrogation bucket.
 
-    Object IDs that don't matching any FileUploads in the database are not removable.
+    Object IDs that don't match any FileUploads in the database are not removable.
     """
     check_and_log_user_agent_header(
         request=request,

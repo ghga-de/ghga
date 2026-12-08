@@ -448,7 +448,7 @@ paths:
         objects which may be now removed from the interrogation bucket.
 
 
-        Object IDs that don''t matching any FileUploads in the database are not removable.'
+        Object IDs that don''t match any FileUploads in the database are not removable.'
       operationId: getRemovableFiles
       parameters:
       - in: path
