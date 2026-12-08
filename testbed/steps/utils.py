@@ -16,6 +16,8 @@
 """Utilities used in step functions"""
 
 import json
+import os
+import pty
 import re
 import subprocess
 from collections.abc import Mapping
@@ -65,18 +67,32 @@ def is_legacy_accession(accession: str) -> bool:
     return re.fullmatch(r"GHGA[A-Z][0-9]{14}", accession) is not None
 
 
-def run_dskit(*args: str | Path, timeout: int = 600) -> subprocess.CompletedProcess:
+def run_dskit(
+    *args: str | Path, timeout: int = 600, answer: str | None = None
+) -> subprocess.CompletedProcess:
     """Run a 'ghga-datasteward-kit' command with the given arguments, print what
     it reported, and return the finished process.
+
+    With an answer, stdin is a terminal that holds the answer for a question of the
+    kit.
     """
-    completed = subprocess.run(  # nosec B607, B603
-        ["ghga-datasteward-kit", *args],
-        capture_output=True,
-        check=False,
-        encoding="utf-8",
-        text=True,
-        timeout=timeout,
-    )
+    # the kit asks on a terminal only; the answer waits in the terminal's input queue
+    terminal = pty.openpty() if answer is not None else ()
+    try:
+        if terminal:
+            os.write(terminal[0], f"{answer}\n".encode())
+        completed = subprocess.run(  # nosec B607, B603
+            ["ghga-datasteward-kit", *args],
+            stdin=terminal[1] if terminal else None,
+            capture_output=True,
+            check=False,
+            encoding="utf-8",
+            text=True,
+            timeout=timeout,
+        )
+    finally:
+        for file_descriptor in terminal:
+            os.close(file_descriptor)
 
     if completed.stdout:
         print(completed.stdout)
