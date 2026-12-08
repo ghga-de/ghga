@@ -14,9 +14,9 @@ authors = [
 requires-python = ">=3.14"
 dependencies = [
     "typer >= 0.25",
-    "ghga-service-commons[api, auth, crypt, metrics, transports] >= 9.0, < 10",
+    "ghga-service-commons[api, auth, crypt, metrics, transports] >= 9.2, < 10",
     "ghga-event-schemas >= 13.0.0",
-    "hexkit[akafka, s3, mongodb, opentelemetry] >= 8.3.0",
+    "hexkit[akafka, s3, mongodb, opentelemetry] >= 11.0",
     "crypt4gh >= 1.7",
     "hvac >= 2",
     "httpx2 >= 2.9",
