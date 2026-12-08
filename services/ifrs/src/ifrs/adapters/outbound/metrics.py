@@ -45,7 +45,11 @@ async def registered_file_counter(
                 }
             ]
             readings = []
-            async for group in await collection.aggregate(per_bucket):
+            # The hint makes MongoDB count from the index of get_file_dao, which
+            # holds both fields, so it reads no document
+            async for group in await collection.aggregate(
+                per_bucket, hint={"storage_alias": 1, "bucket_id": 1}
+            ):
                 # The bucket follows OpenTelemetry's S3 convention, which has no
                 # storage alias
                 attributes = {

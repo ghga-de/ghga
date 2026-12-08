@@ -16,6 +16,7 @@
 """DAO translators for accessing the database."""
 
 from hexkit.protocols.dao import DaoFactoryProtocol
+from hexkit.providers.mongodb import MongoDbIndex
 from ifrs.core.models import FileMetadata
 from ifrs.ports.outbound.dao import FileMetadataDao
 
@@ -28,4 +29,6 @@ async def get_file_dao(*, dao_factory: DaoFactoryProtocol) -> FileMetadataDao:
         name=FILE_METADATA_COLLECTION,
         dto_model=FileMetadata,
         id_field="id",
+        # Lets the file count gauge count from the index instead of the documents
+        indexes=[MongoDbIndex(fields={"storage_alias": 1, "bucket_id": 1})],
     )
