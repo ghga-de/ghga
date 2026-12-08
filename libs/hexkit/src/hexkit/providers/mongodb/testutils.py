@@ -94,13 +94,7 @@ class MongoDbFixture:
 
 
 class MongoDbContainerFixture(MongoDbContainer):
-    """MongoDB test container with MongoDB configuration.
-
-    The server enforces authentication, and the root user is created here rather
-    than by the image. Given root credentials, the image starts a temporary mongod
-    to create the user and then the real one, which can fail to bind port 27017
-    while the temporary one still holds it; the container then exits with code 48.
-    """
+    """MongoDB test container with MongoDB configuration."""
 
     mongodb_config: MongoDbConfig
 
