@@ -87,6 +87,16 @@ class SubmissionRegistry:
             )
             super().__init__(message)
 
+    class StudyPidInUseError(RuntimeError):
+        """Raised when a study PID is held by another submission already."""
+
+        def __init__(self, *, study_pid: str, submission_id: str):
+            message = (
+                f"The study PID '{study_pid}' is held by the submission"
+                + f" '{submission_id}' already, and a study PID is never used twice."
+            )
+            super().__init__(message)
+
     def __init__(
         self,
         *,
@@ -284,6 +294,8 @@ class SubmissionRegistry:
             SubmissionRegistry.PredecessorError:
                 when a declared study cannot be superseded, or `continued_study_pid`
                 is not one of the superseded studies with a study PID.
+            SubmissionRegistry.StudyPidInUseError:
+                when another submission holds the study PID already.
         """
         submission = self._get_submission_with_status(
             id_=submission_id,
@@ -295,13 +307,14 @@ class SubmissionRegistry:
         self._metadata_validator.check_aliases_are_ascii(content)
         self._metadata_validator.check_alias_uniqueness(content)
 
+        # every other submission, for the predecessor checks and the PID check
+        lineage = self._read_lineage(excluded_submission_id=submission_id)
+
         if supersedes is None:
             supersedes = submission.supersedes
         else:
             supersedes = tuple(supersedes)
-            self._read_lineage(excluded_submission_id=submission_id).check_predecessors(
-                supersedes
-            )
+            lineage.check_predecessors(supersedes)
 
         if continued_study_pid is not None:
             check_continued_study_pid(
@@ -315,6 +328,16 @@ class SubmissionRegistry:
             anchor_points_by_target=self._anchor_points_by_target,
             continued_study_pid=continued_study_pid,
         )
+
+        # the submission store is the source of truth for the study PIDs, and a
+        # continued PID is registered nowhere else
+        study_pid = lookup_study_pid(
+            anchor=self._study_anchor, accession_map=updated_accession_map
+        )
+        if study_pid is not None and (
+            holder := lineage.submissions_by_study.get(study_pid)
+        ):
+            raise self.StudyPidInUseError(study_pid=study_pid, submission_id=holder.id)
 
         updated_submission = submission.model_copy(
             update={

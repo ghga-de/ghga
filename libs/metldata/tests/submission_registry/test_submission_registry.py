@@ -507,3 +507,38 @@ def test_supersede_rerun_keeps_pid_and_supersedes(
     rerun = submission_store.get_by_id(submission_id)
     assert rerun.accession_map == first_run.accession_map
     assert rerun.supersedes == (predecessor,)
+
+
+def test_continuing_refuses_a_study_pid_held_already(
+    config_sub_fixture: SubmissionConfig,  # noqa: F811
+    file_system_event_fixture: FileSystemEventFixture,  # noqa: F811
+):
+    """A study PID another submission holds is never minted again, even when nothing
+    declares that submission a successor. Nothing is written.
+    """
+    submission_store, _, submission_registry = build_submission_registry(
+        config=config_sub_fixture, event_fixture=file_system_event_fixture
+    )
+    predecessor = submit_completed(submission_registry)
+    next_version = predecessor.removesuffix(".1") + ".2"
+    submission_store.insert_new(
+        submission=models.Submission(
+            id="holds-the-next-version",
+            title="holder",
+            accession_map={"studies": {"study": next_version}},
+        )
+    )
+    submission_id = submission_registry.init_submission(
+        header=models.SubmissionHeader(title="successor")
+    )
+    submission_before = submission_store.get_by_id(submission_id)
+
+    with pytest.raises(SubmissionRegistry.StudyPidInUseError, match=next_version):
+        submission_registry.upsert_submission_content(
+            submission_id=submission_id,
+            content=VALID_MINIMAL_METADATA_WITH_STUDY_EXAMPLES[1],
+            supersedes=[predecessor],
+            continued_study_pid=predecessor,
+        )
+
+    assert submission_store.get_by_id(submission_id) == submission_before
