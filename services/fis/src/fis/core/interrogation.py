@@ -118,7 +118,8 @@ class InterrogationHandler(InterrogationHandlerPort):
 
         Raises:
         - FileNotFoundError if there's no file with the ID specified in the report.
-        - SecretDepositionError if there's a problem depositing the secret with EKSS.
+        - SecretRejected if the EKSS rejects the secret.
+        - SecretDepositionError if there's another problem depositing the secret with EKSS.
         - InterrogationReportConflict if a submitted report contradicts the database.
         """
         # First make sure we have this file
@@ -253,6 +254,8 @@ class InterrogationHandler(InterrogationHandlerPort):
         # Deposit the secret with the EKSS
         try:
             secret_id = await self._secrets_client.deposit_secret(secret=secret)
+        except SecretsClientPort.SecretRejectedError as err:
+            raise self.SecretRejected(file_id=file.id, cause=err.exception_id) from err
         except Exception as err:
             raise self.SecretDepositionError(
                 file_id=file.id, reason="See logs for details."

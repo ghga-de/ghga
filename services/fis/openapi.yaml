@@ -391,8 +391,16 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
+                anyOf:
+                - $ref: '#/components/schemas/HTTPValidationError'
+                - properties:
+                    detail:
+                      type: string
+                  required:
+                  - detail
+                  type: object
+          description: The report is invalid (detail is a list), or GHGA Central could
+            not decrypt or decode the file secret (detail is a string)
       security:
       - HTTPBearer: []
       summary: Accepts an InterrogationReport for a file

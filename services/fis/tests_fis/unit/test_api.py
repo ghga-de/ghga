@@ -31,6 +31,7 @@ from fis.constants import (
 )
 from fis.core import models
 from fis.ports.inbound.interrogation import InterrogationHandlerPort
+from fis.ports.outbound.secrets import SecretsClientPort
 from ghga_service_commons.api.testing import AsyncTestClient
 from ghga_service_commons.utils.jwt_helpers import sign_and_serialize_token
 from hexkit.utils import now_utc_ms_prec
@@ -763,3 +764,53 @@ async def test_unknown_storage_alias(
     headers = {**jwt_factory.auth_header(HUB1), "User-Agent": TEST_USER_AGENT}
     response = await rest_client.request(method, url, json=body, headers=headers)
     assert response.status_code == 403
+
+
+async def test_post_interrogation_report_secret_rejected(
+    rest_client: AsyncTestClient,
+    rig: JointRig,
+    jwt_factory: JWTTestFactory,
+    caplog: pytest.LogCaptureFixture,
+):
+    """Test that a rejected secret gets a 422 and a log without the secret"""
+    url = f"/storages/{HUB1}/interrogation-reports"
+    file = create_file_under_interrogation(HUB1)
+    await rig.file_dao.insert(file)
+    rig.secrets_client.deposit_secret.side_effect = (
+        SecretsClientPort.SecretRejectedError(exception_id="decryptionError")
+    )
+    secret = "c2VjcmV0X2RhdGFfaGVyZQ=="
+    report = {
+        "file_id": str(file.id),
+        "storage_alias": file.storage_alias,
+        "bucket_id": "interrogation1",
+        "object_id": str(file.object_id),
+        "interrogated_at": now_utc_ms_prec().isoformat(),
+        "passed": True,
+        "secret": secret,
+        "encrypted_parts_md5": ["abc123"],
+        "encrypted_parts_sha256": ["sha256_1"],
+        "encrypted_size": 1234,
+    }
+    headers = jwt_factory.auth_header(HUB1)
+    headers["user-agent"] = TEST_USER_AGENT
+
+    with caplog.at_level(logging.ERROR, logger=ROUTES_LOGGER):
+        response = await rest_client.post(url, json=report, headers=headers)
+
+    assert response.status_code == 422
+    detail = response.json()["detail"]
+    assert "decryptionError" in detail
+    assert str(file.id) in detail
+    assert secret not in detail
+
+    records = [r for r in caplog.records if r.name == ROUTES_LOGGER]
+    assert len(records) == 1
+    record = records[0]
+    assert record.__dict__["file_id"] == file.id
+    assert record.__dict__["storage_alias"] == HUB1
+    assert record.__dict__["cause"] == "decryptionError"
+    assert record.exc_info is None
+    assert str(file.id) in record.getMessage()
+    assert HUB1 in record.getMessage()
+    assert secret not in caplog.text

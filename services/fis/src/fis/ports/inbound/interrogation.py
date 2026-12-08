@@ -48,6 +48,13 @@ class InterrogationHandlerPort(ABC):
             )
             super().__init__(msg)
 
+    class SecretRejected(SecretDepositionError):
+        """Raised when the EKSS rejects the secret, e.g. because it can't decrypt it."""
+
+        def __init__(self, *, file_id: UUID4, cause: str):
+            self.cause = cause
+            super().__init__(file_id=file_id, reason=f"rejected by the EKSS ({cause})")
+
     class InterrogationReportConflict(RuntimeError):
         """Raised when a submitted InterrogationReport conflicts with the database state."""
 
@@ -110,7 +117,8 @@ class InterrogationHandlerPort(ABC):
 
         Raises:
         - FileNotFoundError if there's no file with the ID specified in the report.
-        - SecretDepositionError if there's a problem depositing the secret with EKSS.
+        - SecretRejected if the EKSS rejects the secret.
+        - SecretDepositionError if there's another problem depositing the secret with EKSS.
         """
 
     @abstractmethod

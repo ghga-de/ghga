@@ -438,6 +438,27 @@ async def get_removable_files(
     responses={
         status.HTTP_404_NOT_FOUND: {"description": "No such file exists"},
         status.HTTP_409_CONFLICT: {"description": "Report conflicts with database"},
+        # Declaring 422 replaces FastAPI's validation response, so list both shapes
+        status.HTTP_422_UNPROCESSABLE_CONTENT: {
+            "description": (
+                "The report is invalid (detail is a list), or GHGA Central could not"
+                + " decrypt or decode the file secret (detail is a string)"
+            ),
+            "content": {
+                "application/json": {
+                    "schema": {
+                        "anyOf": [
+                            {"$ref": "#/components/schemas/HTTPValidationError"},
+                            {
+                                "type": "object",
+                                "properties": {"detail": {"type": "string"}},
+                                "required": ["detail"],
+                            },
+                        ]
+                    }
+                }
+            },
+        },
     },
 )
 @TRACER.start_as_current_span("routes.post_interrogation_report")
@@ -470,7 +491,28 @@ async def post_interrogation_report(
                 + " and this one does not match."
             ),
         ) from err
+    except InterrogationHandlerPort.SecretRejected as err:
+        log.error(
+            "EKSS rejected the secret for file %s from %s (%s).",
+            report.file_id,
+            storage_alias,
+            err.cause,
+            extra={
+                "file_id": report.file_id,
+                "storage_alias": storage_alias,
+                "cause": err.cause,
+            },
+        )
+        raise HTTPException(
+            status_code=422,
+            detail=f"Could not use the file secret for file {report.file_id}"
+            + f" ({err.cause}).",
+        ) from err
     except Exception as err:
         error = HTTPException(status_code=500, detail="Something went wrong.")
-        log.error(error, exc_info=True, extra={"file_id": report.file_id})
+        log.error(
+            error,
+            exc_info=True,
+            extra={"file_id": report.file_id, "storage_alias": storage_alias},
+        )
         raise error from err

@@ -26,6 +26,13 @@ class SecretsClientPort(ABC):
     class SecretsApiError(RuntimeError):
         """Raised upon failure to deposit or delete a file encryption secret."""
 
+    class SecretRejectedError(SecretsApiError):
+        """Raised when the Secrets API cannot decrypt or decode a deposited secret."""
+
+        def __init__(self, *, exception_id: str):
+            self.exception_id = exception_id
+            super().__init__(f"The Secrets API rejected the secret ({exception_id}).")
+
     @abstractmethod
     async def deposit_secret(self, *, secret: SecretBytes) -> str:
         """Deposit an encrypted file encryption secret with the Secrets API"""
