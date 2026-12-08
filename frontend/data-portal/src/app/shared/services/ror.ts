@@ -10,8 +10,8 @@ import { map, Observable, of, switchMap } from 'rxjs';
 import { RorItem, RorName, RorOrganization, RorSearchResponse } from '../models/ror';
 import { ConfigService } from './config';
 
-/** The number of suggestions shown at most */
-export const MAX_ROR_SUGGESTIONS = 8;
+/** The number of suggestions shown at most, which is all that ROR returns for a request */
+export const MAX_ROR_SUGGESTIONS = 20;
 
 /** Queries shorter than this are not sent */
 export const MIN_ROR_QUERY_LENGTH = 2;

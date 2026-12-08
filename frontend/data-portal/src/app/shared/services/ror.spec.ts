@@ -133,16 +133,16 @@ describe('RorService', () => {
     ]);
   });
 
-  it('shows at most eight suggestions, chosen after sorting', async () => {
+  it('shows at most 20 suggestions, chosen after sorting', async () => {
     const result = firstValueFrom(service.search('heid'));
-    const items = Array.from({ length: 20 }, (_, i) => ({
+    const items = Array.from({ length: 25 }, (_, i) => ({
       id: `org-${i}`,
-      relationships: i === 19 ? [{}] : [],
+      relationships: i === 24 ? [{}] : [],
     }));
     expectRequest().flush({ items });
     const ids = (await result).map((org) => org.id);
-    expect(ids).toHaveLength(8);
-    expect(ids[0]).toBe('org-19');
+    expect(ids).toHaveLength(20);
+    expect(ids[0]).toBe('org-24');
   });
 
   it('asks the plain search of ROR if no name matches', async () => {
