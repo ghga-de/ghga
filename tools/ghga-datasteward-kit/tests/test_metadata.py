@@ -943,7 +943,7 @@ def test_list_pending(example_workdir: Path, capsys: pytest.CaptureFixture[str])
     reservations = [reserve(), reserve()]
     # a `metadata submit` that fails validation leaves a pending submission without
     # a PID behind
-    with pytest.raises(MetadataValidationError):
+    with pytest.raises(typer.Abort):
         submit(
             submission_title="Test Title",
             submission_description="Test Description",
@@ -1313,3 +1313,52 @@ def test_submit_replaces_continues_a_continued_study(example_workdir: Path):
     assert second == f"{root}.2"
     assert study_pid_of(third_submission) == f"{root}.3"
     assert third_submission["supersedes"] == [second]
+
+
+def test_submit_invalid_metadata_reports_the_pending_submission(
+    example_workdir: Path, capsys: pytest.CaptureFixture[str]
+):
+    """Metadata failing validation leaves a pending submission without a study PID,
+    and the message names it and where to find it.
+    """
+    metadata_path = write_changed_metadata(
+        old="  - alias: test_sample_02\n", new="  - alias: test_sample_01\n"
+    )
+
+    with pytest.raises(typer.Abort):
+        submit(
+            submission_title="Test Title",
+            submission_description="Test Description",
+            metadata_path=metadata_path,
+            config_path=METADATA_CONFIG_PATH,
+        )
+
+    submission = read_single_submission()
+    assert submission["accession_map"] == {}
+    output = capsys.readouterr().out
+    assert f"Submission {submission['id']} was created but not completed" in output
+    assert "test_sample_01" in output
+    assert "list-pending" in output
+
+
+def test_submit_failed_completion_reports_the_pending_submission(
+    example_workdir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+):
+    """A run that stops after the study PID is saved leaves a pending submission with
+    that PID, and the message names it and where to find it.
+    """
+    monkeypatch.setattr(
+        SubmissionRegistry, "complete_submission", failing_complete_submission
+    )
+
+    with pytest.raises(typer.Abort):
+        submit_study()
+
+    submission = read_single_submission()
+    assert re.fullmatch(STUDY_PID_PATTERN, study_pid_of(submission))
+    assert submission["status_history"][-1]["new_status"] == "pending"
+    output = capsys.readouterr().out
+    assert f"Submission {submission['id']} was created but not completed" in output
+    assert "stopped before completing" in output

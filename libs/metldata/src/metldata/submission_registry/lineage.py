@@ -161,9 +161,14 @@ class Lineage:
             successor_by_study=successor_by_study,
         )
 
-    def check_predecessors(self, predecessors: Sequence[str]) -> None:
-        """Check that a new study can supersede the given studies: each is declared
-        once, held by a completed submission, and not superseded already.
+    def validate_predecessors(self, predecessors: Sequence[str]) -> None:
+        """Validate the studies a new submission declares it supersedes:
+
+        - the caller passes no study PID more than once (in dskit, these are the
+          PIDs given with `--replaces`);
+        - each study is held by a submission in the submission store;
+        - that submission has the status completed;
+        - no submission supersedes the study already, pending submissions included.
 
         Raises:
             DuplicatePredecessorError: If a study is declared more than once.

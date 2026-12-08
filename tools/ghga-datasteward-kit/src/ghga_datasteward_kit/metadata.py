@@ -37,6 +37,7 @@ from metldata.event_handling.event_handling import FileSystemEventPublisher
 from metldata.model_utils.essentials import MetadataModel
 from metldata.submission_registry.config import Config as SubmissionConfig
 from metldata.submission_registry.event_publisher import SourceEventPublisher
+from metldata.submission_registry.identifiers import MissingStudyError
 from metldata.submission_registry.lineage import continuable_study_pids
 from metldata.submission_registry.models import SubmissionHeader
 from metldata.submission_registry.submission_registry import SubmissionRegistry
@@ -46,6 +47,25 @@ from metldata.transform.main import (
     TransformationEventHandlingConfig,
     run_workflow_on_all_source_events,
 )
+
+
+class MergeLineageAbortedError(RuntimeError):
+    """Raised when the lineage a merged study continues could not be chosen."""
+
+
+class SubmissionNotCompletedError(RuntimeError):
+    """Raised when a submission was created but could not be completed, so that it
+    is left pending in the submission store.
+    """
+
+    def __init__(self, *, submission_id: str, cause: Exception):
+        message = (
+            f"Submission {submission_id} was created but not completed: {cause}\n"
+            "It stays pending, and 'dskit metadata list-pending' shows it. If it"
+            " shows a study PID, fix the cause and finish it with 'dskit metadata"
+            " submit-pending'. If it shows '-', fix the cause and run 'submit' again."
+        )
+        super().__init__(message)
 
 
 class MetadataConfig(
@@ -106,10 +126,6 @@ def build_submission_registry(*, config: MetadataConfig) -> SubmissionRegistry:
     )
 
 
-class MergeLineageAbortedError(RuntimeError):
-    """Raised when the lineage a merged study continues could not be chosen."""
-
-
 # asks which of the given study PIDs the merged study continues; None for a new one
 ChooseMergeLineage = Callable[[Sequence[str]], str | None]
 
@@ -161,13 +177,26 @@ def submit_metadata(  # noqa: PLR0913
         title=submission_title, description=submission_description
     )
     submission_id = submission_registry.init_submission(header=submission_header)
-    submission_registry.upsert_submission_content(
-        submission_id=submission_id,
-        content=metadata,
-        supersedes=supersedes,
-        continued_study_pid=continued_study_pid,
-    )
-    submission_registry.complete_submission(id_=submission_id)
+    try:
+        submission_registry.upsert_submission_content(
+            submission_id=submission_id,
+            content=metadata,
+            supersedes=supersedes,
+            continued_study_pid=continued_study_pid,
+        )
+        submission_registry.complete_submission(id_=submission_id)
+    # the errors that can occur once the submission exists; any other is a bug
+    except (
+        SubmissionRegistry.ValidationError,
+        SubmissionRegistry.PredecessorError,
+        SubmissionRegistry.StudyPidInUseError,
+        MissingStudyError,
+        AccessionRegistry.AccessionGenerationError,
+        OSError,
+    ) as error:
+        raise SubmissionNotCompletedError(
+            submission_id=submission_id, cause=error
+        ) from error
 
     return submission_id
 

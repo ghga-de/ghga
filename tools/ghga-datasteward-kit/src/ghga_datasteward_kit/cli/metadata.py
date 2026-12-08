@@ -87,10 +87,12 @@ def submit(
             supersedes=replaces or (),
             choose_merge_lineage=_choose_merge_lineage,
         )
-    # the refusals before the submission is created, which write nothing
+    # refused before the submission is created (nothing written), or created but not
+    # completed (left pending, which the message says)
     except (
         SubmissionRegistry.PredecessorError,
         metadata.MergeLineageAbortedError,
+        metadata.SubmissionNotCompletedError,
     ) as error:
         typer.echo(str(error))
         raise typer.Abort() from error

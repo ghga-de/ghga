@@ -262,7 +262,7 @@ class SubmissionRegistry:
                 superseded and why.
         """
         if supersedes:
-            self._read_lineage().check_predecessors(supersedes)
+            self._read_lineage().validate_predecessors(supersedes)
 
     def upsert_submission_content(
         self,
@@ -314,7 +314,7 @@ class SubmissionRegistry:
             supersedes = submission.supersedes
         else:
             supersedes = tuple(supersedes)
-            lineage.check_predecessors(supersedes)
+            lineage.validate_predecessors(supersedes)
 
         if continued_study_pid is not None:
             check_continued_study_pid(

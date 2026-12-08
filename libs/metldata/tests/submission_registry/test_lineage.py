@@ -77,7 +77,7 @@ def make_lineage(*submissions: SubmissionSummary) -> Lineage:
 
 def test_check_predecessors_accepts_completed_study():
     """A completed study that nothing supersedes yet can be superseded."""
-    make_lineage(make_submission(STUDY_A)).check_predecessors([STUDY_A])
+    make_lineage(make_submission(STUDY_A)).validate_predecessors([STUDY_A])
 
 
 @pytest.mark.parametrize(
@@ -121,7 +121,7 @@ def test_check_predecessors_refuses(
     pending submission superseding it counts too, such as a run that crashed.
     """
     with pytest.raises(expected_error, match=STUDY_A):
-        make_lineage(*submissions).check_predecessors(predecessors)
+        make_lineage(*submissions).validate_predecessors(predecessors)
 
 
 def test_index_refuses_successor_without_study_pid():
