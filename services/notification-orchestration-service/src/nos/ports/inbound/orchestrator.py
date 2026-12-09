@@ -98,3 +98,14 @@ class OrchestratorPort(ABC):
     @abstractmethod
     async def send_iva_sms_code(self, *, user_id: UUID4, phone: str, code: str) -> None:
         """Send a sms notification to the user with the created IVA code."""
+
+    @abstractmethod
+    async def send_contact_email_code(
+        self, *, user_id: UUID4, email: str, code: str
+    ) -> None:
+        """Send a verification code to a contact email that a user wants to give.
+
+        Raises:
+            - MissingUserError:
+                When the provided user ID does not exist in the DB.
+        """

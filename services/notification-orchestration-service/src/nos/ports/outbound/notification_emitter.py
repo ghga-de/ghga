@@ -36,11 +36,14 @@ class NotificationEmitterPort(ABC):
         cc: list[str] | None = None,
         bcc: list[str] | None = None,
         reply_to: str | None = None,
+        key: str | None = None,
     ) -> None:
         """Send notification to the specified email address.
 
         Copies go to the addresses in `cc` and blind copies to those in `bcc`.
         Replies go to `reply_to` instead of the sender, if it is given.
+        The event is keyed by the address, unless `key` is given: event keys are
+        logged and must be ASCII, which an address need not be.
         """
         ...
 

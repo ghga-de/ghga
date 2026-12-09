@@ -39,6 +39,20 @@ log = logging.getLogger(__name__)
 DATA_STEWARD_NAME = "Data Steward"
 
 
+def requester_email(
+    *, user: event_schemas.User, access_request: event_schemas.AccessRequestDetails
+) -> str:
+    """Pick the email address for the requester notifications of a request.
+
+    Only a verified contact email gets them, so no unverified address gets mail.
+    Requests made with the LS Login email, and those made before contact emails were
+    verified, have no verification date and use the LS Login email.
+    """
+    if access_request.contact_email and access_request.contact_email_verified_at:
+        return access_request.contact_email
+    return user.email
+
+
 class Orchestrator(OrchestratorPort):
     """The Orchestrator class"""
 
@@ -145,7 +159,7 @@ class Orchestrator(OrchestratorPort):
             dataset_id=access_request.dataset_id
         )
         await self._notification_emitter.email_notify(
-            email=user.email,
+            email=requester_email(user=user, access_request=access_request),
             full_name=user.name,
             notification=user_notification,
         )
@@ -166,6 +180,7 @@ class Orchestrator(OrchestratorPort):
             "requester_emails": notifications.requester_emails(
                 contact_email=access_request.contact_email,
                 ls_login_email=user.email,
+                verified_at=access_request.contact_email_verified_at,
             ),
             "dataset_id": access_request.dataset_id,
             "dataset_title": access_request.dataset_title,
@@ -206,11 +221,17 @@ class Orchestrator(OrchestratorPort):
     ):
         """Send one notification about a new request to the DAC and the requester.
 
-        The requester gets a copy at the contact email of the request, and the
-        helpdesk gets a blind copy, from which it opens a ticket. Replies go to the
-        helpdesk, whichever address the notification service sends from.
+        The requester gets a copy at the verified contact email of the request, or
+        else at the LS Login email, and the helpdesk gets a blind copy, from which it
+        opens a ticket. Replies go to the helpdesk, whichever address the notification
+        service sends from.
         """
         contact_email = access_request.contact_email or user.email
+        email_status = notifications.contact_email_status(
+            contact_email=access_request.contact_email,
+            ls_login_email=user.email,
+            verified_at=access_request.contact_email_verified_at,
+        )
         # Addressed to the DAC, so the requester is named formally
         requester_name = notifications.name_with_title(name=user.name, title=user.title)
         notification = notifications.ACCESS_REQUEST_CREATED_TO_DAC.formatted(
@@ -226,6 +247,7 @@ class Orchestrator(OrchestratorPort):
                 full_user_name=requester_name,
                 email=contact_email,
                 ls_login_id=user.ext_id,
+                email_status=email_status,
                 requester_heading="Requester",
             ),
         )
@@ -235,7 +257,7 @@ class Orchestrator(OrchestratorPort):
                 full_user_name=requester_name, dac_alias=access_request.dac_alias
             ),
             notification=notification,
-            cc=[contact_email],
+            cc=[requester_email(user=user, access_request=access_request)],
             bcc=[self._config.helpdesk_email],
             reply_to=self._config.helpdesk_email,
         )
@@ -278,7 +300,7 @@ class Orchestrator(OrchestratorPort):
         )
 
         await self._notification_emitter.email_notify(
-            email=user.email,
+            email=requester_email(user=user, access_request=access_request),
             full_name=user.name,
             notification=notifications.ACCESS_REQUEST_ALLOWED_TO_USER.formatted(
                 dataset_id=access_request.dataset_id,
@@ -341,7 +363,7 @@ class Orchestrator(OrchestratorPort):
         )
 
         await self._notification_emitter.email_notify(
-            email=user.email,
+            email=requester_email(user=user, access_request=access_request),
             full_name=user.name,
             notification=notifications.ACCESS_REQUEST_DENIED_TO_USER.formatted(
                 dataset_id=access_request.dataset_id,
@@ -651,3 +673,39 @@ class Orchestrator(OrchestratorPort):
         )
 
         log.info("IVA verification code transmission event has been created.")
+
+    async def send_contact_email_code(
+        self, *, user_id: UUID4, email: str, code: str
+    ) -> None:
+        """Send a verification code to a contact email that a user wants to give.
+
+        The text is fixed, and neither the code nor the address is logged.
+
+        Raises:
+            - MissingUserError:
+                When the provided user ID does not exist in the DB.
+        """
+        notification_name = "Contact Email Code"
+        try:
+            user = await self._user_dao.get_by_id(user_id)
+        except ResourceNotFoundError as err:
+            error = self.MissingUserError(
+                user_id=user_id, notification_name=notification_name
+            )
+            log.error(
+                error,
+                extra={"user_id": user_id, "notification_name": notification_name},
+            )
+            raise error from err
+
+        await self._notification_emitter.email_notify(
+            email=email,
+            full_name=user.name,
+            notification=notifications.CONTACT_EMAIL_CODE_TO_USER.formatted(
+                code=code, helpdesk_email=self._config.helpdesk_email
+            ),
+            # Keyed as in the code event, so that the address is not logged
+            key=f"contact-email-{user_id}",
+        )
+
+        log.info("Sent Contact Email Code notification to user.")

@@ -653,9 +653,14 @@ flows:
     condition: plain, not outbox, so that the plain code is never stored in the database
     children:
     - event: {topic: contact-email-codes, type: contact_email_code, class: plain}
-      service: —
-      action: carries the code to the address; the notification service does not send it yet
-      terminal: true
+      service: NOS
+      action: puts the code into a fixed text for the address
+      condition: a failed event is dropped here, not sent to the DLQ, so that the code is not stored there; NS still sends a failed email to the DLQ
+      children:
+      - event: {topic: notifications, type: email_notification, class: plain}
+        service: NS
+        action: sends the code email
+        terminal: true
 - id: access-sms
   lane: Identity & access
   actor: Data Portal · steward
@@ -845,6 +850,7 @@ topics:
   class: plain
   types: contact_email_code
   producer: ARS
+  subscribers: NOS
 - topic: notifications
   class: plain
   types: email_notification · sms_notification

@@ -671,6 +671,47 @@
             }
           }
         },
+        "contactEmailCodeEvents": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "topic": {
+              "type": "object",
+              "additionalProperties": true,
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "default": "contact_email_code_topic"
+                },
+                "value": {
+                  "type": "string",
+                  "default": "contact-email-codes"
+                }
+              }
+            },
+            "types": {
+              "type": "array",
+              "default": [
+                {
+                  "name": "contact_email_code_type",
+                  "value": "contact_email_code"
+                }
+              ]
+            },
+            "kafkaUser": {
+              "type": "object",
+              "additionalProperties": true,
+              "properties": {
+                "operations": {
+                  "type": "array",
+                  "default": [
+                    "Read"
+                  ]
+                }
+              }
+            }
+          }
+        },
         "ivaStateChangeEvent": {
           "type": "object",
           "additionalProperties": true,
@@ -1214,6 +1255,30 @@
             "string",
             "null"
           ]
+        },
+        "contact_email_code_topic": {
+          "description": "The name of the topic containing contact e-mail code events.",
+          "examples": [
+            "contact-email-codes"
+          ],
+          "title": "Contact Email Code Topic",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": "contact-email-codes"
+        },
+        "contact_email_code_type": {
+          "description": "The type to use for contact e-mail code events.",
+          "examples": [
+            "contact_email_code"
+          ],
+          "title": "Contact Email Code Type",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": "contact_email_code"
         },
         "auth_topic": {
           "description": "The name of the topic containing auth-related events.",

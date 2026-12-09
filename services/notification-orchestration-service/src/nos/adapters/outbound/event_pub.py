@@ -53,11 +53,14 @@ class NotificationEmitter(NotificationEmitterPort):
         cc: list[str] | None = None,
         bcc: list[str] | None = None,
         reply_to: str | None = None,
+        key: str | None = None,
     ) -> None:
         """Send notification to the specified email address.
 
         Copies go to the addresses in `cc` and blind copies to those in `bcc`.
         Replies go to `reply_to` instead of the sender, if it is given.
+        The event is keyed by the address, unless `key` is given: event keys are
+        logged and must be ASCII, which an address need not be.
         """
         payload: JsonObject = event_schemas.EmailNotification(
             recipient_email=email,
@@ -72,7 +75,7 @@ class NotificationEmitter(NotificationEmitterPort):
         await self._event_publisher.publish(
             payload=payload,
             type_=self._email_notification_type,
-            key=email,
+            key=key or email,
             topic=self._event_topic,
         )
 

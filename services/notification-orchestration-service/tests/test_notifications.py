@@ -31,14 +31,12 @@ from ghga_event_schemas.pydantic_ import (
 from nos.core.notifications import (
     ACCESS_REQUEST_CREATED_TO_DAC,
     ACCESS_REQUEST_WITH_FORM_CREATED_TO_DS,
-    CONTACT_EMAIL_LINE,
+    CONTACT_EMAIL_CODE_TO_USER,
     DATA_LOCATIONS,
-    DIFFERENT_EMAILS_NOTE,
-    EMAIL_LINE,
     ETHICS_STATUSES,
     IVA_TYPES,
-    LS_LOGIN_EMAIL_LINE,
     PURPOSES,
+    contact_email_status,
     form_answers,
     local_day,
     name_with_title,
@@ -125,26 +123,102 @@ Note to the DAC:
 Please grant me access to this data."""
 
 
-def test_requester_emails_different():
-    """Test that differing emails are both named, with an explanation."""
-    text = requester_emails(
-        contact_email="doe@institute.org", ls_login_email="doe@home.org"
+# Late on 8 December in UTC, but already 9 December in Europe/Berlin
+VERIFIED_AT = datetime(2026, 12, 8, 23, 30, tzinfo=UTC)
+
+
+@pytest.mark.parametrize(
+    "contact_email, verified_at, status",
+    [
+        ("doe@institute.org", VERIFIED_AT, "verified on 2026-12-09"),
+        ("doe@institute.org", None, "not verified"),
+        ("Doe@Home.org", None, "LS Login email"),
+        (None, None, "LS Login email"),
+    ],
+    ids=["verified", "old-request", "ls-login-email", "without-contact-email"],
+)
+def test_contact_email_status(
+    contact_email: str | None, verified_at: datetime | None, status: str
+):
+    """Test that the status names the LS Login email, the local day or no check."""
+    assert (
+        contact_email_status(
+            contact_email=contact_email,
+            ls_login_email="doe@home.org",
+            verified_at=verified_at,
+        )
+        == status
     )
-    contact_line = CONTACT_EMAIL_LINE.format(contact_email="doe@institute.org")
-    ls_login_line = LS_LOGIN_EMAIL_LINE.format(ls_login_email="doe@home.org")
-    assert text == f"{contact_line}\n{ls_login_line}\n\n{DIFFERENT_EMAILS_NOTE}"
 
 
-def test_requester_emails_same_ignoring_case():
-    """Test that emails differing only in case are shown as one email."""
-    text = requester_emails(contact_email="Doe@Home.org", ls_login_email="doe@home.org")
-    assert text == EMAIL_LINE.format(email="Doe@Home.org")
+def test_requester_emails_verified():
+    """Test that a verified contact email is shown with its day, beside the other."""
+    text = requester_emails(
+        contact_email="doe@institute.org",
+        ls_login_email="doe@home.org",
+        verified_at=VERIFIED_AT,
+    )
+    assert text == (
+        "Contact email for this request: doe@institute.org (verified on 2026-12-09)\n"
+        "LS Login email address of the user: doe@home.org"
+    )
 
 
-def test_requester_emails_without_contact_email():
-    """Test that the LS Login email is shown as the only email without a contact email."""
-    text = requester_emails(contact_email=None, ls_login_email="doe@home.org")
-    assert text == EMAIL_LINE.format(email="doe@home.org")
+def test_requester_emails_not_verified():
+    """Test that the contact email of an old request is shown as not verified."""
+    text = requester_emails(
+        contact_email="doe@institute.org",
+        ls_login_email="doe@home.org",
+        verified_at=None,
+    )
+    assert text == (
+        "Contact email for this request: doe@institute.org (not verified)\n"
+        "LS Login email address of the user: doe@home.org"
+    )
+
+
+@pytest.mark.parametrize(
+    "contact_email",
+    ["Doe@Home.org", None],
+    ids=["same-ignoring-case", "without-contact-email"],
+)
+def test_requester_emails_ls_login_email(contact_email: str | None):
+    """Test that one email is shown when the contact email is the LS Login email."""
+    text = requester_emails(
+        contact_email=contact_email, ls_login_email="doe@home.org", verified_at=None
+    )
+    assert text == "Email address of the user: doe@home.org (LS Login email)"
+
+
+def test_form_answers_with_email_status():
+    """Test that the status of the email follows the email in the form answers."""
+    answers = form_answers(
+        access_request=make_request_with_form(MINIMAL_FORM),
+        form=MINIMAL_FORM,
+        full_user_name="John Doe",
+        email="doe@institute.org",
+        email_status="verified on 2026-12-09",
+    )
+    assert "\nEmail: doe@institute.org (verified on 2026-12-09)\n" in answers
+
+
+def test_contact_email_code_text():
+    """Test that the code email holds the code and the helpdesk, and nothing else."""
+    notification = CONTACT_EMAIL_CODE_TO_USER.formatted(
+        code="AB2CD3", helpdesk_email="helpdesk@ghga.de"
+    )
+    assert notification.subject == "GHGA contact email verification code"
+    assert notification.text == (
+        "\nYour verification code is: AB2CD3\n\n"
+        "Please enter this code in the access request form of the GHGA Data Portal"
+        " to confirm that you receive emails at this address.\n"
+        "The code can be used once and expires after a short time;"
+        " you can request a new code in the form.\n\n"
+        "If you did not request this code, you can ignore this email:"
+        " the address will not be used unless the code is entered.\n"
+        "If you have any questions, please contact the GHGA Helpdesk:"
+        " helpdesk@ghga.de\n"
+    )
 
 
 @pytest.mark.parametrize(
