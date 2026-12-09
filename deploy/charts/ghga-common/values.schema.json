@@ -60,6 +60,11 @@
         }
       }
     },
+    "backoffLimit": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Retries before the Job is marked failed; unset keeps the Kubernetes default of 6"
+    },
     "cronjobs": {
       "type": "object",
       "description": "A map of CronJobs to render alongside (or instead of) the Deployment. It's a map rather than a list so downstream values files can override a single cronjob's fields (e.g. `cronjobs.cleanup.schedule`) without having to redefine the whole list - Helm only deep-merges maps, not lists.\nThe map key also becomes a suffix on the CronJob's name (`<fullname>-<key>`), except for the reserved key `default`, which renders with no suffix - use that key for the common case of a single cronjob.\nEach entry may override `schedule`, `successfulJobsHistoryLimit`, `concurrencyPolicy`, `activeDeadlineSeconds`, `startingDeadlineSeconds`, `executable`, and `executableArgs` independently of the Deployment/other cronjobs; unset fields fall back to the top-level values.\n`podAnnotations` on an entry are added on top of the top-level `podAnnotations`, taking precedence on conflicting keys - e.g. to set `vault.hashicorp.com/agent-pre-populate-only: \"true\"` only for a cronjob while the Deployment keeps the vault agent sidecar running.",
@@ -217,7 +222,7 @@
     },
     "initContainers": {
       "type": "array",
-      "description": "Extra init containers to run before the main container (the migration init container below is prepended to this list when enabled)"
+      "description": "Extra init containers to run before the main container of the Deployment, the Job and every CronJob. The migration init container below is prepended for the Deployment only. An entry with `restartPolicy: Always` is a native sidecar, which, unlike one in `sidecars`, lets a Job complete"
     },
     "migrationInitContainer": {
       "type": "object",
@@ -510,7 +515,7 @@
     },
     "sidecars": {
       "type": "array",
-      "description": "Extra full container specs appended alongside the main container"
+      "description": "Extra full container specs appended alongside the main container of the Deployment, the Job and every CronJob. A Job or CronJob run completes only once every container has exited"
     },
     "envVars": {
       "type": "array",
