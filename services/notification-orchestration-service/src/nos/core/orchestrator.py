@@ -107,54 +107,145 @@ class Orchestrator(OrchestratorPort):
     ):
         """Processes an Access Request Created event.
 
-        One notification is sent to the data requester to confirm that their request
-        was created.
+        If the DAC is to be notified and the request has a form, one notification is
+        sent to the DAC, with the requester in copy and the helpdesk in blind copy.
 
-        Another notification is sent to the data steward to inform them of the request.
+        Otherwise one notification is sent to the data requester to confirm that their
+        request was created, and another one to the data steward to inform them of the
+        request. The latter lists the answers to the access request form, if the
+        request has one.
 
         Raises:
             - NotificationInterpolationError:
                 When there is a problem with the values used to perform the notification
                 text interpolation.
         """
+        form = access_request.form
+        if form and self._config.notify_dac_on_access_request:
+            await self._notify_dac_of_access_request(
+                user=user, access_request=access_request, form=form
+            )
+            return
+
+        # Requests made before the form existed keep the short emails
+        form_answers = (
+            notifications.form_answers(
+                access_request=access_request,
+                form=form,
+                full_user_name=user.name,
+                email=access_request.contact_email or user.email,
+                ls_login_id=user.ext_id,
+            )
+            if form
+            else None
+        )
+
         # Send a confirmation email notification to the Data Requester
+        user_notification = notifications.ACCESS_REQUEST_CREATED_TO_USER.formatted(
+            dataset_id=access_request.dataset_id
+        )
         await self._notification_emitter.email_notify(
             email=user.email,
             full_name=user.name,
-            notification=notifications.ACCESS_REQUEST_CREATED_TO_USER.formatted(
-                dataset_id=access_request.dataset_id
-            ),
+            notification=user_notification,
         )
         log.info(
-            "Created Access Request Created notification to user. Email address: %s",
-            user.email,
+            "Sent Access Request Created notification to user.",
+            extra={
+                "access_request_id": access_request.id,
+                "dataset_id": access_request.dataset_id,
+            },
         )
 
         request_url = (
             f"{self._config.portal_url}access-request-manager/{access_request.id}"
         )
 
+        ds_kwargs = {
+            "full_user_name": user.name,
+            "requester_emails": notifications.requester_emails(
+                contact_email=access_request.contact_email,
+                ls_login_email=user.email,
+            ),
+            "dataset_id": access_request.dataset_id,
+            "dataset_title": access_request.dataset_title,
+            "dac_alias": access_request.dac_alias,
+            "dac_email": access_request.dac_email,
+            "request_url": request_url,
+        }
+        ds_notification = (
+            notifications.ACCESS_REQUEST_WITH_FORM_CREATED_TO_DS.formatted(
+                **ds_kwargs, form_answers=form_answers
+            )
+            if form_answers
+            else notifications.ACCESS_REQUEST_CREATED_TO_DS.formatted(
+                **ds_kwargs, request_text=access_request.request_text
+            )
+        )
+
         # Send a notification to the data steward
         await self._notification_emitter.email_notify(
             email=self._config.central_data_stewardship_email,
             full_name=DATA_STEWARD_NAME,
-            notification=notifications.ACCESS_REQUEST_CREATED_TO_DS.formatted(
-                full_user_name=user.name,
-                requester_emails=notifications.requester_emails(
-                    contact_email=access_request.contact_email,
-                    ls_login_email=user.email,
-                ),
-                dataset_id=access_request.dataset_id,
-                dataset_title=access_request.dataset_title,
-                dac_alias=access_request.dac_alias,
-                dac_email=access_request.dac_email,
-                request_text=access_request.request_text,
-                request_url=request_url,
-            ),
+            notification=ds_notification,
         )
         log.info(
-            "Sent Access Request Created notification to data steward. Email address: %s",
-            self._config.central_data_stewardship_email,
+            "Sent Access Request Created notification to data steward.",
+            extra={
+                "access_request_id": access_request.id,
+                "dataset_id": access_request.dataset_id,
+            },
+        )
+
+    async def _notify_dac_of_access_request(
+        self,
+        *,
+        user: event_schemas.User,
+        access_request: event_schemas.AccessRequestDetails,
+        form: event_schemas.AccessRequestForm,
+    ):
+        """Send one notification about a new request to the DAC and the requester.
+
+        The requester gets a copy at the contact email of the request, and the
+        helpdesk gets a blind copy, from which it opens a ticket. Replies go to the
+        helpdesk, whichever address the notification service sends from.
+        """
+        contact_email = access_request.contact_email or user.email
+        # Addressed to the DAC, so the requester is named formally
+        requester_name = notifications.name_with_title(name=user.name, title=user.title)
+        notification = notifications.ACCESS_REQUEST_CREATED_TO_DAC.formatted(
+            request_id=access_request.id,
+            dataset_id=access_request.dataset_id,
+            dataset_title=access_request.dataset_title,
+            dac_alias=access_request.dac_alias,
+            full_user_name=requester_name,
+            helpdesk_email=self._config.helpdesk_email,
+            form_answers=notifications.form_answers(
+                access_request=access_request,
+                form=form,
+                full_user_name=requester_name,
+                email=contact_email,
+                ls_login_id=user.ext_id,
+                requester_heading="Requester",
+            ),
+        )
+        await self._notification_emitter.email_notify(
+            email=access_request.dac_email,
+            full_name=notifications.dac_email_greeting_name(
+                full_user_name=requester_name, dac_alias=access_request.dac_alias
+            ),
+            notification=notification,
+            cc=[contact_email],
+            bcc=[self._config.helpdesk_email],
+            reply_to=self._config.helpdesk_email,
+        )
+        # The form holds personal data, so the log names only the request
+        log.info(
+            "Sent Access Request Created notification to the DAC.",
+            extra={
+                "access_request_id": access_request.id,
+                "dataset_id": access_request.dataset_id,
+            },
         )
 
     async def _access_request_allowed(
@@ -195,8 +286,11 @@ class Orchestrator(OrchestratorPort):
             ),
         )
         log.info(
-            "Sent Access Request Allowed notification to user. Email address: %s",
-            user.email,
+            "Sent Access Request Allowed notification to user.",
+            extra={
+                "access_request_id": access_request.id,
+                "dataset_id": access_request.dataset_id,
+            },
         )
 
         # Send a confirmation email to the data steward
@@ -211,8 +305,11 @@ class Orchestrator(OrchestratorPort):
             ),
         )
         log.info(
-            "Sent Access Request Allowed notification to data steward. Email address: %s",
-            self._config.central_data_stewardship_email,
+            "Sent Access Request Allowed notification to data steward.",
+            extra={
+                "access_request_id": access_request.id,
+                "dataset_id": access_request.dataset_id,
+            },
         )
 
     async def _access_request_denied(
@@ -252,8 +349,11 @@ class Orchestrator(OrchestratorPort):
             ),
         )
         log.info(
-            "Sent Access Request Denied notification to user. Email address: %s",
-            user.email,
+            "Sent Access Request Denied notification to user.",
+            extra={
+                "access_request_id": access_request.id,
+                "dataset_id": access_request.dataset_id,
+            },
         )
 
         # Send a confirmation email to the data steward
@@ -268,8 +368,11 @@ class Orchestrator(OrchestratorPort):
             ),
         )
         log.info(
-            "Sent Access Request Denied notification to data steward. Email address: %s",
-            self._config.central_data_stewardship_email,
+            "Sent Access Request Denied notification to data steward.",
+            extra={
+                "access_request_id": access_request.id,
+                "dataset_id": access_request.dataset_id,
+            },
         )
 
     async def _iva_code_requested(self, *, user: event_schemas.User):
@@ -286,10 +389,7 @@ class Orchestrator(OrchestratorPort):
             notification=notifications.IVA_CODE_REQUESTED_TO_USER,
         )
 
-        log.info(
-            "Sent IVA Code Requested notification to user. Email address: %s",
-            user.email,
-        )
+        log.info("Sent IVA Code Requested notification to user.")
 
         # Send a notification to the data steward
         await self._notification_emitter.email_notify(
@@ -300,10 +400,7 @@ class Orchestrator(OrchestratorPort):
             ),
         )
 
-        log.info(
-            "Sent IVA Code Requested notification to data steward. Email address: %s",
-            self._config.central_data_stewardship_email,
-        )
+        log.info("Sent IVA Code Requested notification to data steward.")
 
     async def _iva_code_transmitted(self, *, user: event_schemas.User):
         """Send a notification that an IVA code has been transmitted to the user."""
@@ -313,10 +410,7 @@ class Orchestrator(OrchestratorPort):
             notification=notifications.IVA_CODE_TRANSMITTED_TO_USER,
         )
 
-        log.info(
-            "Sent IVA Code Transmitted notification to user. Email address: %s",
-            user.email,
-        )
+        log.info("Sent IVA Code Transmitted notification to user.")
 
     async def _iva_unverified(
         self,
@@ -337,10 +431,7 @@ class Orchestrator(OrchestratorPort):
                 helpdesk_email=self._config.helpdesk_email
             ),
         )
-        log.info(
-            "Sent IVA Unverified notification to user. Email address: %s",
-            user.email,
-        )
+        log.info("Sent IVA Unverified notification to user.")
 
         # send a notification to the data steward
         await self._notification_emitter.email_notify(
@@ -351,10 +442,7 @@ class Orchestrator(OrchestratorPort):
             ),
         )
 
-        log.info(
-            "Sent IVA Unverified notification to data steward. Email address: %s",
-            self._config.central_data_stewardship_email,
-        )
+        log.info("Sent IVA Unverified notification to data steward.")
 
     async def process_all_ivas_invalidated(self, *, user_id: UUID4):
         """Send a notification to the user when all their IVAs are reset."""
@@ -378,10 +466,7 @@ class Orchestrator(OrchestratorPort):
             ),
         )
 
-        log.info(
-            "Sent All IVAs Invalidated notification to user. Email address: %s",
-            user.email,
-        )
+        log.info("Sent All IVAs Invalidated notification to user.")
 
     async def process_iva_state_change(self, *, user_iva: event_schemas.UserIvaState):
         """Handle notifications for IVA state changes."""
@@ -493,10 +578,7 @@ class Orchestrator(OrchestratorPort):
                     ),
                 )
 
-                log.info(
-                    "Sent User Re-registered notification to user. Email address: %s",
-                    existing_user.email,
-                )
+                log.info("Sent User Re-registered notification to user.")
 
         await self._user_dao.upsert(dto=update)
 
@@ -537,10 +619,7 @@ class Orchestrator(OrchestratorPort):
             ),
         )
 
-        log.info(
-            "Sent Second Factor Recreated notification to user. Email address: %s",
-            user.email,
-        )
+        log.info("Sent Second Factor Recreated notification to user.")
 
     async def send_iva_sms_code(
         self,
@@ -571,6 +650,4 @@ class Orchestrator(OrchestratorPort):
             ),
         )
 
-        log.info(
-            f"IVA verification code transmission event has been created. Four last digits of phone number: {phone[-4:]}."
-        )
+        log.info("IVA verification code transmission event has been created.")

@@ -1,0 +1,1047 @@
+@let e = errors();
+@let m = model();
+@let c = copied();
+<div
+  class="mx-auto flex max-w-[900px] flex-col gap-4 p-4 sm:p-6"
+  [style.view-transition-name]="showTransition() ? 'detail' : null"
+>
+  <header>
+    <!-- on wide screens the back button moves into the margin, so the title aligns with the cards -->
+    <div class="relative flex items-start gap-2">
+      <button
+        mat-icon-button
+        type="button"
+        (click)="cancel()"
+        data-umami-event="Create Access Request Back Clicked"
+        aria-label="Go back to previous page"
+        class="text-primary mt-1.5 -ml-3 shrink-0 lg:!absolute lg:-left-14 lg:ml-0"
+      >
+        <mat-icon fontIcon="chevron_left"></mat-icon>
+      </button>
+      <h1 class="mt-1 wrap-anywhere">Request access to dataset {{ id() }}</h1>
+    </div>
+    <p class="mt-2 text-lg text-pretty">
+      Filling in this form takes about 10 minutes. The dataset's Data Access Committee
+      (DAC) decides on your request. A request covers one dataset and gives access only
+      to you. For another dataset, send another request. Colleagues who also need the
+      data need to send their own. All questions must be answered unless they are marked
+      as optional.
+    </p>
+  </header>
+
+  <mat-card>
+    <mat-card-header>
+      <mat-card-title><h2>Dataset</h2></mat-card-title>
+    </mat-card-header>
+    <mat-card-content class="!flex flex-col gap-4">
+      @if (dataset(); as ds) {
+        @if (dap(); as policy) {
+          <!-- both lists have the same first column, so that their values line up -->
+          <dl
+            class="grid grid-cols-1 gap-x-4 gap-y-1 text-base sm:grid-cols-[13rem_1fr]"
+          >
+            <dt class="font-bold">ID</dt>
+            <dd class="mb-2 sm:mb-0">
+              <!-- a new tab keeps the answers given so far -->
+              <a appExtLink [href]="'/dataset/' + ds.accession">{{ ds.accession }}</a>
+            </dd>
+            <dt class="font-bold">Title</dt>
+            <dd class="mb-2 sm:mb-0">{{ ds.title }}</dd>
+          </dl>
+          @if (ds.description) {
+            <details>
+              <summary class="text-primary cursor-pointer text-base">
+                Read the dataset description
+              </summary>
+              <app-paragraphs [text]="ds.description" pClasses="mt-2 text-base" />
+            </details>
+          }
+          <dl
+            class="grid grid-cols-1 gap-x-4 gap-y-1 text-base sm:grid-cols-[13rem_1fr]"
+          >
+            <dt class="font-bold">Data Access Committee</dt>
+            <dd class="mb-2 wrap-anywhere sm:mb-0">
+              {{ policy.data_access_committee.alias }}
+              (<a [href]="'mailto:' + dacEmail()" class="underline">{{ dacEmail() }}</a
+              >)
+            </dd>
+            <dt class="font-bold">Data use</dt>
+            <dd class="mb-2 sm:mb-0">
+              <a appExtLink [href]="policy.data_use_permission_url">{{
+                policy.data_use_permission_term
+              }}</a>
+            </dd>
+            @if (policy.data_use_modifiers; as modifiers) {
+              <dt class="font-bold">Data use modifiers</dt>
+              <dd class="mb-2 sm:mb-0">
+                <ul>
+                  @for (modifier of modifiers; track $index) {
+                    <li>
+                      @if (modifier.url) {
+                        <a appExtLink [href]="modifier.url">{{
+                          modifier.term ?? modifier.id
+                        }}</a>
+                      } @else {
+                        {{ modifier.term }}
+                      }
+                    </li>
+                  }
+                </ul>
+              </dd>
+            }
+            <dt class="font-bold">Data access policy</dt>
+            <dd class="wrap-anywhere">
+              {{ policy.name }}
+              @if (policy.policy_url) {
+                (<a appExtLink [href]="policy.policy_url">look up the terms online</a>)
+              }
+            </dd>
+          </dl>
+          <details>
+            <summary class="text-primary cursor-pointer text-base">
+              Read the data access policy
+            </summary>
+            <app-paragraphs [text]="policy.policy_text" pClasses="mt-2 text-base" />
+          </details>
+        }
+      } @else if (datasetLoading()) {
+        <div class="flex items-center gap-2 text-base" role="status">
+          <mat-progress-spinner
+            mode="indeterminate"
+            diameter="20"
+            aria-hidden="true"
+          ></mat-progress-spinner>
+          <span>Loading the dataset…</span>
+        </div>
+      } @else {
+        <p class="text-base">{{ id() }}</p>
+        <p class="text-error text-base" role="alert">
+          The details of this dataset could not be loaded.
+        </p>
+      }
+    </mat-card-content>
+  </mat-card>
+
+  @if (ivasLoading()) {
+    <div class="flex items-center gap-2" role="status">
+      <mat-progress-spinner
+        mode="indeterminate"
+        diameter="20"
+        aria-hidden="true"
+      ></mat-progress-spinner>
+      <span>Loading your verification addresses…</span>
+    </div>
+  } @else if (ivasError()) {
+    <p class="text-error" role="alert">
+      Your verification addresses could not be loaded. Please try again later.
+    </p>
+  } @else if (!ivas().length) {
+    <div class="bg-warning/15 rounded-xl p-4">
+      <p class="font-bold">You need a verification address first.</p>
+      <p class="mt-2">
+        Before you can request access, add an independent verification address (IVA),
+        such as your mobile phone number, on
+        <a routerLink="/account" class="underline">your account page</a>. We use it to
+        confirm your identity before you get access to the data.
+      </p>
+    </div>
+  } @else {
+    @if (earlierRequest(); as earlier) {
+      @if (reuse() !== 'declined') {
+        <div
+          class="border-success rounded-xl border-2 p-4"
+          role="region"
+          aria-label="Reuse an earlier request"
+        >
+          @let earlierDate = earlier.request_created | date: friendlyDateFormat;
+          @if (reuse() === 'copied') {
+            <p role="status">
+              Copied from your request of {{ earlierDate }}. Copied answers have a green
+              edge. Check that they're still correct.
+            </p>
+          } @else {
+            <p>
+              <span class="font-bold">Reuse answers from your earlier request?</span>
+              You asked for {{ earlier.dataset_id }} on {{ earlierDate }}. We can copy
+              your institution, responsible investigator, ORCID and data handling
+              answers. Nothing about the project is copied.
+            </p>
+            <div class="mt-3 flex flex-wrap gap-3">
+              <button
+                mat-raised-button
+                type="button"
+                (click)="copyAnswers()"
+                data-umami-event="Create Access Request Copy Answers Clicked"
+              >
+                Copy answers
+              </button>
+              <button
+                mat-stroked-button
+                type="button"
+                (click)="reuse.set('declined')"
+                data-umami-event="Create Access Request Start Empty Clicked"
+              >
+                Start empty
+              </button>
+            </div>
+          }
+        </div>
+      }
+    }
+
+    @if (sendTried() && problems().length) {
+      <div
+        #errorBox
+        tabindex="-1"
+        class="border-error rounded-xl border-2 p-4"
+        aria-labelledby="problems-heading"
+        role="region"
+      >
+        <p id="problems-heading" class="font-bold">{{ problemsHeading() }}</p>
+        <ul class="mt-2 list-disc pl-6">
+          @for (problem of problems(); track problem.name) {
+            <li>
+              <button
+                type="button"
+                class="text-left underline"
+                (click)="focusField(problem.name)"
+              >
+                {{ problem.summary }}
+              </button>
+            </li>
+          }
+        </ul>
+      </div>
+    }
+
+    <form class="flex flex-col gap-4" novalidate (submit)="send($event)">
+      <mat-card>
+        <mat-card-header>
+          <mat-card-title><h2>You</h2></mat-card-title>
+        </mat-card-header>
+        <mat-card-content class="!flex flex-col gap-4">
+          <div class="flex items-center gap-2">
+            <p><span class="font-bold">Name:</span> {{ fullName() }}</p>
+            <app-field-help label="Name" [text]="help.name" />
+          </div>
+          <mat-form-field class="w-full" subscriptSizing="dynamic">
+            <mat-label>Contact email</mat-label>
+            <app-field-help
+              matIconSuffix
+              class="mr-2"
+              label="Contact email"
+              [text]="help.email"
+            />
+            <input
+              matInput
+              type="email"
+              autocomplete="email"
+              [formField]="requestForm.email"
+            />
+            @if (e.email) {
+              <mat-error>{{ e.email }}</mat-error>
+            }
+            <mat-hint>
+              Most DACs require an institutional email address rather than a private
+              one.
+            </mat-hint>
+          </mat-form-field>
+
+          <div class="mt-4">
+            <p id="iva-label" class="question"
+              >Please select your verification address.</p
+            >
+            <p id="iva-hint" class="text-secondary mb-1 text-sm">
+              We use it to confirm your identity before you get access.
+            </p>
+            <mat-radio-group
+              class="flex flex-col gap-1"
+              id="iva-group"
+              aria-labelledby="iva-label"
+              [attr.aria-invalid]="!!e.ivaId"
+              [attr.aria-describedby]="e.ivaId ? 'iva-hint ivaId-error' : 'iva-hint'"
+              [formField]="requestForm.ivaId"
+            >
+              @for (iva of ivas(); track iva.id) {
+                @let type = iva.type | IvaTypePipe;
+                @let state = iva.state | IvaStatePipe;
+                <mat-radio-button [value]="iva.id">
+                  <mat-icon
+                    [fontIcon]="type.icon"
+                    class="mr-1 align-middle text-base"
+                  ></mat-icon>
+                  <span class="font-semibold">{{ type.name }}:</span> {{ iva.value }}
+                  <span class="text-sm {{ state.class }}">({{ state.name }})</span>
+                </mat-radio-button>
+              }
+            </mat-radio-group>
+            @if (e.ivaId) {
+              <p id="ivaId-error" class="text-error mt-1 text-sm">{{ e.ivaId }}</p>
+            }
+          </div>
+
+          <app-institution-picker
+            class="mt-4"
+            [class.copied]="c.institution"
+            [help]="help.institution"
+            [note]="publishedHint"
+            [formField]="requestForm.institution"
+            (picked)="institutionPicked($event)"
+          />
+          <mat-form-field [class.copied]="c.department" class="w-full">
+            <mat-label>Department or group (optional)</mat-label>
+            <app-field-help
+              matIconSuffix
+              class="mr-2"
+              label="Department or group"
+              [text]="help.department"
+            />
+            <input matInput [formField]="requestForm.department" />
+            @if (e.department) {
+              <mat-error>{{ e.department }}</mat-error>
+            }
+          </mat-form-field>
+          <mat-form-field [class.copied]="c.street" class="w-full">
+            <mat-label>Street and number</mat-label>
+            <app-field-help
+              matIconSuffix
+              class="mr-2"
+              label="Street and number"
+              [text]="help.street"
+            />
+            <input
+              matInput
+              autocomplete="street-address"
+              [formField]="requestForm.street"
+            />
+            @if (e.street) {
+              <mat-error>{{ e.street }}</mat-error>
+            }
+          </mat-form-field>
+          <div class="grid gap-x-4 gap-y-4 sm:grid-cols-3">
+            <mat-form-field [class.copied]="c.postcode">
+              <mat-label>Postcode</mat-label>
+              <app-field-help
+                matIconSuffix
+                class="mr-2"
+                label="Postcode"
+                [text]="help.postcode"
+              />
+              <input
+                matInput
+                autocomplete="postal-code"
+                [formField]="requestForm.postcode"
+              />
+              @if (e.postcode) {
+                <mat-error>{{ e.postcode }}</mat-error>
+              }
+            </mat-form-field>
+            <mat-form-field [class.copied]="c.city">
+              <mat-label>City</mat-label>
+              <app-field-help
+                matIconSuffix
+                class="mr-2"
+                label="City"
+                [text]="help.city"
+              />
+              <input matInput [formField]="requestForm.city" />
+              @if (e.city) {
+                <mat-error>{{ e.city }}</mat-error>
+              }
+            </mat-form-field>
+            <mat-form-field [class.copied]="c.country">
+              <mat-label>Country</mat-label>
+              <app-field-help
+                matIconSuffix
+                class="mr-2"
+                label="Country"
+                [text]="help.country"
+              />
+              <mat-select [formField]="requestForm.country">
+                @for (country of countries; track country.code) {
+                  <mat-option [value]="country.code">{{ country.name }}</mat-option>
+                }
+              </mat-select>
+              @if (e.country) {
+                <mat-error>{{ e.country }}</mat-error>
+              }
+            </mat-form-field>
+          </div>
+
+          <div [class.copied]="c.isResponsible">
+            <div class="flex items-start gap-2">
+              <p id="responsible-label" class="question">
+                Are you legally responsible for this project (responsible investigator)?
+              </p>
+              <app-field-help
+                label="Responsible investigator"
+                [text]="help.isResponsible"
+              />
+            </div>
+            <mat-radio-group
+              class="flex flex-wrap gap-x-4 gap-y-1"
+              id="responsible-group"
+              aria-labelledby="responsible-label"
+              [formField]="requestForm.isResponsible"
+            >
+              <mat-radio-button value="yes">Yes</mat-radio-button>
+              <mat-radio-button value="no"
+                >No, I work under a responsible investigator</mat-radio-button
+              >
+            </mat-radio-group>
+          </div>
+          @if (!requestForm.riName().hidden()) {
+            <div class="mt-2 grid gap-x-4 gap-y-4 sm:grid-cols-2">
+              <mat-form-field [class.copied]="c.riName">
+                <mat-label>Responsible investigator: name</mat-label>
+                <app-field-help
+                  matIconSuffix
+                  class="mr-2"
+                  label="Responsible investigator: name"
+                  [text]="help.riName"
+                />
+                <input matInput [formField]="requestForm.riName" />
+                @if (e.riName) {
+                  <mat-error>{{ e.riName }}</mat-error>
+                }
+              </mat-form-field>
+              <mat-form-field [class.copied]="c.riEmail">
+                <mat-label>Responsible investigator: email</mat-label>
+                <app-field-help
+                  matIconSuffix
+                  class="mr-2"
+                  label="Responsible investigator: email"
+                  [text]="help.riEmail"
+                />
+                <input matInput type="email" [formField]="requestForm.riEmail" />
+                @if (e.riEmail) {
+                  <mat-error>{{ e.riEmail }}</mat-error>
+                }
+              </mat-form-field>
+            </div>
+          }
+
+          <mat-form-field [class.copied]="c.orcid" class="mt-2 w-full">
+            <mat-label>ORCID (optional)</mat-label>
+            <app-field-help
+              matIconSuffix
+              class="mr-2"
+              label="ORCID"
+              [text]="help.orcid"
+            />
+            <input
+              matInput
+              autocomplete="off"
+              placeholder="0000-0000-0000-0000"
+              [formField]="requestForm.orcid"
+            />
+            @if (e.orcid) {
+              <mat-error>{{ e.orcid }}</mat-error>
+            } @else if (orcid(); as orcidId) {
+              <mat-hint>
+                Valid ORCID.
+                <a appExtLink [href]="'https://orcid.org/' + orcidId" class="underline"
+                  >Open the record</a
+                >
+                to check it's yours.
+              </mat-hint>
+            }
+          </mat-form-field>
+        </mat-card-content>
+      </mat-card>
+
+      <mat-card>
+        <mat-card-header>
+          <mat-card-title><h2>Project</h2></mat-card-title>
+        </mat-card-header>
+        <mat-card-content class="!flex flex-col gap-4">
+          <mat-form-field class="w-full" subscriptSizing="dynamic">
+            <mat-label>Project title</mat-label>
+            <app-field-help
+              matIconSuffix
+              class="mr-2"
+              label="Project title"
+              [text]="help.title"
+            />
+            <input matInput [formField]="requestForm.title" />
+            @if (e.title) {
+              <mat-error>{{ e.title }}</mat-error>
+            } @else {
+              <mat-hint>{{ publishedHint }}</mat-hint>
+            }
+            <mat-hint align="end"
+              >{{ m.title.length }} / {{ maxLengths.title }}</mat-hint
+            >
+          </mat-form-field>
+          <mat-form-field class="w-full">
+            <mat-label>Specific aims</mat-label>
+            <app-field-help
+              matIconSuffix
+              class="mr-2"
+              label="Specific aims"
+              [text]="help.aims"
+            />
+            <textarea matInput rows="4" [formField]="requestForm.aims"></textarea>
+            @if (e.aims) {
+              <mat-error>{{ e.aims }}</mat-error>
+            }
+            <mat-hint align="end">{{ m.aims.length }} / {{ maxLengths.aims }}</mat-hint>
+          </mat-form-field>
+          <details class="-mt-2">
+            <summary class="text-primary cursor-pointer text-base"
+              >See an example</summary
+            >
+            <p class="mt-1 text-base">{{ examples.aims }}</p>
+          </details>
+          <mat-form-field class="w-full">
+            <mat-label>Analysis plan and use of results</mat-label>
+            <app-field-help
+              matIconSuffix
+              class="mr-2"
+              label="Analysis plan and use of results"
+              [text]="help.analysis"
+            />
+            <textarea matInput rows="5" [formField]="requestForm.analysis"></textarea>
+            @if (e.analysis) {
+              <mat-error>{{ e.analysis }}</mat-error>
+            }
+            <mat-hint align="end"
+              >{{ m.analysis.length }} / {{ maxLengths.analysis }}</mat-hint
+            >
+          </mat-form-field>
+          <details class="-mt-2">
+            <summary class="text-primary cursor-pointer text-base"
+              >See an example</summary
+            >
+            <p class="mt-1 text-base">{{ examples.analysis }}</p>
+          </details>
+          <mat-form-field class="w-full">
+            <mat-label>Keywords (optional)</mat-label>
+            <app-field-help
+              matIconSuffix
+              class="mr-2"
+              label="Keywords"
+              [text]="help.keywords"
+            />
+            <input matInput [formField]="requestForm.keywords" />
+            @if (e.keywords) {
+              <mat-error>{{ e.keywords }}</mat-error>
+            } @else {
+              <mat-hint>Up to 5, separated by commas</mat-hint>
+            }
+          </mat-form-field>
+          <mat-form-field class="w-full" subscriptSizing="dynamic">
+            <mat-label>Lay summary</mat-label>
+            <app-field-help
+              matIconSuffix
+              class="mr-2"
+              label="Lay summary"
+              [text]="help.laySummary"
+            />
+            <textarea matInput rows="4" [formField]="requestForm.laySummary"></textarea>
+            @if (e.laySummary) {
+              <mat-error>{{ e.laySummary }}</mat-error>
+            } @else {
+              <mat-hint>For non-specialists. {{ publishedHint }}</mat-hint>
+            }
+            <mat-hint align="end"
+              >{{ m.laySummary.length }} / {{ maxLengths.laySummary }}</mat-hint
+            >
+          </mat-form-field>
+          <details class="-mt-2">
+            <summary class="text-primary cursor-pointer text-base"
+              >See an example</summary
+            >
+            <p class="mt-1 text-base">{{ examples.laySummary }}</p>
+          </details>
+
+          <mat-form-field class="mt-4 w-full">
+            <mat-label>Primary purpose</mat-label>
+            <app-field-help
+              matIconSuffix
+              class="mr-2"
+              label="Primary purpose"
+              [text]="help.purpose"
+            />
+            <mat-select [formField]="requestForm.purpose">
+              @for (purpose of purposes; track purpose[0]) {
+                <mat-option [value]="purpose[0]">{{ purpose[1] }}</mat-option>
+              }
+            </mat-select>
+            @if (e.purpose) {
+              <mat-error>{{ e.purpose }}</mat-error>
+            }
+          </mat-form-field>
+          @if (!requestForm.disease().hidden()) {
+            <mat-form-field class="w-full">
+              <mat-label>Disease</mat-label>
+              <app-field-help
+                matIconSuffix
+                class="mr-2"
+                label="Disease"
+                [text]="help.disease"
+              />
+              <input
+                matInput
+                placeholder="e.g. breast cancer (MONDO:0007254)"
+                [formField]="requestForm.disease"
+              />
+              @if (e.disease) {
+                <mat-error>{{ e.disease }}</mat-error>
+              }
+            </mat-form-field>
+          }
+          <mat-form-field class="w-full">
+            <mat-label
+              >Details on the purpose{{
+                m.purpose === ResearchPurpose.OTHER ? '' : ' (optional)'
+              }}</mat-label
+            >
+            <app-field-help
+              matIconSuffix
+              class="mr-2"
+              label="Details on the purpose"
+              [text]="help.purposeDetails"
+            />
+            <textarea
+              matInput
+              rows="2"
+              [formField]="requestForm.purposeDetails"
+            ></textarea>
+            @if (e.purposeDetails) {
+              <mat-error>{{ e.purposeDetails }}</mat-error>
+            }
+            <mat-hint align="end"
+              >{{ m.purposeDetails.length }} / {{ maxLengths.purposeDetails }}</mat-hint
+            >
+          </mat-form-field>
+          <div>
+            <div class="flex items-start gap-2">
+              <p id="commercial-label" class="question">
+                Is the project for-profit, or funded or carried out with a commercial
+                partner?
+              </p>
+              <app-field-help label="Commercial use" [text]="help.commercial" />
+            </div>
+            <mat-radio-group
+              class="flex gap-4"
+              id="commercial-group"
+              aria-labelledby="commercial-label"
+              [attr.aria-invalid]="!!e.commercial"
+              [attr.aria-describedby]="e.commercial ? 'commercial-error' : null"
+              [formField]="requestForm.commercial"
+            >
+              <mat-radio-button value="no">No</mat-radio-button>
+              <mat-radio-button value="yes">Yes</mat-radio-button>
+            </mat-radio-group>
+            @if (e.commercial) {
+              <p id="commercial-error" class="text-error mt-1 text-sm">{{
+                e.commercial
+              }}</p>
+            }
+          </div>
+        </mat-card-content>
+      </mat-card>
+
+      <mat-card>
+        <mat-card-header>
+          <mat-card-title><h2>Ethics</h2></mat-card-title>
+        </mat-card-header>
+        <mat-card-content class="!flex flex-col gap-4">
+          <mat-form-field class="w-full">
+            <mat-label>Ethics approval for this project</mat-label>
+            <app-field-help
+              matIconSuffix
+              class="mr-2"
+              label="Ethics approval for this project"
+              [text]="help.ethicsStatus"
+            />
+            <mat-select [formField]="requestForm.ethicsStatus">
+              @for (status of ethicsStatuses; track status[0]) {
+                <mat-option [value]="status[0]">{{ status[1] }}</mat-option>
+              }
+            </mat-select>
+            @if (e.ethicsStatus) {
+              <mat-error>{{ e.ethicsStatus }}</mat-error>
+            }
+          </mat-form-field>
+          @if (!requestForm.ethicsCommittee().hidden()) {
+            <mat-form-field class="w-full">
+              <mat-label>Ethics committee</mat-label>
+              <app-field-help
+                matIconSuffix
+                class="mr-2"
+                label="Ethics committee"
+                [text]="help.ethicsCommittee"
+              />
+              <input
+                matInput
+                [placeholder]="ethicsCommitteeExample()"
+                [formField]="requestForm.ethicsCommittee"
+              />
+              @if (e.ethicsCommittee) {
+                <mat-error>{{ e.ethicsCommittee }}</mat-error>
+              }
+            </mat-form-field>
+            <div class="grid gap-x-4 gap-y-4 sm:grid-cols-2">
+              <mat-form-field>
+                <mat-label>Approval date</mat-label>
+                <app-field-help
+                  matIconSuffix
+                  class="mr-2"
+                  label="Approval date"
+                  [text]="help.ethicsDate"
+                />
+                <input
+                  matInput
+                  [formField]="requestForm.ethicsDate"
+                  [matDatepicker]="ethics_picker"
+                  [max]="today"
+                />
+                @if (e.ethicsDate) {
+                  <mat-error>{{ e.ethicsDate }}</mat-error>
+                }
+                <mat-hint>{{ dateInputFormatHint }}</mat-hint>
+                <mat-datepicker-toggle
+                  matIconSuffix
+                  [for]="ethics_picker"
+                ></mat-datepicker-toggle>
+                <mat-datepicker #ethics_picker></mat-datepicker>
+              </mat-form-field>
+              <mat-form-field>
+                <mat-label>Reference number</mat-label>
+                <app-field-help
+                  matIconSuffix
+                  class="mr-2"
+                  label="Reference number"
+                  [text]="help.ethicsReference"
+                />
+                <input matInput [formField]="requestForm.ethicsReference" />
+                @if (e.ethicsReference) {
+                  <mat-error>{{ e.ethicsReference }}</mat-error>
+                }
+              </mat-form-field>
+            </div>
+            <p class="text-secondary text-sm">
+              Keep the approval letter at hand. The DAC may ask you for it.
+            </p>
+          }
+          @if (!requestForm.ethicsReason().hidden()) {
+            <mat-form-field class="w-full">
+              <mat-label>Why not required?</mat-label>
+              <app-field-help
+                matIconSuffix
+                class="mr-2"
+                label="Why not required?"
+                [text]="help.ethicsReason"
+              />
+              <input matInput [formField]="requestForm.ethicsReason" />
+              @if (e.ethicsReason) {
+                <mat-error>{{ e.ethicsReason }}</mat-error>
+              }
+              <mat-hint align="end"
+                >{{ m.ethicsReason.length }} / {{ maxLengths.ethicsReason }}</mat-hint
+              >
+            </mat-form-field>
+          }
+        </mat-card-content>
+      </mat-card>
+
+      <mat-card>
+        <mat-card-header>
+          <mat-card-title><h2>Data handling and data protection</h2></mat-card-title>
+        </mat-card-header>
+        <mat-card-content class="!flex flex-col gap-4">
+          <div class="flex items-start gap-2">
+            <p id="location-label" class="question">
+              Where will the data be stored, decrypted and analysed?
+            </p>
+            <app-field-help
+              label="Where the data is processed"
+              [text]="help.location"
+            />
+          </div>
+          <mat-form-field [class.copied]="c.location" class="w-full">
+            <mat-select
+              aria-labelledby="location-label"
+              [formField]="requestForm.location"
+            >
+              @for (location of locations; track location[0]) {
+                <mat-option [value]="location[0]">{{ location[1] }}</mat-option>
+              }
+            </mat-select>
+            @if (e.location) {
+              <mat-error>{{ e.location }}</mat-error>
+            }
+          </mat-form-field>
+          @if (!requestForm.cloudProvider().hidden()) {
+            <div class="grid gap-x-4 gap-y-4 sm:grid-cols-2">
+              <mat-form-field [class.copied]="c.cloudProvider">
+                <mat-label>Cloud provider</mat-label>
+                <app-field-help
+                  matIconSuffix
+                  class="mr-2"
+                  label="Cloud provider"
+                  [text]="help.cloudProvider"
+                />
+                <input matInput [formField]="requestForm.cloudProvider" />
+                @if (e.cloudProvider) {
+                  <mat-error>{{ e.cloudProvider }}</mat-error>
+                }
+              </mat-form-field>
+              <mat-form-field [class.copied]="c.cloudRegion">
+                <mat-label>Region</mat-label>
+                <app-field-help
+                  matIconSuffix
+                  class="mr-2"
+                  label="Region"
+                  [text]="help.cloudRegion"
+                />
+                <input
+                  matInput
+                  placeholder="e.g. eu-central-1"
+                  [formField]="requestForm.cloudRegion"
+                />
+                @if (e.cloudRegion) {
+                  <mat-error>{{ e.cloudRegion }}</mat-error>
+                }
+              </mat-form-field>
+            </div>
+          }
+          <mat-form-field [class.copied]="c.environment" class="w-full">
+            <mat-label>Location and specification of the environment</mat-label>
+            <app-field-help
+              matIconSuffix
+              class="mr-2"
+              label="Location and specification of the environment"
+              [text]="help.environment"
+            />
+            <textarea
+              matInput
+              rows="2"
+              [formField]="requestForm.environment"
+            ></textarea>
+            @if (e.environment) {
+              <mat-error>{{ e.environment }}</mat-error>
+            }
+            <mat-hint align="end"
+              >{{ m.environment.length }} / {{ maxLengths.environment }}</mat-hint
+            >
+          </mat-form-field>
+          <div>
+            <div class="flex items-start gap-2">
+              <mat-checkbox [formField]="requestForm.securityConfirmed">
+                The data stays encrypted at rest, is processed only on systems under my
+                institution's IT security policy, and is accessible only to me.
+              </mat-checkbox>
+              <app-field-help
+                label="Data security"
+                [text]="help.securityConfirmed"
+                class="mt-2"
+              />
+            </div>
+          </div>
+          <div class="mt-2" [class.copied]="c.protectionConcept">
+            <div class="flex items-start gap-2">
+              <p id="protection-concept-label" class="question">
+                Is there a data protection concept for this processing at your
+                institution?
+              </p>
+              <app-field-help
+                label="Data protection concept"
+                [text]="help.protectionConcept"
+              />
+            </div>
+            <mat-radio-group
+              class="flex gap-4"
+              id="protection-concept-group"
+              aria-labelledby="protection-concept-label"
+              [attr.aria-invalid]="!!e.protectionConcept"
+              [attr.aria-describedby]="
+                e.protectionConcept ? 'protectionConcept-error' : null
+              "
+              [formField]="requestForm.protectionConcept"
+            >
+              <mat-radio-button value="yes">Yes</mat-radio-button>
+              <mat-radio-button value="no">No</mat-radio-button>
+            </mat-radio-group>
+            @if (e.protectionConcept) {
+              <p id="protectionConcept-error" class="text-error mt-1 text-sm">{{
+                e.protectionConcept
+              }}</p>
+            }
+          </div>
+          <div class="mt-4 grid gap-x-4 gap-y-4 sm:grid-cols-2">
+            <mat-form-field [class.copied]="c.dpoName">
+              <mat-label>Data protection officer: name</mat-label>
+              <app-field-help
+                matIconSuffix
+                class="mr-2"
+                label="Data protection officer: name"
+                [text]="help.dpoName"
+              />
+              <input matInput [formField]="requestForm.dpoName" />
+              @if (e.dpoName) {
+                <mat-error>{{ e.dpoName }}</mat-error>
+              }
+            </mat-form-field>
+            <mat-form-field [class.copied]="c.dpoEmail">
+              <mat-label>Data protection officer: email</mat-label>
+              <app-field-help
+                matIconSuffix
+                class="mr-2"
+                label="Data protection officer: email"
+                [text]="help.dpoEmail"
+              />
+              <input matInput type="email" [formField]="requestForm.dpoEmail" />
+              @if (e.dpoEmail) {
+                <mat-error>{{ e.dpoEmail }}</mat-error>
+              }
+            </mat-form-field>
+            <mat-form-field [class.copied]="c.itName">
+              <mat-label>IT security officer: name (optional)</mat-label>
+              <app-field-help
+                matIconSuffix
+                class="mr-2"
+                label="IT security officer: name"
+                [text]="help.itName"
+              />
+              <input matInput [formField]="requestForm.itName" />
+              @if (e.itName) {
+                <mat-error>{{ e.itName }}</mat-error>
+              }
+            </mat-form-field>
+            <mat-form-field [class.copied]="c.itEmail">
+              <mat-label>IT security officer: email</mat-label>
+              <app-field-help
+                matIconSuffix
+                class="mr-2"
+                label="IT security officer: email"
+                [text]="help.itEmail"
+              />
+              <input matInput type="email" [formField]="requestForm.itEmail" />
+              @if (e.itEmail) {
+                <mat-error>{{ e.itEmail }}</mat-error>
+              }
+            </mat-form-field>
+          </div>
+
+          <div class="mt-2 grid gap-x-4 gap-y-4 sm:grid-cols-2">
+            <mat-form-field>
+              <mat-label>Project start</mat-label>
+              <app-field-help
+                matIconSuffix
+                class="mr-2"
+                label="Project start"
+                [text]="help.accessStarts"
+              />
+              <input
+                matInput
+                [formField]="requestForm.accessStarts"
+                [matDatepicker]="start_picker"
+                [min]="minStart"
+                [max]="maxStart"
+              />
+              @if (e.accessStarts) {
+                <mat-error>{{ e.accessStarts }}</mat-error>
+              }
+              <mat-hint>{{ dateInputFormatHint }}</mat-hint>
+              <mat-datepicker-toggle
+                matIconSuffix
+                [for]="start_picker"
+              ></mat-datepicker-toggle>
+              <mat-datepicker #start_picker></mat-datepicker>
+            </mat-form-field>
+            <mat-form-field>
+              <mat-label>Project end (access until then)</mat-label>
+              <app-field-help
+                matIconSuffix
+                class="mr-2"
+                label="Project end (access until then)"
+                [text]="help.accessEnds"
+              />
+              <input
+                matInput
+                [formField]="requestForm.accessEnds"
+                [matDatepicker]="end_picker"
+                [min]="minEnd()"
+                [max]="maxEnd()"
+              />
+              @if (e.accessEnds) {
+                <mat-error>{{ e.accessEnds }}</mat-error>
+              }
+              <mat-hint>{{ dateInputFormatHint }}</mat-hint>
+              <mat-datepicker-toggle
+                matIconSuffix
+                [for]="end_picker"
+              ></mat-datepicker-toggle>
+              <mat-datepicker #end_picker></mat-datepicker>
+            </mat-form-field>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="text-secondary text-sm">Set end date:</span>
+            <button mat-stroked-button type="button" (click)="setEnd(1)">1 year</button>
+            <button mat-stroked-button type="button" (click)="setEnd()">
+              {{ maxEndLabel }}
+            </button>
+            <span class="text-secondary text-sm" aria-live="polite">
+              @if (durationMonths(); as months) {
+                Access for about {{ months }} month{{ months === 1 ? '' : 's' }}.
+              }
+            </span>
+          </div>
+        </mat-card-content>
+      </mat-card>
+
+      <mat-card>
+        <mat-card-header>
+          <mat-card-title><h2>Additional information</h2></mat-card-title>
+        </mat-card-header>
+        <mat-card-content>
+          <mat-form-field class="w-full">
+            <mat-label>Note to the DAC (optional)</mat-label>
+            <app-field-help
+              matIconSuffix
+              class="mr-2"
+              label="Note to the DAC"
+              [text]="help.noteToDac"
+            />
+            <textarea matInput rows="3" [formField]="requestForm.noteToDac"></textarea>
+            @if (e.noteToDac) {
+              <mat-error>{{ e.noteToDac }}</mat-error>
+            }
+            <mat-hint align="end"
+              >{{ m.noteToDac.length }} / {{ maxLengths.noteToDac }}</mat-hint
+            >
+          </mat-form-field>
+        </mat-card-content>
+      </mat-card>
+
+      <div class="flex justify-end gap-3">
+        <button
+          mat-stroked-button
+          type="button"
+          (click)="cancel()"
+          data-umami-event="Create Access Request Cancel Clicked"
+        >
+          Cancel
+        </button>
+        <button
+          mat-raised-button
+          type="submit"
+          [disabled]="isSending()"
+          data-umami-event="Create Access Request Submit Clicked"
+        >
+          @if (isSending()) {
+            <mat-progress-spinner
+              mode="indeterminate"
+              diameter="18"
+              class="mr-2 inline-block"
+            ></mat-progress-spinner>
+          }
+          Send request
+        </button>
+      </div>
+    </form>
+  }
+</div>

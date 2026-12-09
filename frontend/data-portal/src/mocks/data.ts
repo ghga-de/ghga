@@ -4,7 +4,13 @@
  * @license Apache-2.0
  */
 
-import { AccessGrant } from '@app/access-requests/models/access-requests';
+import {
+  AccessGrant,
+  AccessRequestForm,
+  DataLocation,
+  EthicsStatus,
+  ResearchPurpose,
+} from '@app/access-requests/models/access-requests';
 import { RegisteredUser, UserStatus } from '@app/auth/models/user';
 import { IvaState, IvaType, UserWithIva } from '@app/ivas/models/iva';
 import { DatasetDetailsRaw } from '@app/metadata/models/dataset-details';
@@ -30,6 +36,7 @@ import {
 import { GrantWithBoxInfo } from '@app/upload/models/grant';
 import { FileIdMap, Study as RsStudy } from '@app/upload/models/study';
 import { DatasetWithExpiration } from '@app/work-packages/models/dataset';
+import { RorSearchResponse } from '@app/shared/models/ror';
 import { WorkPackageResponse } from '@app/work-packages/models/work-package';
 
 /**
@@ -794,6 +801,59 @@ const monthsFromNow = (months: number): string => {
   return date.toISOString();
 };
 
+/**
+ * Answers to the access request form, with every follow-up question triggered
+ */
+export const accessRequestForm: AccessRequestForm = {
+  version: 1,
+  requester: {
+    institution: {
+      name: 'German Cancer Research Center',
+      ror_id: 'https://ror.org/04cdgtt98',
+    },
+    department: 'Division of Genome Research',
+    street: 'Im Neuenheimer Feld 280',
+    postcode: '69120',
+    city: 'Heidelberg',
+    country: 'DE',
+    is_responsible_investigator: false,
+    responsible_investigator: {
+      name: 'Prof. Dr. Erika Example',
+      email: 'erika.example@uni-example.de',
+    },
+    orcid: '0000-0002-1825-0097',
+  },
+  project: {
+    title: 'Germline variants and response to chemotherapy',
+    aims: 'Find germline variants associated with complete response.',
+    analysis: 'Association tests, with the results published.',
+    keywords: ['germline variants', 'chemotherapy'],
+    lay_summary:
+      'We look for inherited differences that change how tumours respond to chemotherapy.',
+    purpose: ResearchPurpose.DS,
+    purpose_details: 'Also a replication of an earlier association study.',
+    disease: 'breast cancer (MONDO:0007254)',
+    commercial: false,
+  },
+  ethics: {
+    status: EthicsStatus.approved,
+    committee: 'Ethics Committee of the Medical Faculty Heidelberg',
+    approval_date: '2026-03-14T23:00:00.000Z',
+    reference: 'S-123/2026',
+    reason_not_required: null,
+  },
+  data_handling: {
+    location: DataLocation.cloud,
+    cloud_provider: 'de.NBI Cloud',
+    cloud_region: 'Heidelberg',
+    environment: 'Encrypted virtual machine with 64 cores and 512 GB RAM.',
+    security_confirmed: true,
+    has_data_protection_concept: true,
+    dpo: { name: 'Dr. Data Protector', email: 'dpo@uni-example.de' },
+    it_security: { name: 'IT Security Team', email: 'it@uni-example.de' },
+  },
+};
+
 export const accessRequests = [
   {
     id: '62bcc452-a70b-47c1-9870-55da40d8e45f',
@@ -899,6 +959,7 @@ export const accessRequests = [
     internal_note: 'We need to ask X about this.',
     note_to_requester: 'Please wait for the approval. Additional steps were required.',
     ticket_id: '1582',
+    form: accessRequestForm,
   },
 
   {
@@ -2401,3 +2462,71 @@ export const studiesWithUnmappedFiles: RsStudy[] = [
   rareNeuroRsStudy,
   uploadBoxTestRsStudy,
 ];
+
+/**
+ * Whether the institution search asks the real ROR API instead of the mock
+ *
+ * Set it to true by hand to try the search against the registry, and never commit
+ * it that way: the Playwright tests rely on the organizations below.
+ */
+export const USE_REAL_ROR = false as boolean;
+
+/**
+ * ROR suggestions for institutions, as the ROR API (v2) returns them
+ *
+ * The mock returns all of them, whatever the query.
+ */
+
+export const rorOrganizations: RorSearchResponse = {
+  items: [
+    {
+      id: 'https://ror.org/04cdgtt98',
+      names: [
+        { value: 'DKFZ', types: ['acronym'] },
+        { value: 'Deutsches Krebsforschungszentrum', types: ['label'] },
+        { value: 'German Cancer Research Center', types: ['ror_display', 'label'] },
+      ],
+      locations: [
+        {
+          geonames_details: {
+            name: 'Heidelberg',
+            country_code: 'DE',
+            country_name: 'Germany',
+          },
+        },
+      ],
+    },
+    {
+      id: 'https://ror.org/038t36y30',
+      names: [
+        { value: 'Heidelberg University', types: ['ror_display', 'label'] },
+        { value: 'Ruprecht-Karls-Universität Heidelberg', types: ['label'] },
+      ],
+      locations: [
+        {
+          geonames_details: {
+            name: 'Heidelberg',
+            country_code: 'DE',
+            country_name: 'Germany',
+          },
+        },
+      ],
+    },
+    {
+      id: 'https://ror.org/03a1kwz48',
+      names: [
+        { value: 'Eberhard Karls Universität Tübingen', types: ['label'] },
+        { value: 'University of Tübingen', types: ['ror_display', 'label'] },
+      ],
+      locations: [
+        {
+          geonames_details: {
+            name: 'Tübingen',
+            country_code: 'DE',
+            country_name: 'Germany',
+          },
+        },
+      ],
+    },
+  ],
+};

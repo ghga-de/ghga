@@ -34,7 +34,7 @@ from ns.adapters.outbound.smtp_client import (
     SmtpClient,
     SmtpClientConfig,
 )
-from ns.core.notifier import Notifier
+from ns.core.notifier import Notifier, render_body_as_html
 from ns.ports.outbound.dao import EventIdDaoPort
 from tests.fixtures.config import get_config
 from tests.fixtures.joint import JointFixture
@@ -66,7 +66,11 @@ def correlation_id_fixture():
     correlation_id_var.reset(token)
 
 
-@pytest.mark.parametrize("notification_details", [sample_notification])
+@pytest.mark.parametrize(
+    "notification_details",
+    [sample_notification, {**sample_notification, "reply_to": "help@example.com"}],
+    ids=["without-reply-to", "with-reply-to"],
+)
 async def test_email_construction(
     joint_fixture: JointFixture,
     notification_details,
@@ -80,6 +84,7 @@ async def test_email_construction(
     msg = joint_fixture.notifier._construct_email(notification=notification)
 
     assert msg is not None
+    assert msg["Reply-To"] == notification_details.get("reply_to")
 
     plaintext_body = msg.get_body(preferencelist="plain")
     assert plaintext_body is not None
@@ -99,8 +104,9 @@ async def test_email_construction(
 
     expected_html = (
         '<!DOCTYPE html><html><head></head><body style="color: #00393f;'
-        + 'padding: 12px;"><h2>Dear Yolanda Martinez,</h2><p>Where are you,'
-        + " where are you, Yolanda?</p><p>Warm regards,</p><h3>The GHGA Team</h3>"
+        + 'padding: 12px;"><h2>Dear Yolanda Martinez,</h2><div><p>Where are you,'
+        + " where are you, Yolanda?</p>\n</div><p>Warm regards,</p>"
+        + "<h3>The GHGA Team</h3>"
         + "</body></html>"
     )
     assert html_content.strip() == expected_html
@@ -220,7 +226,9 @@ async def test_idempotence_and_transmission(joint_fixture: JointFixture):
     # Cast notifier type
     notifier = cast(Notifier, joint_fixture.notifier)
 
-    notification_event = make_email_notification(sample_notification)
+    notification_event = make_email_notification(
+        {**sample_notification, "reply_to": "help@example.com"}
+    )
 
     # Publish the notification event (this is what the NOS would do upstream)
     await joint_fixture.kafka.publish_event(
@@ -281,7 +289,7 @@ async def test_html_escaping(joint_fixture: JointFixture):
 
     # Precompute the escaped values and make sure they're not the same as the original
     escaped_name = html.escape(original_name)
-    escaped_body = html.escape(original_body)
+    escaped_body = html.escape(original_body, quote=False)
     assert original_name != escaped_name
     assert original_body != escaped_body
 
@@ -308,11 +316,114 @@ async def test_html_escaping(joint_fixture: JointFixture):
 
     expected_html = (
         '<!DOCTYPE html><html><head></head><body style="color: #00393f;'
-        + f'padding: 12px;"><h2>Dear {escaped_name},</h2><p>{escaped_body}</p>'
+        + f'padding: 12px;"><h2>Dear {escaped_name},</h2>'
+        + f"<div><p>{escaped_body}</p>\n</div>"
         + "<p>Warm regards,</p><h3>The GHGA Team</h3>"
         + "</body></html>"
     )
     assert html_content.strip() == expected_html
+
+
+MARKDOWN_BODY = """
+A first line
+and a second line of the same paragraph.
+
+Details
+=======
+Name: Yolanda
+- one item
+- another item
+
+# A heading
+User value: [a link](https://example.com), *emphasis*, `code`, <b>bold</b> &amp;
+"""
+
+EXPECTED_MARKDOWN_HTML = (
+    "<p>A first line<br>\nand a second line of the same paragraph.</p>\n"
+    "<h3>Details</h3>\n"
+    "<p>Name: Yolanda</p>\n"
+    "<ul>\n<li>one item</li>\n<li>another item</li>\n</ul>\n"
+    "<h3>A heading</h3>\n"
+    "<p>User value: [a link](https://example.com), *emphasis*, `code`,"
+    " &lt;b&gt;bold&lt;/b&gt; &amp;amp;</p>\n"
+)
+
+
+async def test_markdown_body(joint_fixture: JointFixture):
+    """Make sure the body is rendered as restricted Markdown in the HTML email only.
+
+    Headings, lists and line breaks are rendered, while links, emphasis, code and
+    HTML stay text, since the body can hold user input.
+    """
+    notifier = cast(Notifier, joint_fixture.notifier)
+    notification = make_email_notification(
+        {**sample_notification, "plaintext_body": MARKDOWN_BODY}
+    )
+
+    msg = notifier._construct_email(notification=notification)
+
+    plaintext_body = msg.get_body(preferencelist="plain")
+    assert plaintext_body is not None
+    assert MARKDOWN_BODY in plaintext_body.get_content()
+
+    html_body = msg.get_body(preferencelist="html")
+    assert html_body is not None
+    assert f"<div>{EXPECTED_MARKDOWN_HTML}</div>" in html_body.get_content()
+
+
+@pytest.mark.parametrize(
+    "body, expected_html",
+    [
+        (
+            "Aims:\n-\n\nNext",
+            "<p>Aims:<br>\n-</p>\n<p>Next</p>\n",
+        ),
+        (
+            "Aims:\nfirst line\n---",
+            "<p>Aims:<br>\nfirst line<br>\n---</p>\n",
+        ),
+        (
+            "Title\n===",
+            "<h3>Title</h3>\n",
+        ),
+        (
+            "Title\n---",
+            "<h4>Title</h4>\n",
+        ),
+        (
+            "- - - - - - - - - - - -\n\nNext",
+            "<ul>\n<li>\n<ul>\n<li>\n<ul>\n<li>- - - - - - - - -</li>\n</ul>\n"
+            "</li>\n</ul>\n</li>\n</ul>\n<p>Next</p>\n",
+        ),
+        (
+            "2026. Analysis\n2028. Publication",
+            '<ol start="2026">\n<li value="2026">Analysis</li>\n'
+            '<li value="2028">Publication</li>\n</ol>\n',
+        ),
+        (
+            '![an image](https://example.com/a.png) <https://example.com> "$name"',
+            "<p>![an image](https://example.com/a.png) &lt;https://example.com&gt;"
+            " &quot;$name&quot;</p>\n",
+        ),
+    ],
+    ids=[
+        "dash-answer",
+        "multi-line-underlined",
+        "equals-underline",
+        "dash-underline",
+        "deep-list",
+        "ordered-numbers",
+        "image-autolink-quote",
+    ],
+)
+async def test_markdown_edge_cases(body: str, expected_html: str):
+    """Make sure user input in a body cannot hide other text or become markup.
+
+    An answer of "-" keeps its label from becoming a heading, a deep list stops
+    before the renderer's nesting limit would drop the rest of the body, and ordered
+    lists keep their numbers.
+    """
+    assert render_body_as_html(body) == expected_html
 
 
 @pytest.mark.parametrize("port", [443, 0])

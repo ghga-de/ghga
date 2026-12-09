@@ -340,6 +340,11 @@ class EmailNotification(BaseModel):
     plaintext_body: str = Field(
         ..., description="The basic text for the notification body"
     )
+    # Optional, so that events without it and older notification services still work
+    reply_to: EmailStr | None = Field(
+        default=None,
+        description="The address that replies should go to, if not the sender",
+    )
     model_config = ConfigDict(title="email_notification")
 
 
@@ -401,6 +406,32 @@ class User(UserID):
         description="Preferred e-mail address of the user",
         examples=["user@home.org"],
     )
+    # Optional, since events published before this field existed lack it
+    ext_id: str | None = Field(
+        default=None,
+        title="External ID",
+        description="The LS Login ID of the user",
+        examples=["user@lifescience-ri.eu"],
+    )
+
+
+class IvaType(StrEnum):
+    """The type of IVA"""
+
+    PHONE = "Phone"
+    FAX = "Fax"
+    POSTAL_ADDRESS = "PostalAddress"
+    IN_PERSON = "InPerson"
+
+
+class IvaState(StrEnum):
+    """The state of an IVA"""
+
+    UNVERIFIED = "Unverified"
+    CODE_REQUESTED = "CodeRequested"
+    CODE_CREATED = "CodeCreated"
+    CODE_TRANSMITTED = "CodeTransmitted"
+    VERIFIED = "Verified"
 
 
 class AccessRequestStatus(StrEnum):
@@ -409,6 +440,196 @@ class AccessRequestStatus(StrEnum):
     ALLOWED = "allowed"
     DENIED = "denied"
     PENDING = "pending"
+
+
+class ResearchPurpose(StrEnum):
+    """The primary purpose of the research, as a Data Use Ontology (DUO) code."""
+
+    DS = "DS"
+    HMB = "HMB"
+    POA = "POA"
+    MDS = "MDS"
+    OTHER = "OTHER"
+
+
+class EthicsStatus(StrEnum):
+    """The status of the ethics approval for a research project."""
+
+    APPROVED = "approved"
+    APPLIED = "applied"
+    NOT_REQUIRED = "not_required"
+
+
+class DataLocation(StrEnum):
+    """Where the requested data will be stored and analysed."""
+
+    HPC = "hpc"
+    WORKSTATION = "workstation"
+    CLOUD = "cloud"
+    OTHER = "other"
+
+
+class _FormModel(BaseModel):
+    """Base of the models that hold the answers to a form.
+
+    They are frozen, since the answers do not change once given.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+
+class ContactPerson(_FormModel):
+    """A person named as a contact in an access request form."""
+
+    name: str = Field(..., description="Full name of the person")
+    email: EmailStr = Field(..., description="E-mail address of the person")
+
+
+class ItSecurityContact(_FormModel):
+    """The IT security contact, which can be a team without a personal name."""
+
+    name: str | None = Field(
+        default=None, description="Name of the person or team, if given"
+    )
+    email: EmailStr = Field(..., description="E-mail address of the person or team")
+
+
+class Institution(_FormModel):
+    """The institution of the requester."""
+
+    name: str = Field(..., description="Name of the institution")
+    ror_id: str | None = Field(
+        default=None,
+        description="ROR ID of the institution, if it was picked from the ROR registry",
+        examples=["https://ror.org/04cdgtt98"],
+    )
+
+
+class AccessRequestRequester(_FormModel):
+    """The requester and their institution, as given in the access request form."""
+
+    institution: Institution = Field(..., description="Institution of the requester")
+    department: str | None = Field(
+        default=None, description="Department or group within the institution"
+    )
+    street: str = Field(..., description="Street address of the institution")
+    postcode: str = Field(..., description="Postcode of the institution")
+    city: str = Field(..., description="City of the institution")
+    country: str = Field(
+        ...,
+        description="Country of the institution as ISO 3166-1 alpha-2 code",
+        examples=["DE", "ES", "GB"],
+    )
+    is_responsible_investigator: bool = Field(
+        ...,
+        description="Whether the requester is the responsible investigator",
+    )
+    responsible_investigator: ContactPerson | None = Field(
+        default=None,
+        description="The responsible investigator, if not the requester",
+    )
+    orcid: str | None = Field(
+        default=None,
+        description="ORCID iD of the requester",
+        examples=["0000-0002-1825-0097"],
+    )
+
+
+class AccessRequestProject(_FormModel):
+    """The research project, as described in the access request form."""
+
+    title: str = Field(..., description="Title of the project")
+    aims: str = Field(..., description="Aims of the project")
+    analysis: str = Field(..., description="The planned analysis of the data")
+    keywords: list[str] = Field(
+        default_factory=list, description="Keywords describing the project"
+    )
+    lay_summary: str = Field(..., description="Summary of the project for laypersons")
+    purpose: ResearchPurpose = Field(
+        ..., description="Primary purpose of the research as a DUO code"
+    )
+    purpose_details: str | None = Field(
+        default=None,
+        description="Details on the purpose, required if the purpose is OTHER",
+    )
+    disease: str | None = Field(
+        default=None,
+        description="The disease studied, if the purpose is disease-specific",
+    )
+    commercial: bool = Field(..., description="Whether the research is commercial")
+
+
+class AccessRequestEthics(_FormModel):
+    """The ethics approval, as given in the access request form."""
+
+    status: EthicsStatus = Field(..., description="Status of the ethics approval")
+    committee: str | None = Field(
+        default=None, description="The ethics committee that approved the project"
+    )
+    approval_date: UTCDatetime | None = Field(
+        default=None,
+        description="Day of the ethics approval, as the start of that day"
+        " in the Europe/Berlin time zone",
+        examples=["2026-03-14T23:00:00Z"],
+    )
+    reference: str | None = Field(
+        default=None, description="Reference number of the ethics approval"
+    )
+    reason_not_required: str | None = Field(
+        default=None, description="Why no ethics approval is required"
+    )
+
+
+class AccessRequestDataHandling(_FormModel):
+    """How the data will be handled, as given in the access request form."""
+
+    location: DataLocation = Field(
+        ..., description="Where the data will be stored and analysed"
+    )
+    cloud_provider: str | None = Field(
+        default=None, description="The cloud provider, if the data goes to a cloud"
+    )
+    cloud_region: str | None = Field(
+        default=None, description="The cloud region, if the data goes to a cloud"
+    )
+    environment: str = Field(
+        ..., description="Description of the computing environment"
+    )
+    security_confirmed: bool = Field(
+        default=False,
+        description=(
+            "Whether the requester confirmed encryption at rest and the access limits"
+        ),
+    )
+    has_data_protection_concept: bool = Field(
+        ..., description="Whether a data protection concept exists"
+    )
+    dpo: ContactPerson = Field(..., description="The data protection officer")
+    it_security: ItSecurityContact = Field(
+        ..., description="The IT security officer or team"
+    )
+
+
+class AccessRequestForm(_FormModel):
+    """The answers to the extended access request form.
+
+    The form also asks for a note to the Data Access Committee, but the note is not
+    held here: it stays in the `request_text` field of the access request, because
+    requests made before the form existed already have it.
+
+    The rules between fields, such as a disease being required for a disease-specific
+    purpose, are enforced by the service accepting the form, not by this schema.
+    """
+
+    version: int = Field(default=1, description="Version of the form")
+    requester: AccessRequestRequester = Field(
+        ..., description="The requester and their institution"
+    )
+    project: AccessRequestProject = Field(..., description="The research project")
+    ethics: AccessRequestEthics = Field(..., description="The ethics approval")
+    data_handling: AccessRequestDataHandling = Field(
+        ..., description="How the data will be handled"
+    )
 
 
 class AccessRequestDetails(UserID):
@@ -430,7 +651,26 @@ class AccessRequestDetails(UserID):
         description="The status of the access request",
     )
     request_text: str = Field(
-        default=..., description="Text note submitted with the request"
+        default="",
+        description="Note from the requester to the Data Access Committee,"
+        " empty if the requester left none",
+    )
+    iva_id: UUID4 | None = Field(
+        default=None,
+        description="ID of the IVA selected for the request, if one was selected",
+    )
+    iva_type: IvaType | None = Field(
+        default=None,
+        description="Type of the selected IVA, as it was when the request was made",
+    )
+    iva_value: str | None = Field(
+        default=None,
+        description="Value of the selected IVA, as it was when the request was made",
+    )
+    form: AccessRequestForm | None = Field(
+        default=None,
+        description="The answers to the extended access request form,"
+        " absent for requests made before the form existed",
     )
     dac_alias: str = Field(
         ...,
@@ -459,25 +699,6 @@ class AccessRequestDetails(UserID):
         ...,
         description="The end of the access request's validity period as a UTC datetime",
     )
-
-
-class IvaType(StrEnum):
-    """The type of IVA"""
-
-    PHONE = "Phone"
-    FAX = "Fax"
-    POSTAL_ADDRESS = "PostalAddress"
-    IN_PERSON = "InPerson"
-
-
-class IvaState(StrEnum):
-    """The state of an IVA"""
-
-    UNVERIFIED = "Unverified"
-    CODE_REQUESTED = "CodeRequested"
-    CODE_CREATED = "CodeCreated"
-    CODE_TRANSMITTED = "CodeTransmitted"
-    VERIFIED = "Verified"
 
 
 class UserIvaState(UserID):

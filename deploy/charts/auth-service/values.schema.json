@@ -2368,7 +2368,8 @@
                     "GET"
                   ],
                   "paths": [
-                    "/download-access/grants"
+                    "/download-access/grants",
+                    "/download-access/users/{*}/ivas/{*}"
                   ]
                 },
                 {

@@ -56,6 +56,13 @@ class AccessRequestRepositoryPort(ABC):
             super().__init__(message)
             self.message = message
 
+    class AccessRequestInvalidIva(AccessRequestError):
+        """Error raised when the IVA does not belong to the requester."""
+
+        def __init__(self, message: str = "The IVA does not belong to the requester"):
+            super().__init__(message)
+            self.message = message
+
     class AccessRequestClosed(AccessRequestError):
         """Error raised when the access request was already processed."""
 

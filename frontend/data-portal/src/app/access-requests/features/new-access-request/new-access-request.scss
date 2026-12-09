@@ -1,0 +1,35 @@
+// questions shown above their answers, between the body text and the field labels in size
+.question {
+  margin-bottom: 0.25rem;
+  font-size: 1.125rem;
+}
+
+// answers copied from an earlier request get a green edge beside the field until they are changed
+@mixin copied-edge {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -10px;
+  width: 4px;
+  border-radius: 2px;
+  background: var(--color-success);
+}
+
+// radio groups with their question
+div.copied {
+  position: relative;
+
+  &::before {
+    @include copied-edge;
+  }
+}
+
+// form fields, where the edge spans the field but not the hint or error below it
+.copied ::ng-deep .mat-mdc-text-field-wrapper {
+  overflow: visible;
+
+  &::after {
+    @include copied-edge;
+  }
+}

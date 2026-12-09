@@ -60,6 +60,17 @@ class Config(
         default=..., description="The email address of the GHGA Helpdesk."
     )
 
+    notify_dac_on_access_request: bool = Field(
+        default=False,
+        description=(
+            "Whether a new access request with a form is sent to the DAC, with the"
+            + " requester in copy and the helpdesk in blind copy, instead of the"
+            + " confirmation to the requester and the notice to the central data"
+            + " steward. Off by default, so that a deployment with real dataset"
+            + " metadata does not email real DACs before it is meant to."
+        ),
+    )
+
     portal_url: HttpUrl = Field(
         default="https://data.ghga.de/",  # type: ignore
         description="The URL of the GHGA data portal.",

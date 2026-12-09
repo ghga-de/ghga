@@ -15,6 +15,7 @@
 #
 """Tests for event sub/pub"""
 
+from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
@@ -27,7 +28,12 @@ from hexkit.providers.akafka.testutils import ExpectedEvent
 from nos.core import notifications
 from tests.conftest import TEST_USER
 from tests.fixtures.joint import JointFixture
-from tests.fixtures.utils import ACCESS_REQUEST_ID, DATASET_ID, make_access_request
+from tests.fixtures.utils import (
+    ACCESS_REQUEST_ID,
+    DATASET_ID,
+    FULL_FORM,
+    make_access_request,
+)
 
 pytestmark = pytest.mark.asyncio()
 
@@ -96,6 +102,12 @@ def iva_state_payload(user_id: UUID4, state: event_schemas.IvaState) -> dict[str
         ),
     ],
     ids=["created", "allowed", "denied"],
+)
+# The DAC is notified only of requests with a form, which these requests lack
+@pytest.mark.parametrize(
+    "config_overrides",
+    [{}, {"notify_dac_on_access_request": True}],
+    ids=["dac-not-notified", "dac-notified"],
 )
 async def test_access_request(
     joint_fixture: JointFixture,
@@ -430,8 +442,7 @@ async def test_all_ivas_reset(joint_fixture: JointFixture):
         recipient_name=TEST_USER.name,
         subject="Contact Address Invalidation",
         plaintext_body=f"""
-All of your registered contact addresses now need re-verification due to the establishment
-of a new 2nd authentication factor.
+All of your registered contact addresses now need re-verification due to the establishment of a new 2nd authentication factor.
 
 If you have any questions, please contact the GHGA Helpdesk: {helpdesk_email}
 """,
@@ -561,3 +572,246 @@ async def test_send_code_via_sms(
         in_topic=joint_fixture.config.notification_topic,
     ):
         await joint_fixture.event_subscriber.run(forever=False)
+
+
+async def test_access_request_with_form_is_stored(joint_fixture: JointFixture):
+    """An access request with a form, including its dates, can be stored."""
+    form = event_schemas.AccessRequestForm.model_validate(
+        {
+            "requester": {
+                "institution": {"name": "Example University"},
+                "street": "Example Street 1",
+                "postcode": "12345",
+                "city": "Example City",
+                "country": "DE",
+                "is_responsible_investigator": True,
+            },
+            "project": {
+                "title": "A project",
+                "aims": "Some aims.",
+                "analysis": "Some analysis.",
+                "lay_summary": "Some summary.",
+                "purpose": "HMB",
+                "commercial": False,
+            },
+            "ethics": {
+                "status": "approved",
+                "committee": "Some committee",
+                "approval_date": "2026-01-14T23:00:00Z",
+                "reference": "S-1/2026",
+            },
+            "data_handling": {
+                "location": "hpc",
+                "environment": "Institutional HPC cluster.",
+                "security_confirmed": True,
+                "has_data_protection_concept": False,
+                "dpo": {"name": "Dr. Data Protector", "email": "dpo@example.org"},
+                "it_security": {"email": "it@example.org"},
+            },
+        }
+    )
+    access_request = make_access_request(TEST_USER.user_id).model_copy(
+        update={"form": form}
+    )
+
+    await joint_fixture.orchestrator.upsert_access_request(
+        access_request=access_request
+    )
+
+    db = joint_fixture.mongodb.client[joint_fixture.config.db_name]
+    stored = db["accessRequests"].find_one({"_id": access_request.id})
+    assert stored
+    assert stored["form"]["ethics"]["approval_date"] == datetime(
+        2026, 1, 14, 23, tzinfo=UTC
+    )
+
+
+@pytest.mark.parametrize(
+    "ls_login_id",
+    [None, "test.user@lifescience-ri.eu"],
+    ids=["stored-without-ls-login-id", "with-ls-login-id"],
+)
+async def test_access_request_created_with_form(
+    joint_fixture: JointFixture, ls_login_id: str | None
+):
+    """Only the email to the data steward lists the answers to the form.
+
+    The LS Login ID is listed with them when NOS knows it.
+    """
+    if ls_login_id:
+        await joint_fixture.user_dao.upsert(
+            TEST_USER.model_copy(update={"ext_id": ls_login_id})
+        )
+    access_request = make_access_request(
+        TEST_USER.user_id, contact_email=CONTACT_EMAIL
+    ).model_copy(update={"form": FULL_FORM, "iva_id": uuid4()})
+    answers = notifications.form_answers(
+        access_request=access_request,
+        form=FULL_FORM,
+        full_user_name=TEST_USER.name,
+        email=CONTACT_EMAIL,
+        ls_login_id=ls_login_id,
+    )
+    user_notification = notifications.ACCESS_REQUEST_CREATED_TO_USER.formatted(
+        dataset_id=DATASET_ID
+    )
+    ds_notification = notifications.ACCESS_REQUEST_WITH_FORM_CREATED_TO_DS.formatted(
+        full_user_name=TEST_USER.name,
+        requester_emails=notifications.requester_emails(
+            contact_email=CONTACT_EMAIL, ls_login_email=TEST_USER.email
+        ),
+        dataset_id=DATASET_ID,
+        dataset_title="A Great Dataset",
+        dac_alias="Some DAC",
+        dac_email="dac@some.org",
+        request_url=f"https://data.ghga.de/access-request-manager/{ACCESS_REQUEST_ID}",
+        form_answers=answers,
+    )
+    expected = [
+        ExpectedEvent(
+            payload=event_schemas.EmailNotification(
+                recipient_email=TEST_USER.email,
+                subject=user_notification.subject,
+                recipient_name=TEST_USER.name,
+                plaintext_body=user_notification.text,
+            ).model_dump(),
+            type_=joint_fixture.config.email_notification_type,
+            key=TEST_USER.email,
+        ),
+        ExpectedEvent(
+            payload=event_schemas.EmailNotification(
+                recipient_email=joint_fixture.config.central_data_stewardship_email,
+                subject=ds_notification.subject,
+                recipient_name="Data Steward",
+                plaintext_body=ds_notification.text,
+            ).model_dump(),
+            type_=joint_fixture.config.email_notification_type,
+            key=joint_fixture.config.central_data_stewardship_email,
+        ),
+    ]
+
+    await joint_fixture.kafka.publish_event(
+        payload=access_request.model_dump(mode="json"),
+        type_="upserted",
+        topic=joint_fixture.config.access_request_topic,
+    )
+    async with joint_fixture.kafka.expect_events(
+        events=expected,
+        in_topic=joint_fixture.config.notification_topic,
+    ):
+        await joint_fixture.event_subscriber.run(forever=False)
+    assert "Approval date: 2026-03-15" in ds_notification.text
+    assert (f"LS Login ID: {ls_login_id}\n" in ds_notification.text) == bool(
+        ls_login_id
+    )
+
+
+async def test_ls_login_id_added_sends_no_email(joint_fixture: JointFixture):
+    """A user published again with only the LS Login ID added is stored silently.
+
+    The auth service publishes all users again once the user event carries the ID,
+    which must not send every user a "re-registered" email.
+    """
+    updated_user = TEST_USER.model_copy(
+        update={"ext_id": "test.user@lifescience-ri.eu"}
+    )
+
+    async with joint_fixture.kafka.record_events(
+        in_topic=joint_fixture.config.notification_topic
+    ) as recorder:
+        await joint_fixture.orchestrator.upsert_user_data(updated_user)
+
+    assert not recorder.recorded_events
+    stored_user = await joint_fixture.user_dao.get_by_id(TEST_USER.user_id)
+    assert stored_user.ext_id == "test.user@lifescience-ri.eu"
+
+
+@pytest.mark.parametrize(
+    "config_overrides", [{"notify_dac_on_access_request": True}], ids=["dac-notified"]
+)
+@pytest.mark.parametrize(
+    "contact_email",
+    [CONTACT_EMAIL, None],
+    ids=["with-contact-email", "without-contact-email"],
+)
+async def test_access_request_created_to_dac(
+    joint_fixture: JointFixture, contact_email: str | None
+):
+    """A request with a form is sent only to the DAC, the requester and the helpdesk.
+
+    The requester is in copy at the contact email, or at the account email for a
+    request without one, and the helpdesk in blind copy and as the reply address.
+    """
+    ls_login_id = "test.user@lifescience-ri.eu"
+    await joint_fixture.user_dao.upsert(
+        TEST_USER.model_copy(update={"ext_id": ls_login_id})
+    )
+    access_request = make_access_request(
+        TEST_USER.user_id, contact_email=contact_email
+    ).model_copy(
+        update={
+            "form": FULL_FORM,
+            "iva_id": uuid4(),
+            "iva_type": event_schemas.IvaType.PHONE,
+            "iva_value": "+49 6221 123456",
+        }
+    )
+    copy_email = contact_email or TEST_USER.email
+    # The test user has a title, by which the email to the DAC names them
+    requester_name = f"Dr. {TEST_USER.name}"
+    helpdesk_email = joint_fixture.config.helpdesk_email
+    notification = notifications.ACCESS_REQUEST_CREATED_TO_DAC.formatted(
+        request_id=ACCESS_REQUEST_ID,
+        dataset_id=DATASET_ID,
+        dataset_title="A Great Dataset",
+        dac_alias="Some DAC",
+        full_user_name=requester_name,
+        helpdesk_email=helpdesk_email,
+        form_answers=notifications.form_answers(
+            access_request=access_request,
+            form=FULL_FORM,
+            full_user_name=requester_name,
+            email=copy_email,
+            ls_login_id=ls_login_id,
+            requester_heading="Requester",
+        ),
+    )
+    expected = [
+        ExpectedEvent(
+            payload=event_schemas.EmailNotification(
+                recipient_email="dac@some.org",
+                email_cc=[copy_email],
+                email_bcc=[helpdesk_email],
+                reply_to=helpdesk_email,
+                subject=notification.subject,
+                recipient_name=f"{requester_name} and members of the Some DAC",
+                plaintext_body=notification.text,
+            ).model_dump(),
+            type_=joint_fixture.config.email_notification_type,
+            key="dac@some.org",
+        )
+    ]
+
+    await joint_fixture.kafka.publish_event(
+        payload=access_request.model_dump(mode="json"),
+        type_="upserted",
+        topic=joint_fixture.config.access_request_topic,
+    )
+    async with joint_fixture.kafka.expect_events(
+        events=expected,
+        in_topic=joint_fixture.config.notification_topic,
+    ):
+        await joint_fixture.event_subscriber.run(forever=False)
+
+    assert notification.subject == (
+        f"New Data Access Request for {DATASET_ID} – {requester_name}"
+        f" (DAR-ID: {ACCESS_REQUEST_ID})"
+    )
+    text = notification.text
+    assert (
+        f"Requester\n=========\nName: {requester_name}\n"
+        f"LS Login ID: {ls_login_id}\nEmail: {copy_email}\n"
+    ) in text
+    assert "IVA type: SMS\nIVA value: +49 6221 123456\n" in text
+    assert "Approval date: 2026-03-15" in text
+    assert f"write to {helpdesk_email}." in text

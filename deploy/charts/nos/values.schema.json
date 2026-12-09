@@ -1533,6 +1533,15 @@
             "null"
           ]
         },
+        "notify_dac_on_access_request": {
+          "default": false,
+          "description": "Whether a new access request with a form is sent to the DAC, with the requester in copy and the helpdesk in blind copy, instead of the confirmation to the requester and the notice to the central data steward. Off by default, so that a deployment with real dataset metadata does not email real DACs before it is meant to.",
+          "title": "Notify Dac On Access Request",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "portal_url": {
           "default": "https://data.ghga.de/",
           "description": "The URL of the GHGA data portal.",

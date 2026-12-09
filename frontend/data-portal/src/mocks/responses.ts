@@ -38,12 +38,14 @@ import {
   rareNeuroDatasetDetails,
   rareNeuroFileIds,
   rareNeuroStudyData,
+  rorOrganizations,
   studiesWithUnmappedFiles,
   uploadBoxTestDatasetDetails,
   uploadBoxTestDatasetSummary,
   uploadBoxTestFileIds,
   uploadBoxTestStudyData,
   uploadGrants,
+  USE_REAL_ROR,
   users,
   workPackageResponse,
 } from './data';
@@ -244,6 +246,13 @@ export const responses: { [endpoint: string]: ResponseValue } = {
   'POST /api/ars/access-requests/*/verification-sms': {
     internal_note: 'Verification code sent.',
   },
+
+  /**
+   * ROR API, which the browser queries directly
+   */
+  'GET https://api.ror.org/v2/organizations': USE_REAL_ROR
+    ? undefined
+    : rorOrganizations,
 
   /**
    * RTS API

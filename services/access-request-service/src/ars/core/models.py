@@ -17,6 +17,7 @@
 in the API.
 """
 
+from typing import Any
 from uuid import uuid4
 
 from pydantic import (
@@ -29,17 +30,24 @@ from pydantic import (
     model_validator,
 )
 
+from ars.core.form import MAX_NOTE_LENGTH, form_errors, normalize_form
 from ars.core.phone import validate_phone_number
-from ghga_event_schemas.pydantic_ import AccessRequestStatus
+from ghga_event_schemas.pydantic_ import (
+    AccessRequestForm,
+    AccessRequestStatus,
+    IvaType,
+)
 from ghga_service_commons.utils.accessions import DatasetAccession
 from ghga_service_commons.utils.utc_dates import UTCDatetime
 
 __all__ = [
     "AccessRequest",
     "AccessRequestCreationData",
+    "AccessRequestData",
     "AccessRequestPatchData",
     "AccessRequestStatus",
     "Dataset",
+    "IvaBasicData",
     "VerificationSmsData",
     "VerificationSmsResult",
 ]
@@ -67,8 +75,8 @@ class Dataset(BaseDto):
     )
 
 
-class AccessRequestCreationData(BaseDto):
-    """All data necessary to create an access request."""
+class AccessRequestData(BaseDto):
+    """The data of an access request that the requester provides."""
 
     user_id: UUID4 = Field(
         default=..., description="ID of the user who requests access"
@@ -85,7 +93,9 @@ class AccessRequestCreationData(BaseDto):
         default=..., description="Contact e-mail address of the requester"
     )
     request_text: str = Field(
-        default=..., description="Text note submitted with the request"
+        default="",
+        description="Note from the requester to the Data Access Committee,"
+        " empty if the requester left none",
     )
     access_starts: UTCDatetime = Field(
         default=..., description="Requested start date of access"
@@ -93,12 +103,68 @@ class AccessRequestCreationData(BaseDto):
     access_ends: UTCDatetime = Field(
         default=..., description="Requested end date of access"
     )
+    form: AccessRequestForm | None = Field(
+        default=None,
+        description="The answers to the access request form,"
+        " absent for requests made before the form existed",
+    )
 
 
-class AccessRequest(AccessRequestCreationData):
+class AccessRequestCreationData(AccessRequestData):
+    """All data necessary to create an access request.
+
+    The rules checked here apply to new requests only, not to stored ones.
+    """
+
+    iva_id: UUID4 = Field(
+        default=..., description="ID of the IVA to be used for this request"
+    )
+    request_text: str = Field(
+        default="",
+        max_length=MAX_NOTE_LENGTH,
+        description="Note from the requester to the Data Access Committee,"
+        " empty if the requester left none",
+    )
+    form: AccessRequestForm = Field(
+        default=..., description="The answers to the access request form"
+    )
+
+    @field_validator("form", mode="before")
+    @classmethod
+    def form_has_no_unknown_keys(cls, form: Any) -> Any:
+        """Reject keys the form does not know, down to its nested sections.
+
+        The form model is shared with the event consumers, which must ignore unknown
+        keys, so a client's form is checked strictly here instead.
+        """
+        if isinstance(form, dict):
+            return AccessRequestForm.model_validate(form, extra="forbid")
+        return form
+
+    @field_validator("form")
+    @classmethod
+    def form_is_complete(cls, form: AccessRequestForm) -> AccessRequestForm:
+        """Validate the answers in the form and drop those that do not apply."""
+        form = normalize_form(form)
+        if errors := form_errors(form):
+            raise ValueError("The form is invalid: " + "; ".join(errors))
+        return form
+
+
+class AccessRequest(AccessRequestData):
     """All data that describes an access request."""
 
     id: UUID4 = Field(default_factory=uuid4, description="ID of the access request")
+    iva_type: IvaType | None = Field(
+        default=None,
+        description="Type of the IVA, as it was when the request was made"
+        " or the IVA was changed",
+    )
+    iva_value: str | None = Field(
+        default=None,
+        description="Value of the IVA, as it was when the request was made"
+        " or the IVA was changed",
+    )
     dataset_title: str = Field(default=..., description="Title of the dataset")
     dataset_description: str | None = Field(
         default=None, description="Description of the dataset"
@@ -170,6 +236,13 @@ class AccessRequestPatchData(BaseDto):
         default=None,
         description="A note about the access request that is visible to the requester",
     )
+
+
+class IvaBasicData(BaseDto):
+    """The type and value of an IVA, as the auth service reports them."""
+
+    type: IvaType = Field(default=..., description="The type of the IVA")
+    value: str = Field(default=..., description="The value of the IVA")
 
 
 class BaseAccessGrant(BaseDto):

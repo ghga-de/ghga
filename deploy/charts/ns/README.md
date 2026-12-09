@@ -20,7 +20,7 @@ for the full set of configurable values.
 |------|-------------|-------|
 | `config.mongo_dsn` | MongoDB connection string. Might include credentials. For more information see: https://naiveskill.com/mongodb-connection-string/ | `null` |
 | `config.from_address` | The sender's address. | `"test@test.com"` |
-| `config.html_email_template` | The HTML template to use for email notifications | `"<!DOCTYPE html> <html> <head></head> <body style=\"color: #00393f;padding:12px;\"> <h2>Dear $recipient_name,</h2> <p>$plaintext_body</p> <p>Warm regards,</p> <h3>The GHGA Team</h3> </body> </html>"` |
+| `config.html_email_template` | The HTML template to use for email notifications | `"<!DOCTYPE html> <html> <head></head> <body style=\"color: #00393f;padding:12px;\"> <h2>Dear $recipient_name,</h2> <div>$plaintext_body</div> <p>Warm regards,</p> <h3>The GHGA Team</h3> </body> </html>"` |
 | `config.smtp_auth` |  | `null` |
 | `config.plaintext_email_template` | The plaintext template to use for email notifications | `"Dear $recipient_name,\n\n$plaintext_body\n\nWarm regards,\nThe GHGA Team\n"` |
 | `config.smtp_host` | The mail server host to connect to | `"127.0.0.1"` |

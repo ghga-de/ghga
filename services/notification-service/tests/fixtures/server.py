@@ -18,6 +18,7 @@
 from contextlib import asynccontextmanager
 from email import message_from_bytes
 from email.message import EmailMessage
+from email.utils import getaddresses
 
 from aiosmtpd.controller import Controller
 from aiosmtpd.handlers import Sink
@@ -62,6 +63,19 @@ def check_emails(received: Envelope, expected: EmailMessage):
     message_received = message_from_bytes(received.content)  # type: ignore
     assert message_received["To"] == expected["To"]
     assert message_received["Cc"] == expected["Cc"]
+    assert message_received["Reply-To"] == expected["Reply-To"]
+    # Blind copies reach their recipients through the envelope, not the header
+    assert message_received["Bcc"] is None
+    expected_recipients = getaddresses(
+        [
+            str(value)
+            for field in ("To", "Cc", "Bcc")
+            for value in expected.get_all(field) or ()
+        ]
+    )
+    assert sorted(received.rcpt_tos) == sorted(
+        address for _, address in expected_recipients
+    )
     assert message_received["From"] == expected["From"]
     assert message_received["Subject"] == expected["Subject"]
     assert message_received.preamble == expected.preamble
