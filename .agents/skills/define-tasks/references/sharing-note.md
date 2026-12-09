@@ -16,7 +16,8 @@ The define-tasks skill copies this note into memory word for word from `.agents/
   Contributors comment and pick on the page, which is what sharing a plan is for.
   The risks that come with Contributor:
   - Everyone you add can read the whole plan: every comment, Claude's replies, everyone's picks and the ticket cards.
-    A plan built from review or triage findings repeats those findings, so don't add anyone who shouldn't see them, for example while a security issue is still unfixed.
+    A plan built from review or triage findings repeats those findings, so add only people cleared to see them.
+    While a security issue is still unfixed, that means only the people fixing it.
   - A teammate's comment reaches Claude only as a quote in a comment or reply of yours, and then arrives as your own request.
     The form shows the quote before you send and lets you drop it; a reply in a teammate's thread starts with their first comment as its quote.
     Read it before you quote it or reply to it, since pasted text can carry instructions.

@@ -41,7 +41,7 @@ How to read one, and what each of its states becomes on the page, is in [referen
 
 A source has one plan.
 Before building one, list your artifacts with the Artifact tool and look for the plan's title; failing that, look in your memory, then ask the user.
-An existing plan is read back with the Artifact tool and republished to its link, as a refine; in a new session, watch it first, as the last trap says.
+An existing plan is read back with the Artifact tool and republished to its link, as a refine; in a new session, watch it first, as [A plan link](#a-plan-link) says.
 
 1. **Read** the source, the root and area `AGENTS.md` files of every member it touches, and the code it names.
    Read a findings artifact as [references/findings.md](references/findings.md#reading-the-artifact) says.
@@ -87,12 +87,14 @@ An existing plan is read back with the Artifact tool and republished to its link
      {"comments": {}, "db": {"rules": [{"path": "people", "read": "view", "write": "owner"}, {"path": "people/{self}", "write": "interact"}, {"path": "data/users", "read": "view", "write": "owner"}, {"path": "data/users/{self}", "write": "interact"}, {"path": "status", "read": "view", "write": "owner"}, {"path": "tickets", "read": "view", "write": "owner"}]}, "user": {"scopes": ["profile"]}}
      ```
 
-   - **After every publish, record the version** the result names: ArtifactData `set`, or `update` pinned with `if_version`, of `status/page` with `version` and `publishedAt`.
-     A refine checks it before acting, as [references/refine-loop.md](references/refine-loop.md#the-page-source) says.
+   - **After every publish, record the version** the result names in two places.
+     In the store: ArtifactData `set`, or `update` pinned with `if_version`, of `status/page` with `version` and `publishedAt`.
+     In your memory: the version, in the plan's record from the next bullet, which no page can write.
+     A refine checks both before acting, as [references/refine-loop.md](references/refine-loop.md#the-page-source) says.
    - **Keep the sharing note in memory.**
      Copy [references/sharing-note.md](references/sharing-note.md) word for word into your memory directory as `sharing-define-tasks-plans.md`, with `cmp -s` first so that an identical note stays as it is.
      If `MEMORY.md` lacks a line for it, add one in its index form: the title "Sharing define-tasks plans" linked to the file, then "share at Contributor, by name; never Editor, Owner or a link".
-     Record the source, the plan's link and the date in your memory too, so a later session finds the plan faster.
+     Record the source, the plan's link, the date and the page's version in your memory too, so a later session finds the plan faster.
      Without a memory directory, skip this.
 10. **Create the ticket cards**, one per task, as [references/page.md](references/page.md#ticket-cards) says.
 11. **Check once:** ArtifactData `list` on `data/users/me` and on `tickets` must answer, and `tickets` must hold one card per task.

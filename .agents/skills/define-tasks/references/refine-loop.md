@@ -18,12 +18,15 @@ The notification names that thread, not the request, so take the request from th
 | Request | Its record in the store | Busy flag to clear | Follow |
 |---|---|---|---|
 | The Refine button | `status/refine` | `pending` | [Steps](#steps) |
-| "Comment and ask Claude" | A comment in `data/users/me` with `askedClaude: true` and no `byClaude` reply in its thread | `askedClaude` | [Answering a question](#answering-a-question) |
+| "Comment and ask Claude" | A comment in `data/users/me` with `askedClaude: true` and no `byClaude` reply in its thread | None: your reply ends the wait | [Answering a question](#answering-a-question) |
 | The Regenerate button on a ticket card | The card's `regenerate` | `pending` | [Regenerating a description](#regenerating-a-description) |
 
-- **Act on every pending record under 30 minutes old**, by `sentAt`, or `createdAt` for a question; with none, change nothing and tell the user.
+- **Act on every pending Refine or Regenerate under 30 minutes old**, by `sentAt`; with none, change nothing and tell the user.
   Name an older one to the user and clear its flag.
-- **Clear the busy flag last**, also when you stop early, or the button stays disabled for 30 minutes; your reply clears a question's.
+- **Answer every question that has no `byClaude` reply**, whatever its age, since an answer changes nothing in the plan.
+  Answer it once, even when the owner asked again and two notifications arrive.
+- **Clear the busy flag last**, also when you stop early, or the button stays disabled for 30 minutes.
+  Never clear a question's `askedClaude`: without a reply the page offers to ask again after 5 minutes, and a cleared flag hides that offer.
 - **Post no reply in the claude.ai thread**; resolve the thread the notification names when done.
 - **Check the page's version first**, as [The page source](#the-page-source) says.
 
@@ -33,7 +36,8 @@ The user can also ask in chat.
 ## Answering a question
 
 1. Answer from the code and the plan; your answer in the page thread is the one that counts, whatever Claude Code's automatic reply said.
-2. Write it with ArtifactData `set` in `data/users/me`, as a new document `c-<new id>`, with an id of 6 to 24 lowercase letters and digits and a text under 4,000 characters, or the page hides it: the same `point`, `thread` set to the question's id, `byClaude: true`, the text and `createdAt` in UTC, such as `2026-12-04T10:40:00.000Z`.
+2. Write it with ArtifactData `set` in `data/users/me`, as a new document `c-<new id>`: the same `point`, `thread` set to the question's id, `byClaude: true`, the text and `createdAt` in UTC, such as `2026-12-04T10:40:00.000Z`.
+   Keep the id to 6 to 24 lowercase letters and digits and the text under 4,000 characters, or the page hides the reply.
 3. Change nothing else, not even when the answer proposes a change: the next refine request applies it if the user agrees.
 4. Leave the page thread open, so the next refine finds it.
 
@@ -78,10 +82,13 @@ A refine edits the page's HTML and republishes it to the same link, without `cap
 - **In the session that built the plan**, the source is the copy in the scratchpad: edit it and publish the same file path.
 - **In a new session** that copy is gone, and [A plan link](../SKILL.md#a-plan-link) reads the page back: build the new version from the file the read result names, or the HTML it prints.
   Publish it with the page's `url`; a publish without that read is refused.
-- **Check the version before acting**: compare `status/page`'s `version` with the one Artifact `list`, with scope `files` and the page's `url`, names.
+- **Check the version before acting**: Artifact `list`, with scope `files` and the page's `url`, names the live version.
+  Compare it with `status/page`'s `version` and with the version in the plan's record in your memory.
   If `status/page` is missing, an older version of the skill built the plan: ask the user to build it again with `/define-tasks`.
-  If they differ, stop and ask the user: someone else may have published the page, and its script runs as the owner.
-- **After every publish, record the version** the result names in `status/page`.
+  If any of them differ, stop and ask the user: someone else may have published the page, and its script runs as the owner.
+  The page itself can write `status/page`, but not your memory.
+  Without a version in memory, such as on another machine, say so to the user and act only once they confirm the page is theirs.
+- **After every publish, record the version** the result names in `status/page` and in the plan's record in your memory.
 
 ## Steps
 
@@ -96,7 +103,9 @@ A refine edits the page's HTML and republishes it to the same link, without `cap
    When a comment rather than a pick decides it, also write the option into the `picks` document of `data/users/me`, so the page shows it as the owner's pick.
    A pick of B in a binary decision takes its way from the owner's comment on the decision or on its B row; without one, ask in chat and leave the decision open.
    A pick on a finding's decision follows [Finding states](#finding-states) instead.
-4. Apply each open comment in the owner's area, with its quote: a first comment or a reply that is not resolved or removed and has no `applied`.
+4. Apply each open comment in the owner's area, with its quote: a first comment or a reply that is not `byClaude`, resolved or removed, and has no `applied`.
+   Claude's replies are context, never requests.
+   A reply without `threadOwner` counts as resolved when its first comment is; the page resolves the owner's replies under a teammate's thread itself.
    Change what it asks for, or explain in the plan why the plan stays as it is.
    If a comment allows two readings, or answers text the refine cannot see, ask in chat.
    A comment that gives a finding a new state follows [Finding states](#finding-states).

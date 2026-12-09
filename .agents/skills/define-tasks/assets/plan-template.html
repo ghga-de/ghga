@@ -438,6 +438,7 @@ tr.thread-row > td { background: var(--bg); padding-top: 0.25rem; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spinner { animation: none; border-color: var(--accent); } }
 .claude-working { margin: 0; font-size: var(--step--1); color: var(--accent); }
+.ask-late { margin: 0; font-size: var(--step--1); color: var(--muted); }
 /* A spinner starts its own line and keeps its text beside it */
 .busy-line, .claude-working { display: flex; align-items: center; gap: 0.45rem; }
 .busy-line .spinner, .claude-working .spinner { flex: none; margin-right: 0; }
@@ -1129,6 +1130,8 @@ dl.facts dd { margin: 0; }
   var refineState = document.getElementById("refine-state");
   var sending = false;
   var STALE_MS = 30 * 60 * 1000;
+  // A question should be answered quickly; past this wait the owner can ask again
+  var ASK_MS = 5 * 60 * 1000;
   var refinePending = null;
   var READY = "Sends the open comments and your picks to Claude, which publishes a refined version here.";
   var REASONS = {
@@ -1270,6 +1273,7 @@ dl.facts dd { margin: 0; }
           threadOwner: typeof d.threadOwner === "string" && d.threadOwner !== owner ? d.threadOwner : null,
           byClaude: d.byClaude === true && owner === ownerId,
           askedClaude: d.askedClaude === true && owner === ownerId,
+          askedAt: typeof d.askedAt === "string" ? d.askedAt : "",
           createdAt: typeof d.createdAt === "string" ? d.createdAt : "",
           resolved: d.resolved === true,
           removed: removed,
@@ -1415,13 +1419,25 @@ dl.facts dd { margin: 0; }
     return msg;
   }
 
-  function askPending(root) {
-    if (!root.askedClaude || !fresh(root.createdAt)) return false;
-    // Claude answers in the asker's own area, which no other viewer can write. Any such
-    // reply ends the wait: a reply follows its question, whatever the two clocks say.
-    return !pageComments.some(function (c) {
+  // Claude answers in the asker's own area, which no other viewer can write. Any such
+  // reply ends the wait: a reply follows its question, whatever the two clocks say.
+  function unanswered(root) {
+    return root.askedClaude && !pageComments.some(function (c) {
       return rootKeyOf(c) === keyOf(root) && c.byClaude && c.owner === root.owner;
     });
+  }
+
+  // A question waits for its answer from its latest ask
+  function askPending(root) {
+    return unanswered(root) && Date.now() - ms(root.askedAt || root.createdAt) < ASK_MS;
+  }
+
+  function askLate(root) { return unanswered(root) && !askPending(root); }
+
+  function askAgainEl() {
+    var line = el("p", "ask-late", "No answer yet. Is the Claude session watching this plan still responding? Then keep waiting; otherwise, ask again. ");
+    line.appendChild(button("btn-link", "Ask again", "ask-again"));
+    return line;
   }
 
   function workingEl(text) {
@@ -1438,6 +1454,7 @@ dl.facts dd { margin: 0; }
     art.setAttribute("data-thread", keyOf(t.root));
     [t.root].concat(t.replies).forEach(function (c, i) { art.appendChild(messageEl(c, i > 0, p)); });
     if (askPending(t.root)) art.appendChild(workingEl("Claude is answering…"));
+    else if (viewerIsOwner && claudeComments && !t.root.resolved && askLate(t.root)) art.appendChild(askAgainEl());
     if (canWrite) {
       var actions = el("div", "thread-actions");
       actions.appendChild(button("btn-link", "Reply", "reply"));
@@ -1654,6 +1671,12 @@ dl.facts dd { margin: 0; }
     });
   }
 
+  // A new askedAt restarts the wait; the session answers a question only once, so a second ask is safe
+  function askAgain(ref, root, note) {
+    commentRef(viewerId, root.id).update({ askedClaude: true, askedAt: new Date().toISOString() })
+      .then(function () { askClaude(ref, root.id, root.text, note); }, function (err) { note(writeError(err)); });
+  }
+
   function save(ref, threadId, textarea, note, toClaude, quote) {
     var text = visibleText(textarea.value).trim();
     if (!text) { note("Write a comment first."); return; }
@@ -1668,7 +1691,7 @@ dl.facts dd { margin: 0; }
     // Only the quote the form showed, so nothing reaches a refine that the owner did not see
     if (viewerIsOwner && quote) item.quote = quote;
     if (!threadId) item.resolved = false;
-    if (toClaude) item.askedClaude = true;
+    if (toClaude) { item.askedClaude = true; item.askedAt = item.createdAt; }
     ensureListed().then(function () { return commentRef(viewerId, id).set(item); }).then(function () {
       writing = false;
       textarea.value = "";
@@ -1789,6 +1812,11 @@ dl.facts dd { margin: 0; }
       var thread = ev.target.closest && ev.target.closest("[data-thread]");
       if (!thread) return;
       var tid = thread.getAttribute("data-thread");
+      if (act === "ask-again") {
+        var asked = byKey(tid);
+        if (asked && askLate(asked)) askAgain(ref, asked, newNote);
+        return;
+      }
       if (act === "reply") {
         p.replyTo = tid;
         replyNote("");
