@@ -575,12 +575,8 @@ async def test_get_removable_files(
     )
     assert response.status_code == 200
 
-    # Should return only the removable file and the non-existent one
-    removable_ids = response.json()
-    assert len(removable_ids) == 2
-    assert str(file_removable.object_id) in removable_ids
-    assert str(non_existent_id) in removable_ids
-    assert str(file_not_removable.object_id) not in removable_ids
+    # Only the removable file comes back, not the unknown object
+    assert response.json() == [str(file_removable.object_id)]
 
     # Test with empty list
     response = await rest_client.post(url, json=[], headers=correct_headers)
