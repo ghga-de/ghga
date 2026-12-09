@@ -170,7 +170,7 @@ API reference: [hexkit.providers.s3](../../reference/index.qmd#provider-s3)
 
 ## S3 Object Storage Test Utils
 
-For integration tests, the `test-s3` extra provides pytest fixtures based on [testcontainers](https://testcontainers-python.readthedocs.io) that spin up a disposable [LocalStack](https://localstack.cloud) container (image `localstack/localstack:4.0.3`) exposing a real S3 API, so tests exercise the actual provider without any external infrastructure:
+For integration tests, the `test-s3` extra provides pytest fixtures based on [testcontainers](https://testcontainers-python.readthedocs.io) that spin up a disposable [LocalStack](https://localstack.cloud) container (image `localstack/localstack:4.14.0`) exposing a real S3 API, so tests exercise the actual provider without any external infrastructure:
 
 ```sh
 pip install hexkit[test-s3]

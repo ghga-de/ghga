@@ -309,13 +309,15 @@ class UploadControllerPort(ABC):
         ...
 
     @abstractmethod
-    async def get_part_upload_url(self, *, file_id: UUID4, part_no: int) -> str:
+    async def get_part_upload_url(
+        self, *, box_id: UUID4, file_id: UUID4, part_no: int
+    ) -> str:
         """
         Create and return a pre-signed URL to upload the bytes for the file part with
         the given number of the upload with the given file ID.
 
         Raises:
-        - `FileUploadNotFound` if the FileUpload is not found.
+        - `FileUploadNotFound` if the FileUpload is not found or belongs to another box.
         - `UnknownStorageAliasError` if the storage alias is not known.
         - `UploadSessionNotFoundError` if the upload session can't be found.
         - `BucketMissingError` if the configured bucket does not exist in S3.
@@ -351,7 +353,7 @@ class UploadControllerPort(ABC):
         will be removed from the S3 inbox bucket.
 
         Raises:
-        - `FileUploadNotFound` if the FileUpload isn't found.
+        - `FileUploadNotFound` if the FileUpload isn't found or belongs to another box.
         - `FileUploadStateError` if the FileUpload is in a cancelled, failed, or
           failed_interrogation state.
         - `BoxNotFoundError` if the FileUploadBox isn't found.
@@ -378,7 +380,7 @@ class UploadControllerPort(ABC):
         Raises:
         - `BoxNotFoundError` if the FileUploadBox isn't found.
         - `BoxStateError` if the box exists but is archived.
-        - `FileUploadNotFound` if the FileUpload isn't found.
+        - `FileUploadNotFound` if the FileUpload isn't found or belongs to another box.
         - `FileUploadStateError` if the FileUpload isn't in the `failed_interrogation` state.
         - `S3ObjectMissingError` if the object is unexpectedly missing from the inbox
           bucket.
@@ -409,7 +411,8 @@ class UploadControllerPort(ABC):
         Raises:
         - `BoxNotFoundError` if the box does not exist.
         - `BoxStateError` if `require_unlocked` is True and the box isn't open.
-        - `FileUploadNotFound` if the FileUpload does not exist.
+        - `FileUploadNotFound` if the FileUpload does not exist or belongs to another
+          box.
         - `UnknownStorageAliasError` if the storage alias is not known.
         - `UploadAbortError` if there's an error instructing S3 to abort the upload.
         - `BucketMissingError` if the configured bucket does not exist in S3.

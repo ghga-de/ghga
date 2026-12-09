@@ -921,7 +921,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "test@test.com"
         },
         "html_email_template": {
           "description": "The HTML template to use for email notifications",
@@ -929,7 +930,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "<!DOCTYPE html> <html> <head></head> <body style=\"color: #00393f;padding:12px;\"> <h2>Dear $recipient_name,</h2> <div>$plaintext_body</div> <p>Warm regards,</p> <h3>The GHGA Team</h3> </body> </html>"
         },
         "smtp_auth": {
           "anyOf": [
@@ -949,7 +951,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "Dear $recipient_name,\n\n$plaintext_body\n\nWarm regards,\nThe GHGA Team\n"
         },
         "smtp_host": {
           "description": "The mail server host to connect to",
@@ -957,7 +960,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "127.0.0.1"
         },
         "smtp_port": {
           "description": "The port for the mail server connection",
@@ -965,10 +969,11 @@
           "type": [
             "integer",
             "null"
-          ]
+          ],
+          "default": 587
         },
         "use_starttls": {
-          "default": true,
+          "default": false,
           "description": "Boolean flag indicating the use of STARTTLS",
           "title": "Use Starttls",
           "type": [
@@ -977,7 +982,7 @@
           ]
         },
         "kafka_enable_dlq": {
-          "default": false,
+          "default": true,
           "description": "A flag to toggle the dead letter queue. If set to False, the service will crash upon exhausting retries instead of publishing events to the DLQ. If set to True, the service will publish events to the DLQ topic after exhausting all retries",
           "examples": [
             true,
@@ -998,7 +1003,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "nsDbVersions"
         },
         "migration_wait_sec": {
           "description": "The number of seconds to wait before checking the DB version again",
@@ -1011,7 +1017,8 @@
           "type": [
             "integer",
             "null"
-          ]
+          ],
+          "default": 10
         },
         "migration_max_wait_sec": {
           "anyOf": [
@@ -1022,7 +1029,7 @@
               "type": "null"
             }
           ],
-          "default": null,
+          "default": 600,
           "description": "The maximum number of seconds to wait for migrations to complete before raising an error.",
           "examples": [
             null,
@@ -1033,7 +1040,7 @@
           "title": "Migration Max Wait Sec"
         },
         "db_name": {
-          "description": "Name of the database located on the MongoDB server. NOTE: this chart's configmap.tpl always overwrites config.db_name with the value computed from `mongodb.dbName` - a value set directly under config.db_name is silently discarded. Set `mongodb.dbName` instead.",
+          "description": "Name of the database located on the MongoDB server. NOTE: this chart's configmap.tpl always overwrites config.db_name with the value computed from `mongodb.dbName` - a value set directly under config.db_name is silently discarded. Set `mongodb.dbName` instead. A deployment's `dbNamePrefix` is put in front of it.",
           "examples": [
             "my-database"
           ],
@@ -1041,7 +1048,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "notification"
         },
         "mongo_timeout": {
           "anyOf": [
@@ -1080,13 +1088,13 @@
           ]
         },
         "service_name": {
-          "default": "ns",
+          "default": "ns-consumer",
           "title": "Service Name",
           "type": [
             "string",
             "null"
           ],
-          "description": "NOTE: this chart's configmap.tpl always overwrites config.service_name with the value computed from `serviceName` - a value set directly under config.service_name is silently discarded. Set `serviceName` instead."
+          "description": "NOTE: this chart's configmap.tpl always overwrites config.service_name with the value computed from `serviceName` - a value set directly under config.service_name is silently discarded. Set `serviceName` instead. A deployment's `serviceNamePrefix` is put in front of it."
         },
         "service_instance_id": {
           "description": "A string that uniquely identifies this instance across all instances of this service. A globally unique Kafka client ID will be created by concatenating the service_name and the service_instance_id.",
@@ -1211,7 +1219,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "notifications"
         },
         "email_notification_type": {
           "description": "The type used for email notification events.",
@@ -1222,7 +1231,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "email_notification"
         },
         "sms_notification_type": {
           "description": "The type used for SMS notification events.",
@@ -1233,7 +1243,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "sms_notification"
         },
         "kafka_servers": {
           "description": "A list of connection strings to connect to Kafka bootstrap servers.",

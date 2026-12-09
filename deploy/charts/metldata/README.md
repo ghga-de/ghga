@@ -18,48 +18,40 @@ for the full set of configurable values.
 
 | Name | Description | Value |
 |------|-------------|-------|
-| `config.artifact_infos` | Information for artifacts to be queryable via the Artifacts REST API. | `null` |
+| `config.artifact_infos` | Information for artifacts to be queryable via the Artifacts REST API. | `[]` |
 | `config.mongo_dsn` | MongoDB connection string. Might include credentials. For more information see: https://naiveskill.com/mongodb-connection-string/ | `null` |
-| `config.host` | IP of the host. | `"127.0.0.1"` |
+| `config.host` | IP of the host. | `"0.0.0.0"` |
 | `config.loader_token_hashes` | Hashes of tokens used to authenticate for loading artifact. | `null` |
-| `config.primary_artifact_name` | Name of the artifact from which the information for outgoing change events is derived. | `null` |
-| `config.primary_dataset_name` | Name of the resource class corresponding to the embedded_dataset slot. | `null` |
-| `config.service_instance_id` | A string that uniquely identifies this instance across all instances of this service. A globally unique Kafka client ID will be created by concatenating the service_name and the service_instance_id. | `null` |
+| `config.primary_artifact_name` | Name of the artifact from which the information for outgoing change events is derived. | `"embedded_public"` |
+| `config.primary_dataset_name` | Name of the resource class corresponding to the embedded_dataset slot. | `"EmbeddedDataset"` |
+| `config.service_instance_id` | A string that uniquely identifies this instance across all instances of this service. A globally unique Kafka client ID will be created by concatenating the service_name and the service_instance_id. | `"rest.1"` |
 | `config.enable_opentelemetry` | If set to true, this will run necessary setup code.If set to false, no setup code is run, which leaves tracing disabled. | `false` |
-| `config.kafka_compression_type` | The compression type used for messages. Valid values are: None, gzip, snappy, lz4, and zstd. If None, no compression is applied. This setting is only relevant for the producer and has no effect on the consumer. If set to a value, the producer will compress messages before sending them to the Kafka broker. If unsure, zstd provides a good balance between speed and compression ratio. | `null` |
-| `config.publishable_artifacts` | List of artifacts to be published in their entirety when loaded into the Loader API. | `null` |
+| `config.kafka_compression_type` | The compression type used for messages. Valid values are: None, gzip, snappy, lz4, and zstd. If None, no compression is applied. This setting is only relevant for the producer and has no effect on the consumer. If set to a value, the producer will compress messages before sending them to the Kafka broker. If unsure, zstd provides a good balance between speed and compression ratio. | `"zstd"` |
+| `config.publishable_artifacts` | List of artifacts to be published in their entirety when loaded into the Loader API. | `["added_accessions"]` |
 | `config.otel_trace_sampling_rate` | Determines which proportion of spans should be sampled. A value of 1.0 means all and is equivalent to the previous behaviour. Setting this to 0 will result in no spans being sampled, but this does not automatically set `enable_opentelemetry` to False. | `1.0` |
 | `config.enable_otel_metrics` | Also export metrics via OTLP. Requires `enable_opentelemetry` and a collector with a metrics pipeline. | `false` |
 | `config.log_level` | The minimum log level to capture. | `"INFO"` |
-| `config.service_name` | NOTE: this chart's configmap.tpl always overwrites config.service_name with the value computed from `serviceName` - a value set directly under config.service_name is silently discarded. Set `serviceName` instead. | `"metldata"` |
 | `config.log_format` | If set, will replace JSON formatting with the specified string format. If not set, has no effect. In addition to the standard attributes, the following can also be specified: timestamp, service, instance, level, correlation_id, and details | `null` |
 | `config.log_traceback` | Whether to include exception tracebacks in log messages. | `true` |
-| `config.db_name` | Name of the database located on the MongoDB server. NOTE: this chart's configmap.tpl always overwrites config.db_name with the value computed from `mongodb.dbName` - a value set directly under config.db_name is silently discarded. Set `mongodb.dbName` instead. | `null` |
 | `config.mongo_timeout` | Timeout in seconds for API calls to MongoDB. The timeout applies to all steps needed to complete the operation, including server selection, connection checkout, serialization, and server-side execution. When the timeout expires, PyMongo raises a timeout exception. If set to None, the operation will not time out (default MongoDB behavior). | `null` |
 | `config.kafka_servers` | A list of connection strings to connect to Kafka bootstrap servers. | `null` |
-| `config.kafka_security_protocol` | Protocol used to communicate with brokers. Valid values are: PLAINTEXT, SSL. | `"PLAINTEXT"` |
-| `config.kafka_ssl_cafile` | Certificate Authority file path containing certificates used to sign broker certificates. If a CA is not specified, the default system CA will be used if found by OpenSSL. | `""` |
-| `config.kafka_ssl_certfile` | Optional filename of client certificate, as well as any CA certificates needed to establish the certificate's authenticity. | `""` |
-| `config.kafka_ssl_keyfile` | Optional filename containing the client private key. | `""` |
-| `config.kafka_ssl_password` | Optional password to be used for the client private key. | `""` |
 | `config.generate_correlation_id` | A flag, which, if False, will result in an error when inbound requests don't possess a correlation ID. If True, requests without a correlation ID will be assigned a newly generated ID in the correlation ID middleware function. | `true` |
 | `config.kafka_max_message_size` | The largest message size that can be transmitted, in bytes, before compression. Only services that have a need to send/receive larger messages should set this. When used alongside compression, this value can be set to something greater than the broker's `message.max.bytes` field, which effectively concerns the compressed message size. | `1048576` |
 | `config.kafka_max_retries` | The maximum number of times to immediately retry consuming an event upon failure. Works independently of the dead letter queue. | `0` |
 | `config.kafka_enable_dlq` | A flag to toggle the dead letter queue. If set to False, the service will crash upon exhausting retries instead of publishing events to the DLQ. If set to True, the service will publish events to the DLQ topic after exhausting all retries | `false` |
 | `config.kafka_dlq_topic` | The name of the topic used to resolve error-causing events. | `"dlq"` |
 | `config.kafka_retry_backoff` | The number of seconds to wait before retrying a failed event. The backoff time is doubled for each retry attempt. | `0` |
-| `config.artifact_topic` | Name of the event topic containing artifact events | `null` |
-| `config.resource_change_topic` | Name of the topic used for events informing other services about resource changes, i.e. deletion or insertion. | `null` |
-| `config.resource_deletion_type` | Type used for events indicating the deletion of a previously existing resource. | `null` |
-| `config.resource_upsertion_type` | Type used for events indicating the upsert of a resource. | `null` |
-| `config.dataset_change_topic` | Name of the topic announcing, among other things, the list of files included in a new dataset. | `null` |
-| `config.dataset_deletion_type` | Event type used for communicating dataset deletions | `null` |
-| `config.dataset_upsertion_type` | Event type used for communicating dataset upsertions | `null` |
+| `config.artifact_topic` | Name of the event topic containing artifact events | `"artifacts"` |
+| `config.resource_change_topic` | Name of the topic used for events informing other services about resource changes, i.e. deletion or insertion. | `"searchable-resources"` |
+| `config.resource_deletion_type` | Type used for events indicating the deletion of a previously existing resource. | `"searchable_resource_deleted"` |
+| `config.resource_upsertion_type` | Type used for events indicating the upsert of a resource. | `"searchable_resource_upserted"` |
+| `config.dataset_change_topic` | Name of the topic announcing, among other things, the list of files included in a new dataset. | `"metadata-datasets"` |
+| `config.dataset_deletion_type` | Event type used for communicating dataset deletions | `"dataset_deleted"` |
+| `config.dataset_upsertion_type` | Event type used for communicating dataset upsertions | `"dataset_created"` |
 | `config.port` | Port to expose the server on the specified host | `8080` |
 | `config.auto_reload` | A development feature. Set to `True` to automatically reload the server upon code changes | `false` |
 | `config.workers` | Number of workers processes to run. | `1` |
 | `config.timeout_keep_alive` | The time in seconds to keep an idle connection open for subsequent requests before closing it. This value should be higher than the timeout used by any client or reverse proxy to avoid premature connection closures. | `90` |
-| `config.api_root_path` | Root path at which the API is reachable. This is relative to the specified host and port. NOTE: this chart's configmap.tpl always overwrites config.api_root_path with the value computed from `apiBasePath` - a value set directly under config.api_root_path is silently discarded. Set `apiBasePath` instead. | `""` |
 | `config.openapi_url` | Path to get the openapi specification in JSON format. This is relative to the specified host and port. | `"/openapi.json"` |
 | `config.docs_url` | Path to host the swagger documentation. This is relative to the specified host and port. | `"/docs"` |
 | `config.cors_allowed_origins` | A list of origins that should be permitted to make cross-origin requests. By default, cross-origin requests are not allowed. You can use ['*'] to allow any origin. | `null` |
@@ -67,6 +59,18 @@ for the full set of configurable values.
 | `config.cors_allowed_methods` | A list of HTTP methods that should be allowed for cross-origin requests. Defaults to ['GET']. You can use ['*'] to allow all standard methods. | `null` |
 | `config.cors_allowed_headers` | A list of HTTP request headers that should be supported for cross-origin requests. Defaults to []. You can use ['*'] to allow all request headers. The Accept, Accept-Language, Content-Language, Content-Type and some are always allowed for CORS requests. | `null` |
 | `config.cors_exposed_headers` | A list of HTTP response headers that should be exposed for cross-origin responses. Defaults to []. Note that you can NOT use ['*'] to expose all response headers. The Cache-Control, Content-Language, Content-Length, Content-Type, Expires, Last-Modified and Pragma headers are always exposed for CORS responses. | `null` |
+
+## Kafka TLS
+
+With `kafkaUser.enabled`, the chart sets these fields to the values in the last column, which point at the certificates of the Kafka user it creates. Otherwise, set them under `config`; a value set there always wins.
+
+| Name | Description | Value | With `kafkaUser.enabled` |
+|------|-------------|-------|--------------------------|
+| `config.kafka_security_protocol` | Protocol used to communicate with brokers. Valid values are: PLAINTEXT, SSL. | `"PLAINTEXT"` | `"SSL"` |
+| `config.kafka_ssl_cafile` | Certificate Authority file path containing certificates used to sign broker certificates. If a CA is not specified, the default system CA will be used if found by OpenSSL. | `""` | `"/cluster-ca-cert/ca.crt"` |
+| `config.kafka_ssl_certfile` | Optional filename of client certificate, as well as any CA certificates needed to establish the certificate's authenticity. | `""` | `"/kafka-secrets/user.crt"` |
+| `config.kafka_ssl_keyfile` | Optional filename containing the client private key. | `""` | `"/kafka-secrets/user.key"` |
+| `config.kafka_ssl_password` | Optional password to be used for the client private key. | `""` | `""` |
 
 ## Parameters
 

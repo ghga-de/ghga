@@ -211,3 +211,8 @@ disable = ["MD033"]
 line-length = 0
 reflow = true
 reflow-mode = "sentence-per-line"
+
+[tool.rumdl.MD076]
+# lists stay tight even where an item holds a blank-line-separated block, such as the
+# config examples in the generated service READMEs
+allow-loose-continuation = true

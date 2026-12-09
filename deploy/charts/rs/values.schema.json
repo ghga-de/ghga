@@ -1100,7 +1100,7 @@
       "additionalProperties": true,
       "properties": {
         "host": {
-          "default": "127.0.0.1",
+          "default": "0.0.0.0",
           "description": "IP of the host.",
           "title": "Host",
           "type": [
@@ -1122,7 +1122,7 @@
           ]
         },
         "kafka_enable_dlq": {
-          "default": false,
+          "default": true,
           "description": "A flag to toggle the dead letter queue. If set to False, the service will crash upon exhausting retries instead of publishing events to the DLQ. If set to True, the service will publish events to the DLQ topic after exhausting all retries",
           "examples": [
             true,
@@ -1152,11 +1152,12 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "rs_1"
         },
         "service_name": {
-          "default": "rs",
-          "description": "Short name of this service. NOTE: this chart's configmap.tpl always overwrites config.service_name with the value computed from `serviceName` - a value set directly under config.service_name is silently discarded. Set `serviceName` instead.",
+          "default": "rs-rest",
+          "description": "Short name of this service. NOTE: this chart's configmap.tpl always overwrites config.service_name with the value computed from `serviceName` - a value set directly under config.service_name is silently discarded. Set `serviceName` instead. A deployment's `serviceNamePrefix` is put in front of it.",
           "title": "Service Name",
           "type": [
             "string",
@@ -1175,7 +1176,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "http://claims-repository:8080"
         },
         "ucs_url": {
           "description": "URL pointing to the API of the service that owns FileUploadBoxes (currently the UCS).",
@@ -1189,7 +1191,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "http://upload-controller:8080"
         },
         "auth_key": {
           "description": "The GHGA internal public key for validating the token signature.",
@@ -1200,7 +1203,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "{}"
         },
         "work_order_signing_key": {
           "description": "The private key for signing work order tokens and other JWTs",
@@ -1213,7 +1217,8 @@
             "string",
             "null"
           ],
-          "writeOnly": true
+          "writeOnly": true,
+          "default": "{}"
         },
         "db_version_collection": {
           "description": "The name of the collection containing DB version information for this service",
@@ -1224,7 +1229,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "rsDbVersions"
         },
         "migration_wait_sec": {
           "description": "The number of seconds to wait before checking the DB version again",
@@ -1237,7 +1243,8 @@
           "type": [
             "integer",
             "null"
-          ]
+          ],
+          "default": 5
         },
         "migration_max_wait_sec": {
           "anyOf": [
@@ -1248,7 +1255,7 @@
               "type": "null"
             }
           ],
-          "default": null,
+          "default": 600,
           "description": "The maximum number of seconds to wait for migrations to complete before raising an error.",
           "examples": [
             null,
@@ -1285,7 +1292,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "upload-box-priority"
         },
         "study_topic": {
           "description": "Name of the event topic containing study events",
@@ -1296,7 +1304,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "studies"
         },
         "accession_map_topic": {
           "description": "The name of the topic used for file accession map events",
@@ -1308,7 +1317,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "accession-maps"
         },
         "research_data_upload_box_topic": {
           "description": "Name of the event topic containing research data upload box events",
@@ -1319,7 +1329,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "research-data-upload-boxes"
         },
         "resource_change_topic": {
           "description": "Name of the topic used for events informing other services about resource changes, i.e. deletion or insertion.",
@@ -1330,7 +1341,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "searchable-resources"
         },
         "resource_deletion_type": {
           "description": "Type used for events indicating the deletion of a previously existing resource.",
@@ -1341,7 +1353,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "searchable_resource_deleted"
         },
         "resource_upsertion_type": {
           "description": "Type used for events indicating the upsert of a resource.",
@@ -1352,7 +1365,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "searchable_resource_upserted"
         },
         "file_upload_box_topic": {
           "description": "Topic containing published FileUploadBox outbox events",
@@ -1364,7 +1378,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "file-upload-boxes"
         },
         "audit_record_topic": {
           "description": "Name of the topic used for events conveying audit record information.",
@@ -1375,7 +1390,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "audit-records"
         },
         "audit_record_type": {
           "description": "The type used for events conveying audit record information.",
@@ -1386,7 +1402,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "audit_record_logged"
         },
         "kafka_servers": {
           "description": "A list of connection strings to connect to Kafka bootstrap servers.",
@@ -1555,7 +1572,7 @@
           ]
         },
         "db_name": {
-          "description": "Name of the database located on the MongoDB server. NOTE: this chart's configmap.tpl always overwrites config.db_name with the value computed from `mongodb.dbName` - a value set directly under config.db_name is silently discarded. Set `mongodb.dbName` instead.",
+          "description": "Name of the database located on the MongoDB server. NOTE: this chart's configmap.tpl always overwrites config.db_name with the value computed from `mongodb.dbName` - a value set directly under config.db_name is silently discarded. Set `mongodb.dbName` instead. A deployment's `dbNamePrefix` is put in front of it.",
           "examples": [
             "my-database"
           ],
@@ -1563,7 +1580,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": "registry"
         },
         "mongo_timeout": {
           "anyOf": [
@@ -1731,8 +1749,8 @@
           ]
         },
         "api_root_path": {
-          "default": "",
-          "description": "Root path at which the API is reachable. This is relative to the specified host and port. NOTE: this chart's configmap.tpl always overwrites config.api_root_path with the value computed from `apiBasePath` - a value set directly under config.api_root_path is silently discarded. Set `apiBasePath` instead.",
+          "default": "/rs",
+          "description": "Root path at which the API is reachable. This is relative to the specified host and port. NOTE: this chart's configmap.tpl always overwrites config.api_root_path with the value computed from `apiBasePath` - a value set directly under config.api_root_path is silently discarded. Set `apiBasePath` instead. A deployment's `apiBasePathPrefix` is put in front of it.",
           "title": "Api Root Path",
           "type": [
             "string",

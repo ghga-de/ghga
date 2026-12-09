@@ -120,7 +120,7 @@ async def test_part_upload_404_is_told_apart_by_its_error_code(
     code: str, error: type[Exception]
 ):
     """A part refused for a missing bucket must raise the critical BucketNotFoundError
-    that stops the batch, one refused for a missing upload the UploadNotFoundError
+    that stops the round, one refused for a missing upload the UploadNotFoundError
     that fails only this file, and any other 404 an UploadPartError.
     """
     s3_error = (

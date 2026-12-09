@@ -24,11 +24,22 @@ class SecretsHandlerPort(ABC):
     class SecretDecryptionError(Exception):
         """Raised when the encrypted secret cannot be decrypted."""
 
+        def __init__(self):
+            super().__init__(
+                "Could not decrypt the submitted file secret with the EKSS private key"
+            )
+
     class SecretDecodeError(Exception):
         """Raised when a secret payload cannot be base64-decoded."""
 
+        def __init__(self):
+            super().__init__("Could not base64-decode the decrypted file secret")
+
     class SecretInsertionError(Exception):
         """Raised when a secret cannot be stored in the key manager."""
+
+        def __init__(self):
+            super().__init__("Could not store the file secret in the key manager")
 
     class SecretRetrievalError(Exception):
         """Raised when no secret exists for the given secret ID."""

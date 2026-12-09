@@ -783,7 +783,7 @@
       "additionalProperties": true,
       "properties": {
         "client_reraise_from_retry_error": {
-          "default": true,
+          "default": false,
           "description": "Specifies if the exception wrapped in the final RetryError is reraised or the RetryError is returned as is.",
           "title": "Client Reraise From Retry Error",
           "type": [
@@ -1101,7 +1101,7 @@
         },
         "service_name": {
           "default": "dhfs",
-          "description": "Short name of this service. NOTE: this chart's configmap.tpl always overwrites config.service_name with the value computed from `serviceName` - a value set directly under config.service_name is silently discarded. Set `serviceName` instead.",
+          "description": "Short name of this service. NOTE: this chart's configmap.tpl always overwrites config.service_name with the value computed from `serviceName` - a value set directly under config.service_name is silently discarded. Set `serviceName` instead. A deployment's `serviceNamePrefix` is put in front of it.",
           "title": "Service Name",
           "type": [
             "string",
@@ -1147,7 +1147,7 @@
         },
         "min_run_interval_seconds": {
           "default": 60,
-          "description": "The minimum number of seconds to wait before asking the CentralAPI about new files for interrogation. DHFS asks again immediately after a round that concluded at least one file, though.",
+          "description": "The minimum number of seconds to wait before asking the CentralAPI about new files for interrogation. DHFS adds up to 10% at random, so instances started together drift apart, and asks again immediately after a round that claimed a file.",
           "title": "Min Run Interval Seconds",
           "type": [
             "integer",

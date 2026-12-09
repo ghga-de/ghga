@@ -19,8 +19,10 @@
 Please note, only use for testing purposes.
 """
 
+import json
 from collections.abc import AsyncGenerator, Generator
 from dataclasses import dataclass
+from typing import Self
 
 import pytest
 import pytest_asyncio
@@ -48,7 +50,7 @@ __all__ = [
     "persistent_mongodb_fixture",
 ]
 
-MONGODB_IMAGE = "mongo:8.2.3"
+MONGODB_IMAGE = "mongo:8.2.12"
 
 
 @dataclass(frozen=True)
@@ -95,6 +97,29 @@ class MongoDbContainerFixture(MongoDbContainer):
     """MongoDB test container with MongoDB configuration."""
 
     mongodb_config: MongoDbConfig
+
+    def _configure(self) -> None:
+        """Start mongod with authentication but without the image's init phase."""
+        self.with_command("--auth")
+
+    def start(self) -> Self:
+        """Start the container, then create the root user.
+
+        While no user exists, MongoDB lets a client inside the container create the
+        first one.
+        """
+        super().start()
+        user = {
+            "user": self.username,
+            "pwd": self.password,
+            "roles": [{"role": "root", "db": "admin"}],
+        }
+        command = f"db.createUser({json.dumps(user)})"
+        result = self.exec(["mongosh", "admin", "--quiet", "--eval", command])
+        if result.exit_code != 0:
+            output = result.output.decode()
+            raise RuntimeError(f"Could not create the MongoDB root user: {output}")
+        return self
 
 
 def _mongodb_container_fixture() -> Generator[MongoDbContainerFixture, None, None]:

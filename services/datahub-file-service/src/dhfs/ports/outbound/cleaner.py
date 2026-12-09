@@ -26,7 +26,11 @@ class S3CleanerPort(ABC):
     @abstractmethod
     async def scan_and_clean(self):
         """Get a list of all objects in the 'interrogation' bucket, then query the
-        GHGA Central API and delete the objects which that API says may be deleted.
+        GHGA Central API and delete the listed objects which that API says may be
+        deleted.
+
+        Objects whose IDs aren't UUID4s are skipped, and so is any ID in the response
+        that wasn't in the listing sent by DHFS.
 
         Raises:
         - S3CleanupError if some objects can't be deleted from the interrogation bucket.

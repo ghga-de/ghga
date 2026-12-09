@@ -95,7 +95,7 @@ The claim takes no file ID, because FIS picks the file; renew and release name i
     - 204 if no file is waiting
 - `POST /rpc/storages/{storage_alias}/uploads/{file_id}/renew`:
   - *Tell FIS that the caller is still working on a claimed file.*
-  - Sets `leased_until` to `now + LEASE_SECONDS`, and changes nothing else.
+  - Sets `leased_until` to `now + lease_duration_seconds`, and changes nothing else.
   - Applies only when the caller still holds the lease; see [Only the DHFS instance holding the file may renew or release it](#only-the-dhfs-instance-holding-the-file-may-renew-or-release-it).
   - Returns:
     - 204 on success
@@ -189,21 +189,27 @@ The name follows hexkit's terms rather than pymongo's `find_one_and_update`.
 ### The claim itself
 
 ```python
-claimed_file = await self._file_dao.update_first(
-    filter_=filter_,  # the claim query above
-    sort=["leased_until", "state_updated"],
-    changes={
-        "leased_until": now + timedelta(seconds=LEASE_SECONDS),
+# The claim query above, limited to the highest-priority box with a waiting file
+candidates = await self._interrogation_queue.get_claimable_files(
+    storage_alias=storage_alias, claim_time=now, limit=CLAIM_CANDIDATE_COUNT
+)
+file = random.choice(candidates)
+claimed_file = file.model_copy(
+    update={
+        "leased_until": now + timedelta(seconds=self._config.lease_duration_seconds),
         "leased_by": claimant_id,
         "claimed_at": now,
-        "$inc": {"times_claimed": 1},
-    },
+        "times_claimed": file.times_claimed + 1,
+    }
 )
+await self._file_dao.update(claimed_file, precondition=file.model_dump())
 ```
 
-`NoHitsFoundError` means no file is waiting, and the claim endpoint returns 204.
+An empty candidate list means no file is waiting, and the claim endpoint returns 204.
 
-The filter carries `state` and `interrogated`, and the call changes only the lease fields; [ADR-0050](../adrs/adr-0050-dhfs-instances-coordinate-through-file-leases.md#consequences) gives the reason.
+The precondition is the whole document as read, so the update fails if another claim or the outbox subscriber changed the file in between; [ADR-0050](../adrs/adr-0050-dhfs-instances-coordinate-through-file-leases.md#consequences) gives the reason.
+The claim runs inside hexkit's `race_condition_retries`: after a lost race it waits about half a second and reads again, and after three lost races it raises `FileClaimError`, which the endpoint answers with 503.
+A file stored before the lease fields existed has no `times_claimed`, which reads as 0 but does not match 0, so its precondition takes `{"$in": [0, None]}` instead.
 
 Two further rules for the claim path:
 
@@ -212,7 +218,7 @@ Two further rules for the claim path:
   A claim that bumped it would make FIS discard the genuine cancelled or archived event that follows, so `can_remove` would never be set and the object would never be cleaned up.
 - **Increment `times_claimed` at claim time, not at release.**
   An instance that is OOM-killed never releases, so a counter advanced only on release would never count a file that keeps crashing its instance.
-  The increment is the `$inc` in the same call.
+  The increment is part of the same update.
 
 ### Only the DHFS instance holding the file may renew or release it
 
@@ -232,10 +238,10 @@ FIS names `leased_by` in its warnings, so an operator can match a lease to the l
 
 ### The lease duration and renewal
 
-A lease lasts `LEASE_SECONDS`, a constant of 22 minutes in FIS, counted from the claim or from the latest renewal.
+A lease lasts `lease_duration_seconds`, a FIS setting with a default of 22 minutes, counted from the claim or from the latest renewal.
 While DHFS works on a file, a background task renews the lease every `LEASE_RENEWAL_INTERVAL_SECONDS`, a constant of 4 minutes in DHFS.
 [ADR-0050](../adrs/adr-0050-dhfs-instances-coordinate-through-file-leases.md#decision) gives the reasons for both values.
-The two constants live in different services, so comment each with a reference to the other: the lease must stay several renewal intervals long.
+The two values live in different services, so the setting's description names the DHFS renewal interval: the lease must stay several renewal intervals long.
 
 The renewal task runs from the start of a file's interrogation until just before the report:
 
@@ -265,13 +271,13 @@ Remove `fetch_new_uploads()`, since DHFS no longer calls the GET.
 
 `run_dhfs_verification` checks that FIS accepts the DHFS version with `fetch_new_uploads()`.
 Replace that call with a `CentralClient.validate_version()` method that calls the validate-version endpoint and raises `UpgradeRequiredError` on 426, so a verify run claims no file.
-Verify then calls `interrogate_file` directly on a dummy file that FIS does not know.
+Verify then runs `interrogate_new_files()` with `claim_file` patched to hand out a dummy file that FIS does not know, so the inbox check runs too.
 Patch the renew and release calls there with `AsyncMock`, as `submit_interrogation_report` already is, so verify sends no lease calls for the dummy file.
 
 ### Poll pacing
 
 `run_interrogator` sleeps out the remainder of `min_run_interval_seconds` after every round, whether or not the round did work.
-Have `interrogate_new_files()` return whether it processed a file, and sleep only when it did not ([ADR-0050](../adrs/adr-0050-dhfs-instances-coordinate-through-file-leases.md#consequences)).
+Have `interrogate_new_files()` return whether it claimed a file, whatever became of it, and sleep only when it did not ([ADR-0050](../adrs/adr-0050-dhfs-instances-coordinate-through-file-leases.md#consequences)).
 The `except Exception` round in `run_interrogator` counts as a round that processed nothing, so an unhandled error reaches the same sleep.
 
 ### Every path that ends without a report must release the file
@@ -307,7 +313,8 @@ A Data Steward uses that warning to decide whether to requeue the file through [
 
 `_requeue_file` must also set `leased_until`, `leased_by` and `claimed_at` to null, and `times_claimed` to 0.
 It already builds the new document from the event payload, which contains none of them, so this happens today by accident.
-Make it explicit, because the same accident applies to the cancelled, failed and archived branch of `process_file_upload`.
+Make it explicit, so a requeued file starts unclaimed and with its backoff reset.
+The cancelled, failed and archived branch of `process_file_upload` clears them by the same accident and needs no explicit reset, since the claim and renewal filters already exclude a file in those states.
 
 ### Configuration
 
@@ -315,23 +322,24 @@ All on FIS:
 
 | Setting | Type | Default | Purpose |
 |---|---|---|---|
+| `lease_duration_seconds` | int | 1320 | How long a claim or a renewal leases a file; at least 240, one DHFS renewal interval. |
 | `max_lease_hold_seconds` | int | 259200 | Upper bound on how long one claim can be kept alive through renewals. |
 | `claim_backoff_base_seconds` | int | 60 | First backoff after a release. |
 | `claim_backoff_cap_seconds` | int | 3600 | Upper bound on the backoff. |
 
-The lease length is a constant, not a setting ([ADR-0050](../adrs/adr-0050-dhfs-instances-coordinate-through-file-leases.md#decision)).
+Leave `lease_duration_seconds` at its default, which survives four failed renewals ([ADR-0050](../adrs/adr-0050-dhfs-instances-coordinate-through-file-leases.md#decision)).
 Set `max_lease_hold_seconds` to the longest single interrogation the team expects, since a stuck but live instance parks its file for that long.
 
 ### Known limitations
 
 | Cause | Cost | Bound |
 |---|---|---|
-| A claim response is lost after the write, or a 500 is retried | One to three files leased to no instance; the pacing change makes claims, and so lost ones, far more frequent | One lease, 22 minutes |
+| A claim response is lost after the write, or a 500 is retried | One to three files leased to no instance; the pacing change makes claims, and so lost ones, far more frequent | One lease, 22 minutes by default |
 | An instance stops or restarts mid-file: SIGTERM in a rolling update, SIGKILL, an OOM kill or a node failure | Its file waits; its multipart upload stays orphaned, as today: DHFS has no SIGTERM handler, so no `finally` runs | One lease per stopped instance, also when every instance of a hub restarts at once |
 | An interrogation hangs while its renewal task keeps running | Its file waits, since FIS cannot tell it from an instance working on a very large file | `max_lease_hold_seconds`, 72 hours by default |
 | One claim per file and immediate re-polling ([ADR-0050](../adrs/adr-0050-dhfs-instances-coordinate-through-file-leases.md#consequences)) | One claim per file instead of one GET per batch, plus one renewal every 4 minutes per working instance | One claim per file, as FIS already takes one report per file |
 | A DHFS that predates leases lists through the GET and ignores leases ([ADR-0050](../adrs/adr-0050-dhfs-instances-coordinate-through-file-leases.md#consequences)) | During a hub's rolling update, the old pod can re-encrypt a file the new pod claimed, as two instances do today | The overlap of old and new pods in that rolling update |
-| `report_success` catches a `CentralAPIError`, and DHFS stops renewing | The file waits for its lease to expire instead of the next poll | One lease, 22 minutes, up from one poll interval |
+| `report_success` catches a `CentralAPIError`, and DHFS stops renewing | The file waits for its lease to expire instead of the next poll | One lease, 22 minutes by default, up from one poll interval |
 | Between `complete_upload` and FIS accepting the report, `check_if_removable` answers `True` for the re-encrypted object | A concurrent cleanup run deletes the object; each working instance exposes one | Unbounded until the optional minimum object age in `S3Cleaner` |
 | `handle_interrogation_report` has no state guard, as today | A success report after a cancellation still publishes `interrogation_success` | Unchanged by leases; more instances make the window easier to hit |
 
@@ -363,7 +371,7 @@ Existing tests that change:
 - The verifier tests move from `fetch_new_uploads()` to `validate_version()`: `test_run_dhfs_verification_pings_central_new_uploads_endpoint` in `unit/test_verifier.py`, and the fixture in `integration/test_verifier.py` that patches it.
 
 The FIS tests of the GET stay as they are until FIS removes it: `test_list_uploads`, `test_get_files_not_yet_interrogated` and `test_list_uploads_records_spans`.
-The claim endpoint gets its own span test next to `test_list_uploads_records_spans`, expecting a `routes.claim_upload` span under the server span and a `test.findAndModify` MongoDB span.
+The claim endpoint gets its own span test next to `test_list_uploads_records_spans`, expecting a `routes.claim_upload` span under the server span, and `test.aggregate` and `test.update` MongoDB spans.
 
 New unit tests, on the `rig` fixture, with the clock frozen rather than slept through:
 

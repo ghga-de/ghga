@@ -20,10 +20,12 @@ import re
 import subprocess
 import time
 from collections.abc import Callable
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
 from fixtures.file import FileBatch
+from ghga_service_commons.utils.utc_dates import now_as_utc
 from playwright.sync_api import Locator, Page, expect
 
 from .conftest import (
@@ -45,6 +47,12 @@ scenarios("../features/202_requeue_failed_upload.feature")
 # No file content can produce this checksum, so the interrogation of the files we
 # sabotage always ends in a mismatch and DHFS reports them as failed.
 BOGUS_CHECKSUM = "0" * 64
+
+# How long the connector may take to upload a batch of files
+CONNECTOR_TIMEOUT_SECONDS = 600
+
+# Holds a seeded file in FIS until its upload is done (see `_seed_fis_file`)
+SEED_CLAIMANT_ID = "00000000-0000-4000-8000-000000000202"
 
 # Where the files under test are remembered across the scenarios of this feature.
 # The "first" one is resolved by requeueing it alone, the "second" one by deleting
@@ -176,35 +184,61 @@ def _wait_for_init_upload(
     )
 
 
-def _seed_fis_file(fixtures: JointFixture, ucs_document: dict[str, Any]) -> None:
-    """Give FIS a copy of the file with a checksum the content cannot produce.
+def _seed_fis_file(
+    fixtures: JointFixture, ucs_document: dict[str, Any]
+) -> dict[str, Any]:
+    """Give FIS a copy of the file with a checksum the content cannot produce, leased
+    to no real instance, and return the copy without the lease.
 
     FIS ignores a file upload until it reaches the inbox, and its insert is a no-op
     once the file is known, so writing the record while the upload is still being
     initiated is what makes DHFS interrogate the file against the wrong checksum.
     Seeding it after the fact would race DHFS, which polls FIS for new files.
 
-    Every other field is UCS's own, so only the checksum is made up. Requeueing the
-    file lets FIS rewrite the record from the FileUpload event, which restores the
-    real checksum and lets the second interrogation pass.
+    The lease keeps DHFS from claiming the file before its object is in the inbox,
+    which would make DHFS release it and FIS back it off for a minute. Writing the
+    returned copy once the upload is done ends the lease.
+
+    Every other field is UCS's own, so only the checksum is made up. With the box
+    filled in, the FileUpload event leaves the record alone. Requeueing the file
+    lets FIS rewrite the record from the event, which restores the real checksum
+    and lets the second interrogation pass.
     """
     document = {
         "_id": ucs_document["_id"],
         "storage_alias": ucs_document["storage_alias"],
         "bucket_id": ucs_document["bucket_id"],
+        "box_id": {"$uuid": ucs_document["box_id"]},
         "object_id": {"$uuid": ucs_document["object_id"]},
         "decrypted_sha256": BOGUS_CHECKSUM,
         "decrypted_size": ucs_document["decrypted_size"],
         "encrypted_size": ucs_document["encrypted_size"],
         "part_size": ucs_document["part_size"],
         "state": "inbox",
-        # Written as the string SMS handed us rather than a date: FIS rewrites the
-        # record when it stores the failure report, and nothing compares timestamps
-        # before then.
-        "state_updated": ucs_document["state_updated"],
+        # A date, as FIS stores it: a claim writes only if the stored file still
+        # matches the one FIS read, and a string never does, so it would fail
+        # every claim of the file.
+        "state_updated": {"$date": ucs_document["state_updated"]},
         "interrogated": False,
         "can_remove": False,
     }
+    # The lease lasts as long as the upload may take
+    lease_end = now_as_utc() + timedelta(seconds=CONNECTOR_TIMEOUT_SECONDS)
+    leased_document = {
+        **document,
+        "leased_until": {"$date": lease_end.isoformat()},
+        "leased_by": {"$uuid": SEED_CLAIMANT_ID},
+    }
+    _write_fis_file(fixtures, leased_document)
+    # A write only sets the fields it names, so ending the lease takes nulls
+    return {**document, "leased_until": None, "leased_by": None}
+
+
+def _write_fis_file(fixtures: JointFixture, document: dict[str, Any]) -> None:
+    """Set the given fields on the FIS record of a file, creating it if needed.
+
+    SMS keeps the stored fields the document doesn't name.
+    """
     fixtures.mongo.upsert_document(
         db_name=fixtures.config.fis_db_name,
         collection_name=fixtures.config.fis_files_collection,
@@ -233,6 +267,7 @@ def _run_batch_upload(
     tsv_path = write_upload_tsv(file_info, connector.config.work_dir)
     cmd = ["ghga-connector", "batch-upload", "--tsv", str(tsv_path), "--overwrite"]
     log_path = connector.config.work_dir / "requeue_upload.log"
+    seeded_documents: list[dict[str, Any]] = []
     with log_path.open("w", encoding="utf-8") as log_file:
         process = subprocess.Popen(  # nosec B607, B603
             cmd,
@@ -250,9 +285,10 @@ def _run_batch_upload(
 
             if sabotage:
                 for alias, _ in file_info:
-                    _seed_fis_file(fixtures, _wait_for_init_upload(fixtures, alias))
+                    ucs_document = _wait_for_init_upload(fixtures, alias)
+                    seeded_documents.append(_seed_fis_file(fixtures, ucs_document))
 
-            process.wait(timeout=600)
+            process.wait(timeout=CONNECTOR_TIMEOUT_SECONDS)
         except BaseException:
             process.kill()
             process.wait()
@@ -261,6 +297,10 @@ def _run_batch_upload(
     output = log_path.read_text(encoding="utf-8")
     print(output)
     assert "Successfully uploaded" in output, f"The connector failed:\n{output}"
+
+    # The objects are in the inbox now, so the leases end and DHFS may claim the files
+    for document in seeded_documents:
+        _write_fis_file(fixtures, document)
 
 
 @given(parse('the data upload box for "{storage_name}" storage is unlocked'))

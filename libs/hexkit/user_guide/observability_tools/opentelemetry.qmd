@@ -71,6 +71,8 @@ If `enable_opentelemetry` is `False`, this is a no-op and the OpenTelemetry API'
 If enabled, it sets up a `TracerProvider` carrying the service name as its resource attribute, installs the sampler and exporter described below, and finally auto-instruments every supported library that is installed (matching the extras above).
 
 Instrumentation libraries that are not installed are skipped with a `DEBUG` message, while each library that is instrumented is reported at `INFO` level — so the default log level shows exactly what ended up being traced.
+The same `DEBUG` skip applies when an instrumentation library is installed but the library it instruments is not, such as the `httpx` instrumentation of `opentelemetry-base` without `httpx2`.
+If the instrumented library is installed in a version the instrumentation does not support, it is skipped with an `ERROR` naming the installed version and the supported range.
 If an installed instrumentation library does not expose the instrumentor class hexkit expects, for instance after an incompatible upgrade, that library is skipped with a `WARNING` instead.
 
 ::: {.callout-warning}

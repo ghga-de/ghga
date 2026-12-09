@@ -20,44 +20,21 @@ import base64
 import os
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+from unittest.mock import Mock
 
 import crypt4gh.keys
+import httpx2
 import pytest
 from pydantic import SecretStr
 
-from ghga_connector.core import is_file_encrypted, read_file_parts
+from ghga_connector.core import WorkPackageClient, is_file_encrypted
 from ghga_connector.core.crypt import Crypt4GHEncryptor
+from ghga_connector.core.downloading.api_calls import DownloadClient
 from ghga_connector.core.main import decrypt_file
 from ghga_connector.core.utils import get_private_key
-from ghga_service_commons.utils.temp_files import big_temp_file
+from ghga_connector.exceptions import RangeIgnoredError
+from tests.fixtures import set_runtime_test_config  # noqa: F401
 from tests.fixtures.utils import TEST_STORAGE_ALIAS1
-
-
-@pytest.mark.parametrize("from_part", (None, 3))
-def test_read_file_parts(from_part: int | None):
-    """Test reading a full file with the `read_file_parts` function."""
-    file_size = 20 * 1024 * 1024
-    part_size = 5 * 1024 * 1024
-
-    with big_temp_file(file_size) as file:
-        # Get the expected content:
-        initial_offset = 0 if from_part is None else part_size * (from_part - 1)
-        file.seek(initial_offset)
-        expected_content = file.read()
-        file.seek(0)
-
-        # read the file in parts:
-        obtained_content = b""
-        file_parts = (
-            read_file_parts(file, part_size=part_size)  # type: ignore
-            if from_part is None
-            else read_file_parts(file, part_size=part_size, from_part=from_part)  # type: ignore
-        )
-
-        for part in file_parts:
-            obtained_content += part
-
-        assert expected_content == obtained_content
 
 
 @pytest.mark.parametrize(
@@ -128,3 +105,42 @@ async def test_encryption_decryption(
         )
 
         assert in_file.read() == out_file.read()
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        pytest.param(httpx2.Response(200, content=b"whole file"), id="whole file"),
+        pytest.param(
+            httpx2.Response(
+                206, content=b"part", headers={"Content-Range": "bytes 0-999/1000"}
+            ),
+            id="other range",
+        ),
+        pytest.param(httpx2.Response(206, content=b"part"), id="no Content-Range"),
+    ],
+)
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("set_runtime_test_config")
+async def test_part_download_rejects_other_bytes(answer: httpx2.Response):
+    """A part download fails unless the storage answers with the requested range.
+
+    LocalStack never answers with a wrong or missing Content-Range, so the
+    integration tests cannot reach these cases.
+    """
+    requests: list[httpx2.Request] = []
+
+    def storage(request: httpx2.Request) -> httpx2.Response:
+        requests.append(request)
+        return answer
+
+    async with httpx2.AsyncClient(transport=httpx2.MockTransport(storage)) as client:
+        download_client = DownloadClient(
+            client=client, work_package_client=Mock(spec=WorkPackageClient)
+        )
+        with pytest.raises(RangeIgnoredError):
+            await download_client.download_content_range(
+                url="https://storage.example/file", start=100, end=199
+            )
+
+    assert requests[0].headers["Range"] == "bytes=100-199"

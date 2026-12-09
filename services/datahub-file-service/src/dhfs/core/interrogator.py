@@ -21,9 +21,9 @@ import functools
 import io
 import logging
 import os
-from collections.abc import Callable, Generator
+from collections.abc import AsyncGenerator, Callable, Generator
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass
 from math import ceil
 from typing import Any, cast
@@ -39,6 +39,7 @@ from dhfs.adapters.outbound.http import ConnectionFailedError
 from dhfs.config import Config
 from dhfs.constants import (
     ENCRYPTION_SECRET_LENGTH,
+    LEASE_RENEWAL_INTERVAL_SECONDS,
     NONCE_LENGTH,
     SEGMENT_OVERHEAD,
     TAG_LENGTH,
@@ -89,6 +90,16 @@ class _PartContext:
         }
 
 
+@dataclass(frozen=True)
+class _ReencryptedFile:
+    """What the success report needs from a finished re-encryption."""
+
+    object_id: UUID4
+    secret: SecretBytes
+    checksums: Checksums
+    timings: PartTimings
+
+
 def _flatten_exception_group(error: BaseException) -> list[BaseException]:
     """Flatten a (possibly nested) ExceptionGroup into a list of leaf exceptions."""
     if isinstance(error, BaseExceptionGroup):
@@ -112,12 +123,13 @@ def _translate_s3_error(
 def _most_significant_error(group: BaseExceptionGroup) -> BaseException:
     """Pick the error to surface when several parts fail concurrently.
 
-    A CriticalError has to stop the whole batch and a ConclusiveError has to fail the
-    file outright, so neither may be masked by an InconclusiveError that would merely
-    schedule a retry.
+    A CriticalError has to stop the interrogation and a ConclusiveError has to fail
+    the file outright, so neither may be masked by an InconclusiveError that would
+    merely schedule a retry.
 
     An error of none of those types is wrapped as an InconclusiveError rather than
-    surfaced raw, which would escape every handler and abandon the rest of the batch.
+    surfaced raw, which would escape every handler and end the round, so DHFS would
+    wait a full poll interval before claiming the next file.
     This matches how the crypto stages already treat a failure they do not recognise:
     DHFS cannot say the file is bad, only that this attempt did not conclude, so the
     file is retried on the next run.
@@ -196,58 +208,64 @@ class Interrogator(InterrogatorPort):
         )
 
     async def interrogate_new_files(self) -> bool:
-        """Query the GHGA Central API for new files that need to be re-encrypted.
+        """Claim the next waiting file from the GHGA Central API and re-encrypt it.
 
         This method handles InterrogationError exceptions by reporting failures to the
         Central API. CantCompleteError exceptions propagate up to the caller.
 
-        Returns `True` if the Central API accepted the report of at least one file, a
-        success or a failure, and `False` if there were no files, every file was
-        inconclusive, or the Central API rejected every report. A file whose report
-        was rejected stays waiting, so the next request returns it again.
+        Returns `True` if a file was claimed, and `False` if there wasn't any file
+        waiting or the claim attempt failed.
 
         Raises:
         - CantCompleteError if an error prevents interrogation from completing (e.g., network issues, S3 unavailable).
         """
-        new_files = await self._fetch_batch()
-        if new_files is None:
+        file = await self._claim_file()
+        if file is None:
             return False
 
-        log.info("Received a batch of %i file(s) to process.", len(new_files))
+        # A CriticalError is left uncaught, so that it stops DHFS (intentionally)
+        try:
+            await self._check_file_is_in_inbox(file=file)
+            await self.interrogate_file(file)
+        except self.ConclusiveError as err:
+            reason = getattr(err, "reason", None) or "Unexpected error"
+            # Errors in .report_failure() are logged without re-raising, because
+            #  the solution to the error is simply to move on to the next file
+            if not await self.report_failure(file_id=file.id, reason=reason):
+                # Without a report, the file is only freed by a release
+                await self._release_file(file_id=file.id)
+        except self.InconclusiveError as err:
+            # This includes a refused renewal, after which the work was cancelled
+            log.warning(
+                "File %s: Unable to conclusively process file - will retry later. Reason: %s",
+                file.id,
+                err,
+            )
+            await self._release_file(file_id=file.id)
+        return True
 
-        # One file at a time. A CriticalError is left uncaught so that it abandons
-        #  the rest of the batch, which is the point of that severity.
-        concluded_a_file = False
-        for file in new_files:
-            try:
-                await self._check_file_is_in_inbox(file=file)
-                report_accepted = await self.interrogate_file(file)
-            except self.ConclusiveError as err:
-                reason = getattr(err, "reason", None) or "Unexpected error"
-                # Errors in .report_failure() are logged without re-raising, because
-                #  the solution to the error is simply to move on to the next file
-                report_accepted = await self.report_failure(
-                    file_id=file.id, reason=reason
-                )
-            except self.InconclusiveError as err:
-                log.warning(
-                    "File %s: Unable to conclusively process file - will retry later. Reason: %s",
-                    file.id,
-                    err,
-                )
-                continue
-            if report_accepted:
-                concluded_a_file = True
+    async def _release_file(self, *, file_id: UUID4) -> None:
+        """Hand the file back, so it can be claimed again after a backoff.
 
-        log.info("Finished processing current file batch.")
-        return concluded_a_file
+        Errors are logged but not raised, so they neither replace the error that
+        ended the work on the file nor stop DHFS. The file then waits out its lease.
+        """
+        try:
+            await self._central_client.release_file(file_id=file_id)
+        except Exception as err:
+            log.warning(
+                "File %s: Unable to release the file - it can be claimed again once"
+                + " its lease expires. Reason: %s",
+                file_id,
+                err,
+            )
 
     async def _check_file_is_in_inbox(self, *, file: FileUpload) -> None:
         """Verify that the file exists in the inbox before processing it.
 
         Raises:
         - InconclusiveError if the file is absent, or if S3 could not answer.
-        - CriticalError if S3 reports a problem that stops the whole batch.
+        - CriticalError if S3 reports a problem that stops DHFS.
         """
         try:
             is_in_inbox = await self._s3_client.get_is_file_in_inbox(file=file)
@@ -260,17 +278,17 @@ class Interrogator(InterrogatorPort):
                 + " found in the inbox"
             )
 
-    async def _fetch_batch(self) -> list[FileUpload] | None:
-        """Fetch the next batch of files to process.
+    async def _claim_file(self) -> FileUpload | None:
+        """Claim the next waiting file.
 
-        Returns None if the batch could not be fetched for a reason that simply calls
-        for trying again on the next run.
+        Returns None if no file is waiting, or if the claim failed for a reason that
+        simply calls for trying again on the next run.
 
         Raises:
         - CriticalError if the Central API rejects this version of DHFS.
         """
         try:
-            return await self._central_client.fetch_new_uploads()
+            return await self._central_client.claim_file()
         except CentralClientPort.UpgradeRequiredError as err:
             raise self.CriticalError(err) from err
         except ConnectionFailedError as err:
@@ -575,7 +593,7 @@ class Interrogator(InterrogatorPort):
         Raises:
         - DecryptionError if a file part cannot be decrypted.
         - InconclusiveError if a part cannot be downloaded, re-encrypted or uploaded.
-        - CriticalError if S3 reports a problem that stops the whole batch.
+        - CriticalError if S3 reports a problem that stops DHFS.
         """
         checksums = Checksums()
         file_id = file_upload.id
@@ -689,7 +707,7 @@ class Interrogator(InterrogatorPort):
         )
 
     async def interrogate_file(self, file_upload: FileUpload) -> bool:
-        """Inspect and re-encrypt a newly uploaded file.
+        """Inspect and re-encrypt a newly uploaded file, renewing its lease meanwhile.
 
         Returns whether the Central API accepted the success report.
 
@@ -697,8 +715,91 @@ class Interrogator(InterrogatorPort):
         - FileEnvelopeDecryptionError if the Crypt4GH envelope cannot be decrypted.
         - DecryptionError if a file part cannot be decrypted.
         - ChecksumMismatchError if checksums don't match expected values.
-        - CantCompleteError if an error prevents interrogation from completing.
-        - UploadCompletionError if there's an error while trying to conclude the upload.
+        - InconclusiveError if the Central API refuses to renew the lease, or if an
+            error prevents interrogation from completing.
+        - CriticalError if DHFS should stop, e.g. because the Central API rejects
+            this version of DHFS.
+        """
+        async with self._renewing_lease(file_id=file_upload.id):
+            reencrypted_file = await self._reencrypt_file(file_upload=file_upload)
+
+        # Issue report to Central API containing new encryption secret and checksums
+        log.debug(
+            "File %s: S3 ETag check passed - submitting success report.",
+            file_upload.id,
+        )
+        return await self.report_success(
+            file_id=file_upload.id,
+            bucket_id=self._interrogation_bucket_id,
+            object_id=reencrypted_file.object_id,
+            secret=reencrypted_file.secret,
+            encrypted_parts_md5=reencrypted_file.checksums.encrypted_md5,
+            encrypted_parts_sha256=reencrypted_file.checksums.encrypted_sha256,
+            encrypted_size=file_upload.encrypted_size - file_upload.offset,
+            wall_time_seconds=reencrypted_file.timings.wall_time_seconds,
+            stage_seconds=reencrypted_file.timings.stage_seconds,
+        )
+
+    @asynccontextmanager
+    async def _renewing_lease(self, *, file_id: UUID4) -> AsyncGenerator[None]:
+        """Renew the lease on the file in the background while the block runs.
+
+        A refused renewal cancels the block, triggers cleanup, and then surfaces
+        the error for the refused renewal.
+
+        Raises:
+        - InconclusiveError if the Central API refuses to renew the lease.
+        - CriticalError if the Central API rejects this version of DHFS.
+        """
+        with _collapsing_error_groups():
+            async with asyncio.TaskGroup() as task_group:
+                renewal = task_group.create_task(
+                    self._renew_lease_periodically(file_id=file_id)
+                )
+                try:
+                    yield
+                finally:
+                    renewal.cancel()
+
+    async def _renew_lease_periodically(self, *, file_id: UUID4) -> None:
+        """Renew the lease on the file every `LEASE_RENEWAL_INTERVAL_SECONDS`, until
+        cancelled.
+
+        Raises:
+        - InconclusiveError if the Central API refuses to renew the lease.
+        - CriticalError if the Central API rejects this version of DHFS.
+        """
+        while True:
+            await asyncio.sleep(LEASE_RENEWAL_INTERVAL_SECONDS)
+            try:
+                await self._central_client.renew_lease(file_id=file_id)
+            except CentralClientPort.RenewalRefusedError as err:
+                # Another instance may hold the file now, so the work has to stop
+                raise self.InconclusiveError(err) from err
+            except CentralClientPort.UpgradeRequiredError as err:
+                raise self.CriticalError(err) from err
+            except Exception as err:
+                # The lease outlasts several failed renewals, so the work goes on
+                log.warning(
+                    "File %s: Unable to renew the lease - will try again in %i"
+                    + " seconds. Reason: %s",
+                    file_id,
+                    LEASE_RENEWAL_INTERVAL_SECONDS,
+                    err,
+                )
+
+    async def _reencrypt_file(self, *, file_upload: FileUpload) -> _ReencryptedFile:
+        """Re-encrypt a newly uploaded file into the interrogation bucket.
+
+        Returns the basic information required for the successful InterrogationReport,
+        including the encryption secret, object ID, timings, and checksums.
+
+        Raises:
+        - FileEnvelopeDecryptionError if the Crypt4GH envelope cannot be decrypted.
+        - DecryptionError if a file part cannot be decrypted.
+        - ChecksumMismatchError if checksums don't match expected values.
+        - InconclusiveError if an error prevents interrogation from completing.
+        - CriticalError if an S3 error should stop DHFS.
         """
         # Extract the file encryption secret and content offset
         log.debug(
@@ -837,21 +938,11 @@ class Interrogator(InterrogatorPort):
                 + " DHFS try to process the file again. Nothing else needs to be done."
             )
 
-        # Issue report to Central API containing new encryption secret and checksums
-        log.debug(
-            "File %s: S3 ETag check passed - submitting success report.",
-            file_upload.id,
-        )
-        return await self.report_success(
-            file_id=file_upload.id,
-            bucket_id=self._interrogation_bucket_id,
+        return _ReencryptedFile(
             object_id=UUID(new_object_id),
             secret=new_secret,
-            encrypted_parts_md5=checksums.encrypted_md5,
-            encrypted_parts_sha256=checksums.encrypted_sha256,
-            encrypted_size=file_upload.encrypted_size - file_upload.offset,
-            wall_time_seconds=timings.wall_time_seconds,
-            stage_seconds=timings.stage_seconds,
+            checksums=checksums,
+            timings=timings,
         )
 
     async def _clean_up_upload(self, *, upload_id: str, object_id: str, file_id: UUID4):
@@ -943,8 +1034,9 @@ class Interrogator(InterrogatorPort):
         """Submit an InterrogationReport for an unsuccessful interrogation, and return
         whether the Central API accepted it.
 
-        Submission errors are logged but not raised so that processing of
-        remaining files in the batch is not interrupted.
+        Submission errors are logged but not raised, so that the round ends
+        normally and DHFS goes on to claim the next file. The caller releases the
+        file when the report did not reach the Central API.
         """
         report = InterrogationReport(
             file_id=file_id,
@@ -961,15 +1053,16 @@ class Interrogator(InterrogatorPort):
         except ConnectionFailedError as err:
             log.error(
                 "File %s: Unable to reach the GHGA Central API while submitting the"
-                + " file processing report. DHFS will try re-processing this file later.",
+                + " file processing report. The file will be released, so it can be"
+                + " processed again after a backoff.",
                 file_id,
                 extra={"err_msg": str(err)},
             )
         except CentralClientPort.CentralAPIError as err:
             log.error(
                 "File %s: The GHGA Central API returned an error response while"
-                + " submitting the file processing report."
-                + " DHFS will try re-processing this file later.",
+                + " submitting the file processing report. The file will be released,"
+                + " so it can be processed again after a backoff.",
                 file_id,
                 extra={"err_msg": str(err)},
             )
@@ -978,7 +1071,8 @@ class Interrogator(InterrogatorPort):
             #  to move on to the next file.
             log.error(
                 "File %s: Failed to submit file processing report to GHGA Central."
-                + " DHFS will try re-processing this file later.",
+                + " The file will be released, so it can be processed again after a"
+                + " backoff.",
                 file_id,
                 extra={"err_msg": str(err)},
             )
