@@ -64,7 +64,6 @@ ACCESS_REQUEST_FORM: dict[str, Any] = {
         "keywords": ["germline variants", "chemotherapy"],
         "lay_summary": "We look for inherited differences that change how tumours"
         " respond to chemotherapy.",
-        "reporting_consent": True,
         "purpose": "DS",
         "disease": "breast cancer (MONDO:0007254)",
         "commercial": False,

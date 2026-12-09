@@ -63,6 +63,14 @@ describe('RorService', () => {
         country: 'DE',
         countryName: 'Germany',
       },
+      {
+        id: 'https://ror.org/03a1kwz48',
+        name: 'University of Tübingen',
+        alias: '',
+        city: 'Tübingen',
+        country: 'DE',
+        countryName: 'Germany',
+      },
     ]);
   });
 

@@ -591,7 +591,6 @@ async def test_access_request_with_form_is_stored(joint_fixture: JointFixture):
                 "aims": "Some aims.",
                 "analysis": "Some analysis.",
                 "lay_summary": "Some summary.",
-                "reporting_consent": False,
                 "purpose": "HMB",
                 "commercial": False,
             },

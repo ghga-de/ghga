@@ -1,4 +1,4 @@
-<mat-form-field class="w-full">
+<mat-form-field class="w-full" subscriptSizing="dynamic">
   <mat-label>{{ label() }}</mat-label>
   <input
     #input
@@ -39,8 +39,9 @@
       Linked to ROR.
       <a appExtLink class="underline" [href]="rorId">Open the record</a>
       to check it's your institution.
+      {{ note() }}
     </mat-hint>
   } @else if (hint()) {
-    <mat-hint>{{ hint() }}</mat-hint>
+    <mat-hint>{{ hint() }} {{ note() }}</mat-hint>
   }
 </mat-form-field>

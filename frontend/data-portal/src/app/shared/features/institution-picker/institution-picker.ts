@@ -66,6 +66,9 @@ export class InstitutionPicker implements FormValueControl<Institution> {
   /** A help text for the field, shown behind a "?" button; lines starting with "- " become a list */
   help = input<readonly string[]>();
 
+  /** A note that follows the hint below the field, such as what happens to the answer */
+  note = input('');
+
   /** Validation errors from the parent form */
   errors = input<readonly ValidationError.WithOptionalFieldTree[]>([]);
 

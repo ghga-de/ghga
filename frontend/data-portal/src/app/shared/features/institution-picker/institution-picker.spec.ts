@@ -4,7 +4,7 @@
  * @license Apache-2.0
  */
 
-import { outputBinding, signal, twoWayBinding } from '@angular/core';
+import { inputBinding, outputBinding, signal, twoWayBinding } from '@angular/core';
 import { Institution, RorOrganization } from '@app/shared/models/ror';
 import { RorService } from '@app/shared/services/ror';
 import { render, screen } from '@testing-library/angular';
@@ -28,13 +28,18 @@ describe('InstitutionPicker', () => {
 
   /**
    * Render the picker with a fresh value
+   * @param note - a note to follow the hint below the field
    * @returns the rendered picker
    */
-  async function setup() {
+  async function setup(note = '') {
     value.set({ name: '', ror_id: null });
     picked.mockReset();
     return render(InstitutionPicker, {
-      bindings: [twoWayBinding('value', value), outputBinding('picked', picked)],
+      bindings: [
+        twoWayBinding('value', value),
+        outputBinding('picked', picked),
+        inputBinding('note', () => note),
+      ],
       providers: [{ provide: RorService, useValue: { search } }],
     });
   }
@@ -64,6 +69,23 @@ describe('InstitutionPicker', () => {
     expect(
       screen.getByRole('link', { name: 'Open the record (new tab)' }),
     ).toHaveAttribute('href', DKFZ.id);
+  });
+
+  it('keeps a note after the hint, also once an institution is picked', async () => {
+    search.mockReturnValue(of([DKFZ]));
+    await setup('Published.');
+    const user = userEvent.setup();
+
+    expect(
+      screen.getByText('Start typing, then pick from the list. Published.'),
+    ).toBeVisible();
+
+    await user.type(screen.getByRole('combobox'), 'Krebs');
+    await user.click(await screen.findByRole('option', { name: /German Cancer/ }));
+
+    expect(
+      screen.getByText(/to check it's your institution\. Published\./),
+    ).toBeVisible();
   });
 
   it('takes the name as typed if it is not in ROR', async () => {

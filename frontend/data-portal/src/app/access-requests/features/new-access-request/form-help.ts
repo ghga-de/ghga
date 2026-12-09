@@ -11,6 +11,8 @@
  * @returns the help texts by field name
  */
 export function fieldHelp(maxAccess: string) {
+  // Closes the help of every published field, so the three texts cannot drift apart.
+  const published = `If access is granted, GHGA publishes the project title, your institution and the lay summary, in reports or on its website. Your name and the rest of the request are not published.`;
   return {
     name: [
       `Taken from your GHGA account, so you can't change it here.`,
@@ -24,6 +26,7 @@ export function fieldHelp(maxAccess: string) {
       `The organisation you work for and carry out the project at, usually a university, university hospital or research institute. Your department goes in the next field.`,
       `Start typing and pick your institution from the list. The suggestions come from the Research Organization Registry (ROR), a public directory of research organisations. Picking from the list links your request to the ROR record and fills in city and country.`,
       `If your institution isn't listed, choose to use the name as typed. The DAC then checks the name by hand.`,
+      published,
     ],
     department: [
       `Your department, institute, clinic or research group within the institution, for example "Institute of Human Genetics".`,
@@ -55,8 +58,8 @@ export function fieldHelp(maxAccess: string) {
       `The form checks the last character, which catches most typos. If you don't have an ORCID, you can register at orcid.org or leave this empty.`,
     ],
     title: [
-      `A short, descriptive title for the project, up to 150 characters.`,
-      `If you agree to reporting further down, GHGA may name this title in its reports, so leave out confidential details.`,
+      `A short, descriptive title for the project, up to 150 characters. Leave out confidential details.`,
+      published,
     ],
     aims: [
       `What the project wants to find out, as concrete research questions or hypotheses. Numbered aims work well.`,
@@ -74,11 +77,8 @@ export function fieldHelp(maxAccess: string) {
     ],
     laySummary: [
       `A short description that someone without a scientific background can follow: what you want to find out, why it matters, and how this data helps.`,
-      `Avoid jargon and abbreviations. Three to six sentences are usually enough. If you agree to reporting below, GHGA may use this summary in its reports.`,
-    ],
-    reportingConsent: [
-      `GHGA may list the project in reports about GHGA, with its title, your institution and the lay summary, to show how the data is used. Your name and the rest of the request aren't part of this.`,
-      `Agreeing is voluntary and doesn't affect the DAC's decision.`,
+      `Avoid jargon and abbreviations. Three to six sentences are usually enough.`,
+      published,
     ],
     purpose: [
       `The main reason you need the data. Pick the option that fits best:`,
@@ -174,6 +174,11 @@ export function fieldHelp(maxAccess: string) {
     ],
   } as const;
 }
+
+/**
+ * The hint below each field whose answer GHGA publishes
+ */
+export const PUBLISHED_HINT = 'Published by GHGA if access is granted.';
 
 /**
  * Examples of answers to the free text questions, from a fictitious request

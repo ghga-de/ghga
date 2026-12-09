@@ -47,7 +47,6 @@ FULL_FORM: dict[str, Any] = {
         "keywords": ["breast cancer", "germline variants", "polygenic score"],
         "lay_summary": "We look for inherited differences that change how tumours"
         " respond to chemotherapy.",
-        "reporting_consent": True,
         "purpose": "DS",
         "purpose_details": "Replication of an earlier association study.",
         "disease": "breast cancer (MONDO:0007254)",
@@ -86,7 +85,6 @@ MINIMAL_FORM: dict[str, Any] = {
         "aims": "Some aims.",
         "analysis": "Some analysis.",
         "lay_summary": "Some summary.",
-        "reporting_consent": False,
         "purpose": "HMB",
         "commercial": False,
     },
