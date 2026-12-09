@@ -70,11 +70,11 @@ The page keeps its comments, picks, ticket cards and busy states in the artifact
 
 | Document | Holds | Written by |
 |---|---|---|
-| `data/users/<id>/c-<comment id>` | One comment: `point`, `text`, `thread` (null on a first comment, else that comment's id), `threadOwner` on a reply whose first comment is in another area, naming that area, `createdAt`; `resolved`; `askedClaude` and `askedAt`, the time of its latest ask, on a question | Its author, and the owner |
+| `data/users/<id>/c-<comment id>` | One comment: `point`, `text`, `thread` (null on a first comment, else that comment's id), `threadOwner` on a reply whose first comment is in another area, naming that area, `createdAt`; `resolved`; `askedClaude` and `askedAt`, the time of its latest ask or `null` when sending it failed, on a question | Its author, and the owner |
 | | `byClaude` on Claude's replies, which sit in the owner's area only; `quote` with `author`, `comment` and `text` on an owner's comment that quotes a teammate's; `applied`, the revision a refine applied it in | The owner, and Claude |
 | | `removed`, `removedBy` and `removedAt` on a removed first comment whose replies keep it, with its text and quote emptied | The owner |
 | `data/users/<id>/picks` | The person's pick per decision, such as `"D1": "A"` | Its person; Claude for the owner |
-| `people/<id>` | That the person has an area, so the page reads it | Its person, on their first comment or pick, and the owner on a first visit |
+| `people/<id>` | That the person has an area, so the page reads it | Its person, on their first comment or pick |
 | `tickets/<task ref>` | A ticket card, as [Ticket cards](#ticket-cards) lists | The owner, and Claude |
 | `status/refine`, `status/page` | Refine's busy state, `pending` and `sentAt`; and `version` and `publishedAt`, the version Claude last published | The owner's page, and Claude |
 | `status/owner` | The owner's id, so every viewer knows which area is the owner's | The owner's page, on a first visit |

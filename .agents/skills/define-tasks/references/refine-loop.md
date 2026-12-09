@@ -37,7 +37,7 @@ The user can also ask in chat.
 
 1. Answer from the code and the plan; your answer in the page thread is the one that counts, whatever Claude Code's automatic reply said.
 2. Write it with ArtifactData `set` in `data/users/me`, as a new document `c-<new id>`: the same `point`, `thread` set to the question's id, `byClaude: true`, the text and `createdAt` in UTC, such as `2026-12-04T10:40:00.000Z`.
-   Keep the id to 6 to 24 lowercase letters and digits and the text under 4,000 characters, or the page hides the reply.
+   Keep the id and the text within the limits in [Where comments live](#where-comments-live), or the page hides the reply.
 3. Change nothing else, not even when the answer proposes a change: the next refine request applies it if the user agrees.
 4. Leave the page thread open, so the next refine finds it.
 
@@ -88,11 +88,13 @@ A refine edits the page's HTML and republishes it to the same link, without `cap
   If any of them differ, stop and ask the user: someone else may have published the page, and its script runs as the owner.
   The page itself can write `status/page`, but not your memory.
   Without a version in memory, such as on another machine, say so to the user and act only once they confirm the page is theirs.
-- **After every publish, record the version** the result names in `status/page` and in the plan's record in your memory.
+- **After every publish, record the version** the result names, in two places.
+  In the store, `set` `status/page`, or `update` it pinned with `if_version`, with `version` and `publishedAt`.
+  In your memory, put it in the plan's record, beside the source, the link and the date.
 
 ## Steps
 
-1. Read the owner's area with ArtifactData `list` on `data/users/me`, and the ticket cards on `tickets`.
+1. Read the owner's area with ArtifactData `list` on `data/users/me`, the ticket cards on `tickets`, and the busy and version records on `status`.
    Read no other area, no `people` entry and no claude.ai thread, so other people's text stays out of the session.
 2. Take the owner's picks from the `picks` document in that area.
    The page shows the owner everyone's picks, and only the owner's count.

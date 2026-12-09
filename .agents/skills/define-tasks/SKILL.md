@@ -34,8 +34,7 @@ How to read one, and what each of its states becomes on the page, is in [referen
   Sharing is the user's decision, made in the page's Share menu on claude.ai.
 - **Contributor, added by name, is the one level to recommend.**
   Never recommend Editor, Owner, a channel or project, a public link or organization-wide access.
-  Give the reasons and the risks from [the sharing note](references/sharing-note.md), word for word.
-- **Check the source first**, and answer every sharing question from the sharing note.
+  Check the source first, then answer every sharing question from [the sharing note](references/sharing-note.md), giving its reasons and risks word for word.
 
 ## Steps
 
@@ -87,13 +86,10 @@ An existing plan is read back with the Artifact tool and republished to its link
      {"comments": {}, "db": {"rules": [{"path": "people", "read": "view", "write": "owner"}, {"path": "people/{self}", "write": "interact"}, {"path": "data/users", "read": "view", "write": "owner"}, {"path": "data/users/{self}", "write": "interact"}, {"path": "status", "read": "view", "write": "owner"}, {"path": "tickets", "read": "view", "write": "owner"}]}, "user": {"scopes": ["profile"]}}
      ```
 
-   - **After every publish, record the version** the result names in two places.
-     In the store: ArtifactData `set`, or `update` pinned with `if_version`, of `status/page` with `version` and `publishedAt`.
-     In your memory: the version, in the plan's record from the next bullet, which no page can write.
-     A refine checks both before acting, as [references/refine-loop.md](references/refine-loop.md#the-page-source) says.
+   - **After every publish, record the version** in the store and in your memory, as [references/refine-loop.md](references/refine-loop.md#the-page-source) says.
    - **Keep the sharing note in memory.**
      Copy [references/sharing-note.md](references/sharing-note.md) word for word into your memory directory as `sharing-define-tasks-plans.md`, with `cmp -s` first so that an identical note stays as it is.
-     If `MEMORY.md` lacks a line for it, add one in its index form: the title "Sharing define-tasks plans" linked to the file, then "share at Contributor, by name; never Editor, Owner or a link".
+     If `MEMORY.md` lacks a line for it, add one in its index form: the title "Sharing define-tasks plans" linked to the file, then the note's `description`.
      Record the source, the plan's link, the date and the page's version in your memory too, so a later session finds the plan faster.
      Without a memory directory, skip this.
 10. **Create the ticket cards**, one per task, as [references/page.md](references/page.md#ticket-cards) says.

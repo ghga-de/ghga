@@ -397,7 +397,6 @@ tr.thread-row > td { background: var(--bg); padding-top: 0.25rem; }
 
 /* The owner's actions on comments, removed comments, and everyone's picks */
 .msg-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.9rem; margin-top: 0.35rem; }
-.msg-actions .btn-link:disabled { color: var(--muted); text-decoration: none; cursor: default; }
 .msg-actions.confirm { padding: 0.45rem 0.6rem; background: var(--accent-soft); border-radius: 5px; font-size: var(--step--1); }
 .confirm-text { flex: 1 1 16rem; min-width: 0; }
 .removed-note { font-style: italic; color: var(--muted); }
@@ -1008,11 +1007,12 @@ dl.facts dd { margin: 0; }
   function statusEl(d) { return document.getElementById("status-" + d.toLowerCase()); }
   function note(d, text) { statusEl(d).querySelector(".pick-note").textContent = text; }
 
+  // The radios never change, so each decision's options are read once
+  var OPTIONS = {};
   function validOption(d, value) {
     if (typeof value !== "string") return null;
-    var radios = document.querySelectorAll('input[name="pick-' + d + '"]');
-    for (var i = 0; i < radios.length; i++) if (radios[i].value === value) return value;
-    return null;
+    if (!OPTIONS[d]) OPTIONS[d] = Array.prototype.map.call(document.querySelectorAll('input[name="pick-' + d + '"]'), function (r) { return r.value; });
+    return OPTIONS[d].indexOf(value) !== -1 ? value : null;
   }
 
   function renderPicks() {
@@ -1093,13 +1093,14 @@ dl.facts dd { margin: 0; }
         DECISIONS.forEach(function (d) { statusEl(d).querySelector(".pick-text").textContent = ""; });
         return;
       }
-      try { prefRef = db.doc("data/users/" + uid + "/picks"); } catch (e) { return; }
+      var prefPath = AREA + uid + "/picks";
+      try { prefRef = db.doc(prefPath); } catch (e) { return; }
       document.documentElement.classList.add("can-pick");
       prefRef.onSnapshot(function (snap) {
         // A cached first snapshot without the document says nothing yet
         if (!snap.exists && snap.metadata && snap.metadata.fromCache) return;
         prefExists = snap.exists;
-        var data = settledBody("data/users/" + uid + "/picks", snap) || {};
+        var data = settledBody(prefPath, snap) || {};
         DECISIONS.forEach(function (d) { if (!pendingPicks[d]) picks[d] = validOption(d, data[d]); });
         renderPicks();
       }, function () {
@@ -1193,7 +1194,7 @@ dl.facts dd { margin: 0; }
       sending = false;
       refinePending = null;
       document.getElementById("refine-spinner").hidden = true;
-      if (status) status.set({ pending: false }).catch(function () {});
+      status.set({ pending: false }).catch(function () {});
       refineState.textContent = sendError(err);
       refineBtn.disabled = !!err && err.code === "forbidden";
     });
@@ -1226,6 +1227,7 @@ dl.facts dd { margin: 0; }
   var people = [];
   var listing = null;
   var names = {};
+  var askedNames = {};
   var panels = {};
   var writing = false;
   var askTimer = null;
@@ -1273,7 +1275,8 @@ dl.facts dd { margin: 0; }
           threadOwner: typeof d.threadOwner === "string" && d.threadOwner !== owner ? d.threadOwner : null,
           byClaude: d.byClaude === true && owner === ownerId,
           askedClaude: d.askedClaude === true && owner === ownerId,
-          askedAt: typeof d.askedAt === "string" ? d.askedAt : "",
+          // null marks a question whose send failed; without the field it dates from createdAt
+          askedAt: d.askedAt === null ? null : typeof d.askedAt === "string" ? d.askedAt : "",
           createdAt: typeof d.createdAt === "string" ? d.createdAt : "",
           resolved: d.resolved === true,
           removed: removed,
@@ -1286,8 +1289,9 @@ dl.facts dd { margin: 0; }
     return list.sort(byTime);
   }
 
+  // In time order, since readComments sorts before indexComments builds the lists
   function liveReplies(root) {
-    return (commentIndex.replies[keyOf(root)] || []).slice();
+    return commentIndex.replies[keyOf(root)] || [];
   }
 
   // Built once per refresh, so lookups during a render need no scan
@@ -1305,11 +1309,11 @@ dl.facts dd { margin: 0; }
   function ms(at) { var t = Date.parse(at); return isNaN(t) ? 0 : t; }
   function byTime(a, b) { return ms(a.createdAt) - ms(b.createdAt); }
   // A request the page still shows as on its way to Claude
-  function fresh(at) { return Date.now() - ms(at) < STALE_MS; }
+  function fresh(at, limit) { return Date.now() - ms(at) < (limit || STALE_MS); }
 
   // A removed first comment stays only while it has replies, as a "Comment removed" line
   function threadsOf(roots) {
-    return roots.map(function (root) { return { root: root, replies: liveReplies(root).sort(byTime) }; })
+    return roots.map(function (root) { return { root: root, replies: liveReplies(root) }; })
       .filter(function (t) { return !t.root.removed || t.replies.length > 0; });
   }
 
@@ -1356,26 +1360,23 @@ dl.facts dd { margin: 0; }
     return c && !c.removed && c.owner !== ownerId ? { author: c.owner, comment: c.id, text: c.text } : null;
   }
 
-  function confirmRow(row, text, buttons) {
-    row.className = "msg-actions confirm";
-    row.appendChild(el("span", "confirm-text", text));
-    buttons.forEach(function (b, i) { row.appendChild(button(i ? "btn-link" : "btn-secondary", b[0], b[1])); });
-    row.appendChild(button("btn-link", "Cancel", "confirm-cancel"));
-    return row;
-  }
+  // A first comment with replies keeps a "Comment removed" line, so the replies stay in place
+  function keepsOnRemove(c) { return !c.thread && liveReplies(c).length > 0; }
 
   // The owner's actions on a comment: quote a teammate's into a comment of the owner's, which is
   // all a refine reads, and remove any comment after a confirmation on the page itself
   function ownerActions(c, p) {
     var row = el("div", "msg-actions");
-    var asked = p && p.confirm && p.confirm.key === keyOf(c) ? p.confirm.kind : null;
-    if (asked === "remove") {
-      var kept = !c.thread && liveReplies(c).length > 0;
-      return confirmRow(row, "Remove this comment for everyone?" +
-        (kept ? " Its replies stay under a “Comment removed” line." : "") +
-        " The plan and its “What changed” list keep only the outcome, not the discussion.", [["Remove", "remove-confirm"]]);
+    if (p && p.removing === keyOf(c)) {
+      row.className = "msg-actions confirm";
+      row.appendChild(el("span", "confirm-text", "Remove this comment for everyone?" +
+        (keepsOnRemove(c) ? " Its replies stay under a “Comment removed” line." : "") +
+        " The plan and its “What changed” list keep only the outcome, not the discussion."));
+      row.appendChild(button("btn-secondary", "Remove", "remove-confirm"));
+      row.appendChild(button("btn-link", "Cancel", "confirm-cancel"));
+      return row;
     }
-    if (c.owner !== viewerId && !c.byClaude) {
+    if (quoteOf(c)) {
       var quote = button("btn-link", "Quote", "quote");
       quote.title = "Start a comment of yours with this text, so a refine applies it";
       row.appendChild(quote);
@@ -1389,7 +1390,8 @@ dl.facts dd { margin: 0; }
     var by = el("p", "");
     by.appendChild(el("span", "quote-by", (names[q.author] || "A teammate") + " wrote"));
     var now = byKey(q.author + "/" + q.comment);
-    if (!now || now.removed || now.text !== q.text) by.appendChild(document.createTextNode(now && !now.removed ? " · edited since" : " · since removed"));
+    var gone = !now || now.removed;
+    if (gone || now.text !== q.text) by.appendChild(document.createTextNode(gone ? " · since removed" : " · edited since"));
     box.appendChild(by);
     box.appendChild(el("p", "", q.text));
     return box;
@@ -1422,20 +1424,20 @@ dl.facts dd { margin: 0; }
   // Claude answers in the asker's own area, which no other viewer can write. Any such
   // reply ends the wait: a reply follows its question, whatever the two clocks say.
   function unanswered(root) {
-    return root.askedClaude && !pageComments.some(function (c) {
-      return rootKeyOf(c) === keyOf(root) && c.byClaude && c.owner === root.owner;
-    });
+    return root.askedClaude && !liveReplies(root).some(function (c) { return c.byClaude; });
   }
 
-  // A question waits for its answer from its latest ask
+  // A question waits for its answer from its latest ask, unless its send failed
   function askPending(root) {
-    return unanswered(root) && Date.now() - ms(root.askedAt || root.createdAt) < ASK_MS;
+    return unanswered(root) && root.askedAt !== null && fresh(root.askedAt || root.createdAt, ASK_MS);
   }
 
   function askLate(root) { return unanswered(root) && !askPending(root); }
 
-  function askAgainEl() {
-    var line = el("p", "ask-late", "No answer yet. Is the Claude session watching this plan still responding? Then keep waiting; otherwise, ask again. ");
+  function askAgainEl(root) {
+    var line = el("p", "ask-late", root.askedAt === null
+      ? "This question did not reach Claude. "
+      : "No answer yet. Is the Claude session watching this plan still responding? Then keep waiting; otherwise, ask again. ");
     line.appendChild(button("btn-link", "Ask again", "ask-again"));
     return line;
   }
@@ -1454,7 +1456,7 @@ dl.facts dd { margin: 0; }
     art.setAttribute("data-thread", keyOf(t.root));
     [t.root].concat(t.replies).forEach(function (c, i) { art.appendChild(messageEl(c, i > 0, p)); });
     if (askPending(t.root)) art.appendChild(workingEl("Claude is answering…"));
-    else if (viewerIsOwner && claudeComments && !t.root.resolved && askLate(t.root)) art.appendChild(askAgainEl());
+    else if (viewerIsOwner && claudeComments && !t.root.resolved && askLate(t.root)) art.appendChild(askAgainEl(t.root));
     if (canWrite) {
       var actions = el("div", "thread-actions");
       actions.appendChild(button("btn-link", "Reply", "reply"));
@@ -1505,7 +1507,7 @@ dl.facts dd { margin: 0; }
     }
     var target = p.replyTo && p.list.querySelector('[data-thread="' + CSS.escape(p.replyTo) + '"]');
     if (target) target.appendChild(p.replyForm);
-    else { p.replyTo = null; p.replyForm.hidden = true; if (p.quotes.reply) setQuote(p, "reply", null); }
+    else closeReply(p);
     p.newForm.hidden = !canWrite;
     var ask = p.newForm.querySelector('[value="claude"]');
     var busy = threads.some(function (t) { return askPending(t.root); });
@@ -1517,6 +1519,7 @@ dl.facts dd { margin: 0; }
     updateBadges();
     Object.keys(panels).forEach(renderPanel);
     renderOverview();
+    renderPickLines();
   }
 
   // Overview: every thread on the page, in page order, each linking to its point
@@ -1614,12 +1617,15 @@ dl.facts dd { margin: 0; }
   function refreshNames() {
     var ids = Object.keys(areaDocs);
     pageComments.forEach(function (c) { if (c.quote) ids.push(c.quote.author); });
-    ids = ids.filter(function (id, i, all) { return id && all.indexOf(id) === i && !(id in names); });
+    ids = ids.filter(function (id, i, all) { return id && all.indexOf(id) === i && !(id in names) && !askedNames[id]; });
     if (!ids.length || !viewer) return;
+    // Asked once per id, though every snapshot refreshes before the answer arrives
+    ids.forEach(function (id) { askedNames[id] = true; });
     viewer.profiles(ids).then(function (profiles) {
       ids.forEach(function (id) { names[id] = (profiles[id] && profiles[id].name) || ""; });
       renderAll();
-      renderPickLines();
+    }, function () {
+      ids.forEach(function (id) { delete askedNames[id]; });
     });
   }
 
@@ -1646,8 +1652,8 @@ dl.facts dd { margin: 0; }
     return "Not saved. Try again.";
   }
 
-  // The owner's area holds Claude's replies, so every viewer must find it: each person
-  // lists their own area with their first comment, and the owner on their first visit
+  // Each person lists their own area with their first comment or pick; status/owner
+  // names the owner's area, which holds Claude's replies, to every viewer
   function ensureListed() {
     if (people.indexOf(viewerId) !== -1) return Promise.resolve();
     if (!listing) {
@@ -1666,8 +1672,8 @@ dl.facts dd { margin: 0; }
       note("Saved and sent to Claude; the answer appears in this thread.");
     }, function (err) {
       note("Saved. " + sendError(err));
-      // Nothing is on its way, so the thread must not wait for an answer
-      commentRef(viewerId, id).update({ askedClaude: false }).catch(function () {});
+      // Nothing is on its way, so the thread offers to ask again instead of waiting
+      commentRef(viewerId, id).update({ askedAt: null }).catch(function () {});
     });
   }
 
@@ -1695,10 +1701,11 @@ dl.facts dd { margin: 0; }
     ensureListed().then(function () { return commentRef(viewerId, id).set(item); }).then(function () {
       writing = false;
       textarea.value = "";
-      if (panels[ref]) setQuote(panels[ref], threadId ? "reply" : "comment", null);
+      var p = panels[ref];
+      if (p && threadId) closeReply(p);
+      else if (p) setQuote(p, "comment", null);
       if (toClaude) askClaude(ref, id, text, note);
       else note("");
-      if (threadId && panels[ref]) { panels[ref].replyTo = null; panels[ref].replyForm.hidden = true; }
     }, function (err) {
       writing = false;
       note(writeError(err));
@@ -1711,14 +1718,14 @@ dl.facts dd { margin: 0; }
     if (!viewerIsOwner || writing) return;
     writing = true;
     var write;
-    if (!c.thread && liveReplies(c).length) {
+    if (keepsOnRemove(c)) {
       // The page shows a removed comment without its quote, so the quote goes too
       write = commentRef(c.owner, c.id).update({ text: "", quote: null, removed: true, removedBy: viewerId, removedAt: new Date().toISOString() });
     } else {
       var root = rootOf(c);
       write = commentRef(c.owner, c.id).delete().then(function () {
-        var rest = root ? liveReplies(root).filter(function (r) { return keyOf(r) !== keyOf(c); }) : [];
-        if (root && root.removed && !rest.length) return commentRef(root.owner, root.id).delete();
+        // c was the last reply under a removed first comment
+        if (root && root.removed && liveReplies(root).length === 1) return commentRef(root.owner, root.id).delete();
       });
     }
     write.then(function () { writing = false; note(""); }, function (err) {
@@ -1746,6 +1753,12 @@ dl.facts dd { margin: 0; }
 
   // Each form shows the quote it will carry, with a way to drop it: a new comment's from
   // Quote, a reply's from the teammate's first comment it answers
+  function closeReply(p) {
+    p.replyTo = null;
+    p.replyForm.hidden = true;
+    if (p.quotes.reply) setQuote(p, "reply", null);
+  }
+
   function setQuote(p, form, quote) {
     p.quotes[form] = quote;
     var slot = (form === "reply" ? p.replyForm : p.newForm).querySelector(".quote-slot");
@@ -1780,7 +1793,7 @@ dl.facts dd { margin: 0; }
     var p = panels[ref] = {
       host: host, panel: panel, list: panel.querySelector(".thread-list"),
       replyForm: panel.querySelector(".reply-form"), newForm: panel.querySelector(".new-form"),
-      replyTo: null, showResolved: false, confirm: null, quotes: { comment: null, reply: null }
+      replyTo: null, showResolved: false, removing: null, quotes: { comment: null, reply: null }
     };
     var newNote = function (t) { p.newForm.querySelector(".form-note").textContent = t; };
     var replyNote = function (t) { p.replyForm.querySelector(".form-note").textContent = t; };
@@ -1794,7 +1807,7 @@ dl.facts dd { margin: 0; }
     });
     panel.addEventListener("click", function (ev) {
       var act = ev.target.getAttribute && ev.target.getAttribute("data-act");
-      if (act === "cancel-reply") { p.replyTo = null; p.replyForm.hidden = true; setQuote(p, "reply", null); return; }
+      if (act === "cancel-reply") { closeReply(p); return; }
       if (act === "drop-quote") { setQuote(p, ev.target.closest(".reply-form") ? "reply" : "comment", null); return; }
       var item = ev.target.closest && ev.target.closest("[data-comment]");
       var c = item && byKey(item.getAttribute("data-comment"));
@@ -1804,7 +1817,7 @@ dl.facts dd { margin: 0; }
         return;
       }
       if (c && (act === "remove" || act === "remove-confirm" || act === "confirm-cancel")) {
-        p.confirm = act === "remove" ? { key: keyOf(c), kind: "remove" } : null;
+        p.removing = act === "remove" ? keyOf(c) : null;
         renderPanel(ref);
         if (act === "remove-confirm") removeComment(c, newNote);
         return;
@@ -2186,14 +2199,13 @@ dl.facts dd { margin: 0; }
             .catch(function () { ownerRecording = false; });
         }
         if (ownerId) watchArea(ownerId);
-        refresh();
+        scheduleRefresh();
       }, function () {});
       if (viewerId) watchArea(viewerId);
       store.collection("people").limit(200).onSnapshot(function (snap) {
         people = snap.docs.map(function (doc) { return doc.id; });
         people.forEach(watchArea);
-        if (viewerIsOwner && viewerId && !(snap.metadata && snap.metadata.fromCache)) ensureListed().catch(function () {});
-        refresh();
+        scheduleRefresh();
       }, function () {});
     });
   }, function () {});
@@ -2204,19 +2216,31 @@ dl.facts dd { margin: 0; }
       var docs = {};
       snap.docs.forEach(function (doc) { docs[doc.id] = settledBody(AREA + id + "/" + doc.id, doc, snap.metadata) || {}; });
       areaDocs[id] = docs;
-      refresh();
+      scheduleRefresh();
     }, function () {});
   }
+
+  // Snapshots arrive in bursts, up to one per area on load, so they share one refresh per frame
+  var refreshQueued = false;
+  function scheduleRefresh() {
+    if (refreshQueued) return;
+    refreshQueued = true;
+    requestAnimationFrame(function () { refreshQueued = false; refresh(); });
+  }
+
+  function questionWaiting() { return pageComments.some(askPending); }
 
   function refresh() {
     pageComments = readComments();
     commentIndex = indexComments(pageComments);
-    if (!askTimer && pageComments.some(function (c) { return c.askedClaude; })) {
-      // Re-render now and then, so an ask past its time limit frees its button again
-      askTimer = setInterval(function () { if (!document.hidden) renderAll(); }, 60000);
+    if (!askTimer && questionWaiting()) {
+      // Re-render now and then while a question waits, so its button frees when the wait ends
+      askTimer = setInterval(function () {
+        if (!document.hidden) renderAll();
+        if (!questionWaiting()) { clearInterval(askTimer); askTimer = null; }
+      }, 60000);
     }
     renderAll();
-    renderPickLines();
     refreshNames();
   }
 
