@@ -45,6 +45,12 @@ export interface RorItem {
   locations?: {
     geonames_details?: { name?: string; country_code?: string; country_name?: string };
   }[];
+  /** The kinds of organization this is, such as "education", "facility" or "company" */
+  types?: string[];
+  /** The related organizations, such as the institutes and hospitals of a university */
+  relationships?: unknown[];
+  /** The identifiers of the organization in other registries, such as ISNI or Wikidata */
+  external_ids?: unknown[];
 }
 
 /**
