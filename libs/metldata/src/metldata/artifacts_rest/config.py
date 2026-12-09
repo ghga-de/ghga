@@ -35,10 +35,19 @@ class RSAuthConfig(AuthConfig):
         + " (RS's work_order_signing_key), not the GHGA internal public key.",
         examples=['{"crv": "P-256", "kty": "EC", "x": "...", "y": "..."}'],
     )
+    auth_algs: list[str] = Field(
+        default=["ES256"],
+        description="A list of all algorithms RS may sign work order tokens with.",
+    )
     auth_check_claims: dict[str, Any] = Field(
         default=dict.fromkeys(["iat", "exp"]),
         description="A dict of the claims to verify on work order tokens of RS."
         + " Without 'exp' here, expired tokens are accepted.",
+    )
+    auth_map_claims: dict[str, str] = Field(
+        default={},
+        description="A mapping of claims of RS's work order tokens to attributes"
+        + " of the work order.",
     )
 
 

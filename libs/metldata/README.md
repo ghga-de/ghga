@@ -581,14 +581,14 @@ The service requires the following configuration parameters:
     "{\"crv\": \"P-256\", \"kty\": \"EC\", \"x\": \"...\", \"y\": \"...\"}"
     ```
 
-  - <a id="%24defs/RSAuthConfig/properties/auth_algs"></a>**`auth_algs`** *(array)*: A list of all algorithms used for signing GHGA internal tokens.
+  - <a id="%24defs/RSAuthConfig/properties/auth_algs"></a>**`auth_algs`** *(array)*: A list of all algorithms RS may sign work order tokens with.
     Default: `["ES256"]`.
     - <a id="%24defs/RSAuthConfig/properties/auth_algs/items"></a>**Items** *(string)*
   - <a id="%24defs/RSAuthConfig/properties/auth_check_claims"></a>**`auth_check_claims`** *(object)*: A dict of the claims to verify on work order tokens of RS.
     Without 'exp' here, expired tokens are accepted.
     Can contain additional properties.
     Default: `{"iat": null, "exp": null}`.
-  - <a id="%24defs/RSAuthConfig/properties/auth_map_claims"></a>**`auth_map_claims`** *(object)*: A mapping of claims to attributes in the GHGA auth context.
+  - <a id="%24defs/RSAuthConfig/properties/auth_map_claims"></a>**`auth_map_claims`** *(object)*: A mapping of claims of RS's work order tokens to attributes of the work order.
     Can contain additional properties.
     Default: `{}`.
     - <a id="%24defs/RSAuthConfig/properties/auth_map_claims/additionalProperties"></a>**Additional properties** *(string)*

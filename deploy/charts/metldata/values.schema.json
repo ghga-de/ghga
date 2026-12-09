@@ -114,7 +114,7 @@
           "default": [
             "ES256"
           ],
-          "description": "A list of all algorithms used for signing GHGA internal tokens.",
+          "description": "A list of all algorithms RS may sign work order tokens with.",
           "items": {
             "type": "string"
           },
@@ -136,7 +136,7 @@
             "type": "string"
           },
           "default": {},
-          "description": "A mapping of claims to attributes in the GHGA auth context.",
+          "description": "A mapping of claims of RS's work order tokens to attributes of the work order.",
           "title": "Auth Map Claims",
           "type": "object"
         }
