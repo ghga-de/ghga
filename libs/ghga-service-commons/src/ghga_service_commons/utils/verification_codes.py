@@ -13,11 +13,11 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Module that provides secret vericication codes."""
+"""Secret verification codes, and their salted hashes for storage."""
 
 import hashlib
+import hmac
 import os
-import random
 import secrets
 import string
 
@@ -53,7 +53,7 @@ def generate_code(size: int = CODE_SIZE) -> str:
         append(choice(CODE_DIGITS))
     for _ in range(size - num_digits - num_letters):
         append(choice(CODE_CHARS))
-    random.shuffle(code_chars)
+    secrets.SystemRandom().shuffle(code_chars)
     return "".join(code_chars)
 
 
@@ -68,7 +68,7 @@ def _hash_verification_code_with_salt(code: str, salt: str) -> str:
     return hashlib.sha256(salted_code.encode()).hexdigest()
 
 
-def hash_code(code: str, salt_size=SALT_SIZE) -> str:
+def hash_code(code: str, salt_size: int = SALT_SIZE) -> str:
     """Hash a verification code with a random salt."""
     code = code.upper()  # make sure the code uses only upper case
     salt = _generate_salt(salt_size)
@@ -76,8 +76,9 @@ def hash_code(code: str, salt_size=SALT_SIZE) -> str:
     return salt + hash
 
 
-def validate_code(code: str, hash_with_salt: str, salt_size=SALT_SIZE) -> bool:
+def validate_code(code: str, hash_with_salt: str, salt_size: int = SALT_SIZE) -> bool:
     """Validate a verification code against a stored hash with salt."""
     code = code.upper()  # allow users to enter lower case letters instead of upper case
     salt, hash = hash_with_salt[:salt_size], hash_with_salt[salt_size:]
-    return hash == _hash_verification_code_with_salt(code, salt)
+    # a constant-time comparison does not leak how many leading characters match
+    return hmac.compare_digest(hash, _hash_verification_code_with_salt(code, salt))

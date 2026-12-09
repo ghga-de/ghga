@@ -101,6 +101,7 @@ def test_old_event_validates():
     assert details.iva_type is details.iva_value is None
     assert details.form is None
     assert details.request_text == "Please grant access."
+    assert details.contact_email is details.contact_email_verified_at is None
 
 
 def test_request_text_is_optional():
@@ -109,6 +110,23 @@ def test_request_text_is_optional():
     del payload["request_text"]
     details = AccessRequestDetails.model_validate(payload)
     assert details.request_text == ""
+
+
+def test_verified_contact_email_round_trips():
+    """A contact email with its verification date validates and serializes back."""
+    payload = deepcopy(OLD_PAYLOAD)
+    payload.update(
+        contact_email="requester@example.org",
+        contact_email_verified_at="2026-11-30T12:34:56Z",
+    )
+    details = AccessRequestDetails.model_validate(payload)
+    assert details.contact_email == "requester@example.org"
+    assert details.contact_email_verified_at == datetime(
+        2026, 11, 30, 12, 34, 56, tzinfo=UTC
+    )
+
+    dumped = details.model_dump(mode="json")
+    assert AccessRequestDetails.model_validate(dumped) == details
 
 
 def test_event_with_form_round_trips():

@@ -18,7 +18,7 @@
 
 import pytest
 
-from auth_service.user_registry.core.verification_codes import (
+from ghga_service_commons.utils.verification_codes import (
     generate_code,
     hash_code,
     validate_code,
