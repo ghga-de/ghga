@@ -21,7 +21,7 @@ from typing import Any
 import httpx2
 import pytest
 from fastapi import FastAPI
-from jwcrypto import jwk
+from jwcrypto import jwk, jwt
 
 from ghga_service_commons.api.testing import AsyncTestClient
 from ghga_service_commons.utils.jwt_helpers import (
@@ -336,6 +336,32 @@ async def test_query_file_governance_unauthorized(
             "/file-governance/query",
             json={"file_accessions": ["GHGAF00000000000001"]},
             headers=headers,
+        )
+
+    # The query is rejected as unauthenticated:
+    assert response.status_code == 401
+
+
+async def test_query_file_governance_token_without_expiry(mongodb: MongoDbFixture):
+    """Test that a work order token of RS without an expiry gives a 401, since
+    without the `exp` check an expired token would pass.
+    """
+    # Sign a token for this query that has no `exp` claim:
+    token = jwt.JWT(
+        header={"alg": "ES256"},
+        claims={
+            "work_type": "query_file_governance",
+            "iat": int(now_as_utc().timestamp()),
+        },
+    )
+    token.make_signed_token(RS_SIGNING_KEY)
+
+    # Query with that token:
+    async with await get_example_app_client(dao_factory=mongodb.dao_factory) as client:
+        response = await client.post(
+            "/file-governance/query",
+            json={"file_accessions": ["GHGAF00000000000001"]},
+            headers={"Authorization": f"Bearer {token.serialize()}"},
         )
 
     # The query is rejected as unauthenticated:
