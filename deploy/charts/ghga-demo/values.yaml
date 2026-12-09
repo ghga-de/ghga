@@ -536,8 +536,8 @@ metldata:
     service_instance_id: "1"
     kafka_servers: ["ghga-kafka:9092"]
     mongo_dsn: mongodb://ghga-mongodb:27017
-    # the artifact model is generated per deployment (compose:
-    # create_metldata_yaml.sh) — real content lands with the testbed migration
+    # metldata does not start with this empty model: `just up` and `just testbed-up`
+    # replace it with values-artifacts.yaml, which `just testbed-artifacts` generates
     artifact_infos: []
 
 # ---- access / metadata / notification path ----------------------------------------------
