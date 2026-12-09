@@ -15,6 +15,12 @@ auth_check_claims:
 auth_key: '{}'
 auth_map_claims: {}
 auto_reload: true
+contact_email_code_max_attempts: 5
+contact_email_code_topic: contact-email-codes
+contact_email_code_type: contact_email_code
+contact_email_code_valid_minutes: 60
+contact_email_codes_per_day: 5
+contact_email_valid_days: 365
 cors_allow_credentials: false
 cors_allowed_headers: []
 cors_allowed_methods: []

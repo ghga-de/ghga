@@ -28,11 +28,17 @@ from hexkit.protocols.daopub import DaoPublisher
 __all__ = [
     "AccessRequestDaoPort",
     "DatasetDaoPort",
+    "PendingContactEmailCodeDaoPort",
     "PreconditionFailedError",
     "ResourceNotFoundError",
+    "SentContactEmailCodeDaoPort",
+    "VerifiedContactEmailDaoPort",
     "race_condition_retries",
 ]
 
 # ports described by type aliases:
 AccessRequestDaoPort = DaoPublisher[models.AccessRequest]
 DatasetDaoPort = Dao[models.Dataset]
+VerifiedContactEmailDaoPort = Dao[models.VerifiedContactEmail]
+PendingContactEmailCodeDaoPort = Dao[models.PendingContactEmailCode]
+SentContactEmailCodeDaoPort = Dao[models.SentContactEmailCode]

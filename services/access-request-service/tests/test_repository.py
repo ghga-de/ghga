@@ -21,12 +21,14 @@ from collections.abc import AsyncIterator, Mapping
 from contextlib import suppress
 from datetime import timedelta
 from operator import attrgetter
-from typing import Any
-from uuid import UUID, uuid4
+from typing import Any, NamedTuple
+from uuid import UUID, uuid4, uuid5
 
 import pytest
+import pytest_asyncio
 from pydantic import UUID4
 
+from ars.core.contact_emails import ContactEmailConfig, ContactEmailRegistry
 from ars.core.models import (
     AccessGrant,
     AccessRequest,
@@ -36,10 +38,14 @@ from ars.core.models import (
     BaseAccessGrant,
     Dataset,
     IvaBasicData,
+    PendingContactEmailCode,
+    SentContactEmailCode,
     VerificationSmsData,
+    VerifiedContactEmail,
 )
 from ars.core.repository import AccessRequestConfig, AccessRequestRepository
 from ars.ports.outbound.access_grants import AccessGrantsPort
+from ars.ports.outbound.contact_email_codes import ContactEmailCodeNotifierPort
 from ars.ports.outbound.daos import (
     AccessRequestDaoPort,
     DatasetDaoPort,
@@ -54,6 +60,7 @@ from hexkit.protocols.dao import (
     PreconditionFailedError,
     ResourceAlreadyExistsError,
 )
+from hexkit.providers.testing.dao import BaseInMemDao, new_mock_dao_class
 from hexkit.utils import now_utc_ms_prec
 
 from .fixtures.datasets import DATASET
@@ -429,19 +436,98 @@ class SmsNotifierDummy(SmsNotifierPort):
         self.sent.append((phone, text, key))
 
 
+class ContactEmailCodeNotifierDummy(ContactEmailCodeNotifierPort):
+    """Dummy notifier that records the sent codes."""
+
+    sent: list[tuple[UUID4, str, str]]
+
+    def __init__(self):
+        self.sent = []
+
+    async def send_code(self, *, user_id: UUID4, email: str, code: str) -> None:
+        """Record the code instead of sending it."""
+        self.sent.append((user_id, email, code))
+
+
+InMemVerifiedContactEmailDao = new_mock_dao_class(
+    dto_model=VerifiedContactEmail, id_field="id"
+)
+InMemPendingContactEmailCodeDao = new_mock_dao_class(
+    dto_model=PendingContactEmailCode, id_field="id"
+)
+InMemSentContactEmailCodeDao = new_mock_dao_class(
+    dto_model=SentContactEmailCode, id_field="id"
+)
+
+
+class ContactEmailRegistryWithMocks(NamedTuple):
+    """A contact e-mail registry with in-memory DAOs and a dummy notifier."""
+
+    registry: ContactEmailRegistry
+    verified_email_dao: BaseInMemDao[VerifiedContactEmail]
+    pending_code_dao: BaseInMemDao[PendingContactEmailCode]
+    sent_code_dao: BaseInMemDao[SentContactEmailCode]
+    code_notifier: ContactEmailCodeNotifierDummy
+
+
+def new_contact_email_registry(
+    config: ContactEmailConfig | None = None,
+) -> ContactEmailRegistryWithMocks:
+    """Create a contact e-mail registry with in-memory DAOs and a dummy notifier."""
+    verified_email_dao = InMemVerifiedContactEmailDao()
+    pending_code_dao = InMemPendingContactEmailCodeDao()
+    sent_code_dao = InMemSentContactEmailCodeDao()
+    code_notifier = ContactEmailCodeNotifierDummy()
+    registry = ContactEmailRegistry(
+        config=config or ContactEmailConfig(),
+        verified_email_dao=verified_email_dao,
+        pending_code_dao=pending_code_dao,
+        sent_code_dao=sent_code_dao,
+        code_notifier=code_notifier,
+    )
+    return ContactEmailRegistryWithMocks(
+        registry=registry,
+        verified_email_dao=verified_email_dao,
+        pending_code_dao=pending_code_dao,
+        sent_code_dao=sent_code_dao,
+        code_notifier=code_notifier,
+    )
+
+
+def verified_contact_email(
+    user_id: UUID, email: str, verified_at: UTCDatetime
+) -> VerifiedContactEmail:
+    """Build the record of a verified contact e-mail address as the registry does."""
+    email = email.lower()
+    return VerifiedContactEmail(
+        id=uuid5(user_id, email), user_id=user_id, email=email, verified_at=verified_at
+    )
+
+
+# John Doe verified the contact e-mail address of his requests 100 days ago
+JOHNS_CONTACT_EMAIL = "me@john-doe.name"
+JOHNS_CONTACT_EMAIL_VERIFIED_AT = IAT - timedelta(days=100)
+
 access_request_dao = AccessRequestDaoDummy()  # type: ignore
 dataset_dao = DatasetDaoDummy()  # type: ignore
 access_grants = AccessGrantsDummy()
 sms_notifier = SmsNotifierDummy()
+contact_emails = new_contact_email_registry()
 
 
-@pytest.fixture(autouse=True)
-def reset():
+@pytest_asyncio.fixture(autouse=True)
+async def reset():
     """Reset dummy components before each test."""
     access_request_dao.reset()
     dataset_dao.reset()
     access_grants.reset()
     sms_notifier.reset()
+    contact_emails.verified_email_dao.resources.clear()
+    await contact_emails.verified_email_dao.insert(
+        verified_contact_email(
+            ID_OF_JOHN_DOE, JOHNS_CONTACT_EMAIL, JOHNS_CONTACT_EMAIL_VERIFIED_AT
+        )
+    )
 
 
 repository = AccessRequestRepository(
@@ -450,6 +536,7 @@ repository = AccessRequestRepository(
     dataset_dao=dataset_dao,
     access_grants=access_grants,
     sms_notifier=sms_notifier,
+    contact_emails=contact_emails.registry,
 )
 repository._revoke_interval = 0
 
@@ -518,6 +605,7 @@ async def test_can_create_request():
     assert 0 <= (request.request_created - creation_date).seconds < 5
     assert request.status_changed is None
     assert request.changed_by is None
+    assert request.contact_email_verified_at == JOHNS_CONTACT_EMAIL_VERIFIED_AT
 
     assert access_request_dao.last_upsert == request
     assert access_grants.last_grant == "nothing granted so far"
@@ -581,6 +669,94 @@ async def _create_with_iva_of_john(iva_id: UUID4) -> AccessRequest:
         )
     )
     return await repository.create(creation_data, auth_context=auth_context_doe)
+
+
+async def _create_with_contact_email_of_john(email: str) -> AccessRequest:
+    """Create a request of John Doe for DS001 with the given contact e-mail."""
+    access_starts = now_utc_ms_prec()
+    creation_data = AccessRequestCreationData(
+        user_id=ID_OF_JOHN_DOE,
+        iva_id=SOME_IVA_ID,
+        dataset_id="DS001",
+        email=email,
+        access_starts=access_starts,
+        access_ends=access_starts + ONE_YEAR,
+        form=MINIMAL_FORM,
+    )
+    await repository.register_dataset(
+        Dataset(
+            id="DS001",
+            title="A Great Dataset",
+            description="This is a good dataset",
+            dac_alias="Some DAC",
+            dac_email="dac@org.dev",
+        )
+    )
+    return await repository.create(creation_data, auth_context=auth_context_doe)
+
+
+@pytest.mark.parametrize("email", ["john@home.org", "JOHN@Home.ORG"])
+async def test_create_request_with_the_ls_login_email(email: str):
+    """A request whose contact e-mail is the LS Login e-mail, in any case, needs
+    no verification and gets no verification date.
+    """
+    request = await _create_with_contact_email_of_john(email)
+
+    # the address is stored as entered, except for its domain
+    assert request.email.lower() == email.lower()
+    assert request.contact_email_verified_at is None
+    assert access_request_dao.last_upsert == request
+
+
+async def test_create_request_with_a_verified_email_in_another_case():
+    """A verified contact e-mail is recognized in any letter case."""
+    request = await _create_with_contact_email_of_john("ME@John-Doe.Name")
+
+    assert request.email == "ME@john-doe.name"
+    assert request.contact_email_verified_at == JOHNS_CONTACT_EMAIL_VERIFIED_AT
+
+
+async def test_create_request_with_an_email_that_is_about_to_expire():
+    """A verification that has not expired yet counts, however close its end is."""
+    verified_at = now_utc_ms_prec() - timedelta(days=365) + timedelta(minutes=1)
+    await contact_emails.verified_email_dao.upsert(
+        verified_contact_email(ID_OF_JOHN_DOE, JOHNS_CONTACT_EMAIL, verified_at)
+    )
+
+    request = await _create_with_contact_email_of_john(JOHNS_CONTACT_EMAIL)
+
+    assert request.contact_email_verified_at == verified_at
+
+
+@pytest.mark.parametrize(
+    "email, verified_by, days_ago",
+    [
+        ("unknown@john-doe.name", None, 0),  # never verified
+        (JOHNS_CONTACT_EMAIL, ID_OF_JOHN_DOE, 365),  # verification expired
+        ("me@jane-roe.name", ID_OF_JANE_ROE, 1),  # verified by somebody else
+    ],
+)
+async def test_cannot_create_request_with_an_unverified_email(
+    email: str, verified_by: UUID | None, days_ago: int
+):
+    """A contact e-mail that is neither the LS Login e-mail nor verified by the
+    requester, with a verification that has not expired, is rejected.
+    """
+    if verified_by:
+        await contact_emails.verified_email_dao.upsert(
+            verified_contact_email(
+                verified_by, email, now_utc_ms_prec() - timedelta(days=days_ago)
+            )
+        )
+    last_upsert = access_request_dao.last_upsert
+
+    with pytest.raises(
+        repository.AccessRequestEmailNotVerified,
+        match="The contact e-mail address is not verified",
+    ):
+        await _create_with_contact_email_of_john(email)
+
+    assert access_request_dao.last_upsert is last_upsert
 
 
 async def test_cannot_create_request_with_an_iva_of_somebody_else():

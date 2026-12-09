@@ -18,7 +18,7 @@ in the API.
 """
 
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from pydantic import (
     UUID4,
@@ -46,10 +46,16 @@ __all__ = [
     "AccessRequestData",
     "AccessRequestPatchData",
     "AccessRequestStatus",
+    "ContactEmail",
+    "ContactEmailCodeData",
+    "ContactEmailData",
     "Dataset",
     "IvaBasicData",
+    "PendingContactEmailCode",
+    "SentContactEmailCode",
     "VerificationSmsData",
     "VerificationSmsResult",
+    "VerifiedContactEmail",
 ]
 
 
@@ -204,6 +210,13 @@ class AccessRequest(AccessRequestData):
     note_to_requester: str | None = Field(
         default=None,
         description="A note about the access request that is visible to the requester",
+    )
+    contact_email_verified_at: UTCDatetime | None = Field(
+        default=None,
+        description="When the requester verified the contact e-mail address with a"
+        " code, as it was when the request was made. None if the contact e-mail"
+        " address is the requester's LS Login e-mail address, and for requests"
+        " made before contact e-mail addresses were verified.",
     )
 
 
@@ -360,3 +373,88 @@ class VerificationSmsResult(BaseDto):
         description="The internal note of the access request,"
         " including the record of the sent SMS",
     )
+
+
+class ContactEmailData(BaseDto):
+    """A contact e-mail address that the requester wants to verify."""
+
+    email: EmailStr = Field(
+        default=..., description="The contact e-mail address to send a code to"
+    )
+
+
+class ContactEmailCodeData(ContactEmailData):
+    """A contact e-mail address with the verification code sent to it."""
+
+    email: EmailStr = Field(
+        default=..., description="The contact e-mail address the code was sent to"
+    )
+    code: str = Field(
+        default=...,
+        min_length=1,
+        max_length=32,
+        description="The verification code from the e-mail, in any letter case",
+    )
+
+
+class ContactEmail(BaseDto):
+    """A contact e-mail address that the requester has verified."""
+
+    email: EmailStr = Field(
+        default=..., description="The verified e-mail address, in lower case"
+    )
+    verified_at: UTCDatetime = Field(
+        default=..., description="When the address was last verified"
+    )
+    valid_until: UTCDatetime = Field(
+        default=...,
+        description="When the verification expires or has expired;"
+        " after that, the address must be verified again",
+    )
+
+
+class VerifiedContactEmail(BaseDto):
+    """A verified contact e-mail address as stored, one per user and address."""
+
+    id: UUID = Field(
+        default=..., description="ID derived from the user ID and the e-mail address"
+    )
+    user_id: UUID4 = Field(default=..., description="ID of the user")
+    email: EmailStr = Field(
+        default=..., description="The verified e-mail address, in lower case"
+    )
+    verified_at: UTCDatetime = Field(
+        default=..., description="When the address was last verified"
+    )
+
+
+class PendingContactEmailCode(BaseDto):
+    """A verification code sent to a contact e-mail address, as stored.
+
+    Only a salted hash of the code is kept. The record is purged when the code
+    expires, since the address may belong to somebody else.
+    """
+
+    id: UUID = Field(
+        default=..., description="ID derived from the user ID and the e-mail address"
+    )
+    user_id: UUID4 = Field(default=..., description="ID of the user")
+    email: EmailStr = Field(
+        default=..., description="The e-mail address to verify, in lower case"
+    )
+    code_hash: str = Field(default=..., description="Salted hash of the code")
+    expires: UTCDatetime = Field(default=..., description="When the code expires")
+    attempts: int = Field(
+        default=0, ge=0, description="The number of wrong codes entered so far"
+    )
+
+
+class SentContactEmailCode(BaseDto):
+    """The record that a verification code was sent, for limiting codes per user.
+
+    It holds no e-mail address and is purged after a day.
+    """
+
+    id: UUID4 = Field(default_factory=uuid4, description="ID of the record")
+    user_id: UUID4 = Field(default=..., description="ID of the user")
+    sent: UTCDatetime = Field(default=..., description="When the code was sent")
