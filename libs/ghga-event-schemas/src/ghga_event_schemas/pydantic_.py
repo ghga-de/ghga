@@ -740,7 +740,9 @@ class ContactEmailCode(UserID):
         default=..., description="The contact e-mail address to be verified"
     )
     code: str = Field(
-        ..., description="The verification code to be sent to that e-mail address"
+        ...,
+        min_length=1,
+        description="The verification code to be sent to that e-mail address",
     )
 
     model_config = ConfigDict(title="contact_email_code")

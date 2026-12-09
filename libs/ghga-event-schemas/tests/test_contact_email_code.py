@@ -35,3 +35,9 @@ def test_contact_email_code_rejects_invalid_email():
     """The event only carries a valid email address."""
     with pytest.raises(ValidationError):
         ContactEmailCode(user_id=USER_ID, email="not an email", code="AB23CD")
+
+
+def test_contact_email_code_rejects_empty_code():
+    """The event always carries a code."""
+    with pytest.raises(ValidationError):
+        ContactEmailCode(user_id=USER_ID, email="me@example.org", code="")

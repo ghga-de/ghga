@@ -72,6 +72,23 @@ def test_hash_and_validate_code(code: str):
     assert not validate_code("654321", hash_with_salt)
 
 
+def test_validate_code_ignores_surrounding_blanks():
+    """A code copied with blanks or a line break around it still validates."""
+    hash_with_salt = hash_code("ABC234")
+    assert validate_code(" abc234\n", hash_with_salt)
+    assert validate_code("\tABC234 ", hash_with_salt)
+    assert not validate_code("ABC 234", hash_with_salt)
+
+
+@pytest.mark.parametrize("salt_size", [7, 8, 15, 32])
+def test_hash_and_validate_with_other_salt_sizes(salt_size: int):
+    """Codes hashed with an odd or even salt size validate with the same size."""
+    hash_with_salt = hash_code("ABC234", salt_size=salt_size)
+    assert len(hash_with_salt) == salt_size + DEFAULT_HASH_SIZE
+    assert validate_code("ABC234", hash_with_salt, salt_size=salt_size)
+    assert not validate_code("ABC235", hash_with_salt, salt_size=salt_size)
+
+
 def test_hash_and_validate_generated_codes():
     """Test the hashing and validation of randomly generated verification codes."""
     last_code = None
