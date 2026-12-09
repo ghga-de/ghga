@@ -222,7 +222,7 @@
     },
     "initContainers": {
       "type": "array",
-      "description": "Extra init containers to run before the main container of the Deployment, the Job and every CronJob. The migration init container below is prepended for the Deployment only. An entry with `restartPolicy: Always` is a native sidecar, which, unlike one in `sidecars`, lets a Job complete"
+      "description": "Extra init containers for the Deployment, the Job and every CronJob"
     },
     "migrationInitContainer": {
       "type": "object",
