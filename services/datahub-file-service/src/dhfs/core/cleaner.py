@@ -67,13 +67,9 @@ def _select_listed_object_ids(
     """Return the removable object IDs that DHFS asked about, without duplicates,
     and log any extras returned by GHGA Central.
     """
-    listed = set(listed_object_ids)
-    unique_removable_object_ids = list(dict.fromkeys(removable_object_ids))
-    unlisted_object_ids = [
-        object_id
-        for object_id in unique_removable_object_ids
-        if object_id not in listed
-    ]
+    listed: set[str] = set(listed_object_ids)
+    unique_removable_object_ids: set[str] = set(removable_object_ids)
+    unlisted_object_ids: set[str] = unique_removable_object_ids - listed
     if unlisted_object_ids:
         log.warning(
             "The GHGA Central API named %i object ID(s) that DHFS didn't ask about."
@@ -81,9 +77,7 @@ def _select_listed_object_ids(
             len(unlisted_object_ids),
             extra={"unlisted_object_ids": unlisted_object_ids},
         )
-    return [
-        object_id for object_id in unique_removable_object_ids if object_id in listed
-    ]
+    return sorted(unique_removable_object_ids.intersection(listed))
 
 
 class S3Cleaner(S3CleanerPort):
