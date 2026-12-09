@@ -392,6 +392,14 @@ publishable_artifacts:
 resource_change_topic: searchable_resources
 resource_deletion_type: searchable_resource_deleted
 resource_upsertion_type: searchable_resource_upserted
+rs_auth_config:
+  auth_algs:
+  - ES256
+  auth_check_claims:
+    exp: null
+    iat: null
+  auth_key: '{}'
+  auth_map_claims: {}
 service_instance_id: '001'
 service_name: metldata
 timeout_keep_alive: 90

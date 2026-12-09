@@ -16,22 +16,51 @@
 
 """Test the api_factory module."""
 
+from typing import Any
+
 import httpx2
 import pytest
 from fastapi import FastAPI
+from jwcrypto import jwk, jwt
 
 from ghga_service_commons.api.testing import AsyncTestClient
+from ghga_service_commons.utils.jwt_helpers import (
+    generate_jwk,
+    sign_and_serialize_token,
+)
 from ghga_service_commons.utils.utc_dates import UTCDatetime, now_as_utc
 from hexkit.protocols.dao import DaoFactoryProtocol
 from hexkit.providers.mongodb.testutils import MongoDbFixture
 from metldata.artifacts_rest.api_factory import rest_api_factory
 from metldata.artifacts_rest.artifact_info import ArtifactInfo, get_artifact_info_dict
+from metldata.artifacts_rest.config import RSAuthConfig
+from metldata.artifacts_rest.models import MAX_FILE_GOVERNANCE_QUERY_ACCESSIONS
 from metldata.load.aggregator import MongoDbAggregator
+from metldata.load.file_governance import get_file_governance_dao
+from metldata.load.models import FileGovernanceRecord
 from metldata.load.stats import create_stats_using_aggregator
 from tests.artifact_rest.test_load_artifacts import load_example_artifact_resources
 from tests.fixtures.artifact_info import EXAMPLE_ARTIFACT_INFOS, MINIMAL_ARTIFACT_INFO
 
 pytestmark = pytest.mark.asyncio()
+
+RS_SIGNING_KEY = generate_jwk()
+RS_AUTH_CONFIG = RSAuthConfig(auth_key=RS_SIGNING_KEY.export(private_key=False))
+
+
+def rs_auth_headers(
+    *,
+    work_type: str = "query_file_governance",
+    signing_key: jwk.JWK = RS_SIGNING_KEY,
+    valid_seconds: int = 60,
+) -> dict[str, str]:
+    """Return the auth header of a work order token, by default one that RS signs to
+    query file governance.
+    """
+    token = sign_and_serialize_token(
+        {"work_type": work_type}, key=signing_key, valid_seconds=valid_seconds
+    )
+    return {"Authorization": f"Bearer {token}"}
 
 
 async def get_example_app_client(
@@ -40,7 +69,9 @@ async def get_example_app_client(
 ) -> httpx2.AsyncClient:
     """Return a test client for a FastAPI generated using the artifact_rest_factory."""
     router = await rest_api_factory(
-        artifact_infos=artifact_infos, dao_factory=dao_factory
+        artifact_infos=artifact_infos,
+        dao_factory=dao_factory,
+        rs_auth_config=RS_AUTH_CONFIG,
     )
 
     app = FastAPI()
@@ -181,3 +212,157 @@ async def test_get_stats_endpoint(mongodb: MongoDbFixture):
         },
     }
     assert observed_stats == expected_stats
+
+
+async def test_query_file_governance_endpoint(mongodb: MongoDbFixture):
+    """Test that the file governance query returns the nested data access policy of
+    each known file accession and null for an unknown one.
+    """
+    data_access_policy_1 = {
+        "accession": "GHGAP00000000000001",
+        "content": {"name": "Policy 1", "policy_text": "Text 1"},
+        "data_access_committee": {
+            "accession": "GHGAC00000000000001",
+            "alias": "committee_1",
+            "content": {"email": "committee_1@example.org"},
+        },
+    }
+    data_access_policy_2 = {
+        "accession": None,
+        "content": {"name": "Policy 2", "policy_text": "Text 2"},
+        "data_access_committee": {
+            "accession": None,
+            "alias": "committee_2",
+            "content": {"email": "committee_2@example.org"},
+        },
+    }
+    file_governance_dao = await get_file_governance_dao(dao_factory=mongodb.dao_factory)
+    for index, data_access_policy in enumerate(
+        [data_access_policy_1, data_access_policy_2], start=1
+    ):
+        await file_governance_dao.insert(
+            FileGovernanceRecord.model_validate(
+                {
+                    "file_accession": f"GHGAF0000000000000{index}",
+                    "dataset_accession": f"GHGAD0000000000000{index}",
+                    "data_access_policy": data_access_policy,
+                }
+            )
+        )
+
+    async with await get_example_app_client(dao_factory=mongodb.dao_factory) as client:
+        response = await client.post(
+            "/file-governance/query",
+            json={
+                "file_accessions": [
+                    "GHGAF00000000000001",
+                    "GHGAF00000000000002",
+                    "GHGAF99999999999999",
+                ]
+            },
+            headers=rs_auth_headers(),
+        )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "GHGAF00000000000001": data_access_policy_1,
+        "GHGAF00000000000002": data_access_policy_2,
+        "GHGAF99999999999999": None,
+    }
+
+
+async def test_query_file_governance_empty_batch(mongodb: MongoDbFixture):
+    """Test that an empty batch of file accessions gives an empty result."""
+    async with await get_example_app_client(dao_factory=mongodb.dao_factory) as client:
+        response = await client.post(
+            "/file-governance/query",
+            json={"file_accessions": []},
+            headers=rs_auth_headers(),
+        )
+
+    assert response.status_code == 200
+    assert response.json() == {}
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {},
+        {
+            "file_accessions": [
+                f"GHGAF{index:014d}"
+                for index in range(MAX_FILE_GOVERNANCE_QUERY_ACCESSIONS + 1)
+            ]
+        },
+    ],
+    ids=["missing_file_accessions", "too_many_file_accessions"],
+)
+async def test_query_file_governance_invalid_body(
+    body: dict[str, list[str]], mongodb: MongoDbFixture
+):
+    """Test that a body without file accessions or with more than the maximum
+    number of them gives a 422.
+    """
+    async with await get_example_app_client(dao_factory=mongodb.dao_factory) as client:
+        response = await client.post(
+            "/file-governance/query", json=body, headers=rs_auth_headers()
+        )
+
+    assert response.status_code == 422
+
+
+@pytest.mark.parametrize(
+    "token_settings",
+    [
+        None,
+        {"work_type": "download"},
+        {"signing_key": generate_jwk()},
+        {"valid_seconds": -120},
+    ],
+    ids=["no_token", "other_work_type", "other_signing_key", "expired_token"],
+)
+async def test_query_file_governance_unauthorized(
+    token_settings: dict[str, Any] | None, mongodb: MongoDbFixture
+):
+    """Test that a file governance query without a valid work order token of RS for
+    this query gives a 401, including a token that RS's key signs for other work.
+    """
+    # Sign the token now, so that only the expired case is expired:
+    headers = {} if token_settings is None else rs_auth_headers(**token_settings)
+
+    # Query with that token:
+    async with await get_example_app_client(dao_factory=mongodb.dao_factory) as client:
+        response = await client.post(
+            "/file-governance/query",
+            json={"file_accessions": ["GHGAF00000000000001"]},
+            headers=headers,
+        )
+
+    # The query is rejected as unauthenticated:
+    assert response.status_code == 401
+
+
+async def test_query_file_governance_token_without_expiry(mongodb: MongoDbFixture):
+    """Test that a work order token of RS without an expiry gives a 401, since
+    without the `exp` check an expired token would pass.
+    """
+    # Sign a token for this query that has no `exp` claim:
+    token = jwt.JWT(
+        header={"alg": "ES256"},
+        claims={
+            "work_type": "query_file_governance",
+            "iat": int(now_as_utc().timestamp()),
+        },
+    )
+    token.make_signed_token(RS_SIGNING_KEY)
+
+    # Query with that token:
+    async with await get_example_app_client(dao_factory=mongodb.dao_factory) as client:
+        response = await client.post(
+            "/file-governance/query",
+            json={"file_accessions": ["GHGAF00000000000001"]},
+            headers={"Authorization": f"Bearer {token.serialize()}"},
+        )
+
+    # The query is rejected as unauthenticated:
+    assert response.status_code == 401

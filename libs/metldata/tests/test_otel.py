@@ -18,10 +18,12 @@
 import pytest
 
 from ghga_service_commons.api.testing import AsyncTestClient
+from ghga_service_commons.utils.jwt_helpers import generate_jwk
 from hexkit.opentelemetry.testutils import (  # noqa: F401
     otel_fixture,
     otel_provider_fixture,
 )
+from metldata.artifacts_rest.config import RSAuthConfig
 from metldata.combined import get_app
 from metldata.config import Config
 from tests.fixtures.load.joint import JointFixture, joint_fixture  # noqa: F401
@@ -34,8 +36,12 @@ async def test_api_is_instrumented(otel, joint_fixture: JointFixture):  # noqa: 
     An uninstrumented app uses FastAPI's own tracing instead, which ignores
     `OTEL_PYTHON_EXCLUDED_URLS`, so health probes would become traces.
     """
-    # The fixture's config holds what the loader needs; the combined app takes the same.
-    config = Config(**joint_fixture.config.model_dump())
+    # The fixture's config holds what the loader needs; the combined app also needs the
+    # public key of RS for the file governance query:
+    config = Config(
+        **joint_fixture.config.model_dump(),
+        rs_auth_config=RSAuthConfig(auth_key=generate_jwk().export(private_key=False)),
+    )
     async with get_app(config=config) as app, AsyncTestClient(app=app) as client:
         otel.reset()
         response = await client.get("/health")

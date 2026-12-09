@@ -57,7 +57,9 @@ async def get_app(config: Config) -> AsyncGenerator[FastAPI]:
         )
 
         query_router = await query_rest_api_factory(
-            artifact_infos=config.artifact_infos, dao_factory=dao_factory
+            artifact_infos=config.artifact_infos,
+            dao_factory=dao_factory,
+            rs_auth_config=config.rs_auth_config,
         )
 
         app.include_router(load_router)

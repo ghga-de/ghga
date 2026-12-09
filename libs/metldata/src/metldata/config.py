@@ -18,7 +18,10 @@
 from hexkit.config import config_from_yaml
 from hexkit.opentelemetry import OpenTelemetryConfig
 from metldata.accession_registry.config import Config as AccessionRegistryConfig
-from metldata.artifacts_rest.config import ArtifactsRestConfig
+from metldata.artifacts_rest.config import (
+    ArtifactsRestConfig,
+    FileGovernanceQueryConfig,
+)
 from metldata.load.config import ArtifactLoaderAPIConfig
 from metldata.submission_registry.config import Config as SubmissionRegistryConfig
 
@@ -29,7 +32,12 @@ class SubmissionConfig(AccessionRegistryConfig, SubmissionRegistryConfig):
 
 
 @config_from_yaml(prefix="metldata")
-class Config(ArtifactLoaderAPIConfig, ArtifactsRestConfig, OpenTelemetryConfig):
+class Config(
+    ArtifactLoaderAPIConfig,
+    ArtifactsRestConfig,
+    FileGovernanceQueryConfig,
+    OpenTelemetryConfig,
+):
     """Config parameters and their defaults."""
 
     service_name: str = "metldata"

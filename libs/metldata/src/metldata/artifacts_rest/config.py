@@ -16,10 +16,52 @@
 
 """Config parameters and their defaults."""
 
+from typing import Any
+
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings
 
+from ghga_service_commons.auth.ghga import AuthConfig
 from metldata.artifacts_rest.models import ArtifactInfo
+
+
+class RSAuthConfig(AuthConfig):
+    """The public key of RS and the claims to check on its work order tokens."""
+
+    auth_key: str = Field(
+        ...,
+        title="RS work order public key",
+        description="The public key of the key that RS signs work order tokens with"
+        + " (RS's work_order_signing_key), not the GHGA internal public key.",
+        examples=['{"crv": "P-256", "kty": "EC", "x": "...", "y": "..."}'],
+    )
+    auth_algs: list[str] = Field(
+        default=["ES256"],
+        description="A list of all algorithms RS may sign work order tokens with.",
+    )
+    auth_check_claims: dict[str, Any] = Field(
+        default=dict.fromkeys(["iat", "exp"]),
+        description="A dict of the claims to verify on work order tokens of RS."
+        + " Without 'exp' here, expired tokens are accepted.",
+    )
+    auth_map_claims: dict[str, str] = Field(
+        default={},
+        description="A mapping of claims of RS's work order tokens to attributes"
+        + " of the work order.",
+    )
+
+
+class FileGovernanceQueryConfig(BaseSettings):
+    """Config of the file governance query, which only RS may send."""
+
+    rs_auth_config: RSAuthConfig = Field(
+        ...,
+        description="The public key of RS, which signs the work order tokens of file"
+        + " governance queries.",
+        examples=[
+            {"auth_key": '{"crv": "P-256", "kty": "EC", "x": "...", "y": "..."}'}
+        ],
+    )
 
 
 class ArtifactsRestConfig(BaseSettings):

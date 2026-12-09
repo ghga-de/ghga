@@ -16,29 +16,47 @@
 
 """Logic to build REST APIs for querying artifacts."""
 
-from fastapi import HTTPException
-from fastapi.routing import APIRouter
+from typing import Annotated
 
+from fastapi import Depends, HTTPException
+from fastapi.routing import APIRouter
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+
+from ghga_service_commons.auth.jwt_auth import JWTAuthContextProvider
+from ghga_service_commons.auth.policies import require_auth_context_using_credentials
 from hexkit.protocols.dao import DaoFactoryProtocol, ResourceNotFoundError
 from metldata.artifacts_rest.artifact_dao import ArtifactDaoCollection, DaoNotFoundError
 from metldata.artifacts_rest.artifact_info import get_artifact_info_dict
-from metldata.artifacts_rest.models import ArtifactInfo, GlobalStats
+from metldata.artifacts_rest.config import RSAuthConfig
+from metldata.artifacts_rest.models import (
+    ArtifactInfo,
+    FileGovernanceQuery,
+    GlobalStats,
+    QueryFileGovernanceWorkOrder,
+)
+from metldata.artifacts_rest.query_file_governance import query_file_governance
 from metldata.artifacts_rest.query_resources import (
     ArtifactResourceNotFoundError,
     query_artifact_resource,
 )
 from metldata.custom_types import Json
+from metldata.governance import DataAccessPolicy
+from metldata.load.file_governance import get_file_governance_dao
 from metldata.load.stats import STATS_COLLECTION_NAME
 
 
-async def rest_api_factory(
-    *, artifact_infos: list[ArtifactInfo], dao_factory: DaoFactoryProtocol
+async def rest_api_factory(  # noqa: C901
+    *,
+    artifact_infos: list[ArtifactInfo],
+    dao_factory: DaoFactoryProtocol,
+    rs_auth_config: RSAuthConfig,
 ) -> APIRouter:
     """Factory to build a REST API for querying the provided artifact.
 
     Args:
         artifact_info: Information on the artifact to build the REST API for.
         dao_factory: An implementation of the DaoFactoryProtocol.
+        rs_auth_config: The public key of RS, which signs file governance queries.
 
     Returns:
         A FastAPI router with RESTful endpoints to query artifacts.
@@ -50,6 +68,20 @@ async def rest_api_factory(
     stats_dao = await dao_factory.get_dao(
         name=STATS_COLLECTION_NAME, dto_model=GlobalStats, id_field="id"
     )
+    file_governance_dao = await get_file_governance_dao(dao_factory=dao_factory)
+    query_file_governance_auth = JWTAuthContextProvider(
+        config=rs_auth_config, context_class=QueryFileGovernanceWorkOrder
+    )
+
+    async def require_query_file_governance_work_order(
+        credentials: HTTPAuthorizationCredentials = Depends(
+            HTTPBearer(auto_error=False)
+        ),
+    ) -> QueryFileGovernanceWorkOrder:
+        """Require a work order token of RS to query file governance."""
+        return await require_auth_context_using_credentials(
+            credentials=credentials, auth_provider=query_file_governance_auth
+        )
 
     router = APIRouter()
 
@@ -107,5 +139,22 @@ async def rest_api_factory(
             raise HTTPException(status_code=404, detail=str(error)) from error
 
         return resource
+
+    @router.post("/file-governance/query")
+    async def get_file_governance(
+        query: FileGovernanceQuery,
+        _work_order: Annotated[
+            QueryFileGovernanceWorkOrder,
+            Depends(require_query_file_governance_work_order),
+        ],
+    ) -> dict[str, DataAccessPolicy | None]:
+        """Get the data access policy, with its data access committee, governing each
+        of the given file accessions. Unknown file accessions map to null.
+
+        Requires a work order token signed by RS.
+        """
+        return await query_file_governance(
+            file_accessions=query.file_accessions, dao=file_governance_dao
+        )
 
     return router
