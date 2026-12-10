@@ -190,7 +190,7 @@ apiBasePath: /fis/
 serviceName: fis-rest
 serviceInstanceId:
   fromPodName: false
-otelExcludedUrls: /health$
+otelExcludedUrls: "://[^/]+/health$"
 otelResource:
   podName: true
 configMap:
