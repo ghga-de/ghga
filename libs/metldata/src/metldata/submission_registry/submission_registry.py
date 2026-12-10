@@ -245,10 +245,10 @@ class SubmissionRegistry:
     def _read_supersede_index(
         self, *, excluded_submission_id: str | None = None
     ) -> SupersedeIndex:
-        """Index the studies of every stored submission and their successors, read
-        without the metadata content. The excluded submission is left out, so a
-        submission that is filled again does not count as superseding its own
-        predecessors.
+        """Index the studies of every stored submission and their successors. Each
+        submission file is parsed whole, but its metadata content is neither validated
+        nor kept. The excluded submission is left out, so a submission that is filled
+        again does not count as superseding its own predecessors.
         """
         submissions = (
             self._submission_store.get_summary_by_id(submission_id=submission_id)
@@ -314,15 +314,15 @@ class SubmissionRegistry:
         self._metadata_validator.check_aliases_are_ascii(content)
         self._metadata_validator.check_alias_uniqueness(content)
 
-        # every other submission, for the predecessor checks and the PID check
-        supersede_index = self._read_supersede_index(
-            excluded_submission_id=submission_id
-        )
+        supersedes = submission.supersedes if supersedes is None else tuple(supersedes)
 
-        if supersedes is None:
-            supersedes = submission.supersedes
-        else:
-            supersedes = tuple(supersedes)
+        # the store is read only for a submission that supersedes studies, since
+        # only then are there predecessors to check and a continued PID to look up
+        supersede_index = None
+        if supersedes:
+            supersede_index = self._read_supersede_index(
+                excluded_submission_id=submission_id
+            )
             supersede_index.validate_predecessors(supersedes)
 
         if predecessor_to_continue is not None:
@@ -339,12 +339,15 @@ class SubmissionRegistry:
         )
 
         # the submission store is the source of truth for the study PIDs, and a
-        # continued PID is registered nowhere else
+        # continued PID is registered nowhere else, while a new root is kept unique
+        # by the accession store
         study_pid = lookup_study_pid(
             anchor=self._study_anchor, accession_map=updated_accession_map
         )
-        if study_pid is not None and (
-            holder := supersede_index.submissions_by_study.get(study_pid)
+        if (
+            supersede_index is not None
+            and study_pid is not None
+            and (holder := supersede_index.submissions_by_study.get(study_pid))
         ):
             raise self.StudyPidInUseError(study_pid=study_pid, submission_id=holder.id)
 
