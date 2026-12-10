@@ -99,18 +99,20 @@ The test bed runs the same sequence against a deployment, in `testbed/steps/test
   Full-document overwrite each save; not event-sourced at the store layer.
 - Registry ops (`submission_registry.py`): `init_submission` → `upsert_submission_content` (validates via metldata's own `MetadataValidator`, regenerates the accession map, publishes a source event) → `complete_submission`.
   For a reserved study PID, `reserve_study_pid` takes the place of `init_submission`, `check_study_pid` runs before the upsert and `update_submission_header` after it.
+  With `--replaces`, dskit runs `check_predecessors` before `init_submission`, and the upsert checks the predecessors again before minting.
   **Only `PENDING`→`COMPLETED` is ever used.**
   `upsert_submission_content` refuses anything but `PENDING`, and nothing in metldata amends a completed submission.
   `transform` reads only the event store and never the status, so a submission whose upsert published its event is transformed even if it never reached `COMPLETED`, for example when a run stopped before completing.
   dskit does that itself (`ghga_datasteward_kit/amendment/`), and there also stores a new flat-accessioned submission as completed, driving `SubmissionStore`, `generate_accession_map` with its own `LegacyAccessionRegistry`, and `SourceEventPublisher` directly rather than through the registry — see Journey A's accession notes below.
 - `SubmissionStatus` (`models.py:31`) *defines* `DEPRECATED_*`, `PUBLISHED`, `HIDDEN_*`, `EMPTIED_*`, `CANCELED`, `IN_REVIEW` — **none are ever set**.
-  There is no replaces/replaced-by field and no versioning anywhere today. → [changed by the feature](../epics/epic-0093-giraffe.md).
+  A submission records the studies it supersedes in `supersedes`; the loader and the ancestry collection don't use it yet. → [changed by the feature](../epics/epic-0093-giraffe.md).
 
 ### Accession generation (offline, random, study PIDs)
 
 - Engine: `AccessionRegistry` in `accession_registry/accession_registry.py`.
   A study gets the PID `GHGA.YY.XXX.1`: `YY` is the two-digit UTC year, `XXX` three random RFC 4648 base32 characters, unique within the year.
-  Only fresh lineages are minted; the version counter stays at `1` until predecessors can be declared → [changed by the feature](../epics/epic-0093-giraffe.md).
+  A study that supersedes a single study with a study PID (`submit --replaces`) continues its lineage: same root, version raised by one, nothing registered in the accession store.
+  Any other study gets a new root at `.1`.
 - A dataset gets `{study_pid}.DS.xxx`, unique within its study.
   The submission's accession map stores the study and dataset PIDs only.
   Which classes are the study and the dataset is set by `study_class_name` and `dataset_class_name` in the config; loading the model checks that it anchors both.

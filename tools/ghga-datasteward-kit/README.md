@@ -60,6 +60,8 @@ This is performed with the following steps:
    Please see [this section](#metadata) for further details.
 3. **Include in Submission Registry**: The submission JSON is included in a submission registry on the local file system using the `ghga-datasteward-kit metadata submit` command.
    Please see [this section](#metadata) for further details.
+   If the new study supersedes earlier studies, name each of them with `--replaces`.
+   Please see [this section](#superseding-studies-with-metadata-submit) for further details.
    If the submission was accessioned with flat accessions, before study PIDs, and only gained files since, use the `ghga-datasteward-kit metadata amend` command instead, so that the accessions already assigned are kept.
    Please see [this section](#metadata-amend) for further details.
    If the study was promised a flat accession before its metadata arrived, use the `ghga-datasteward-kit metadata submit-legacy` command instead, so that the study gets that accession.
@@ -93,6 +95,29 @@ Some of them require a configuration file as described in the [metadata config](
 The production accession store from before study PIDs is a flat list of accessions.
 Convert it once with `ghga-datasteward-kit metadata migrate-accession-store --config-path <config>` before the next `metadata submit`; the original is kept next to it as `<store>.bak`.
 A later release removes the command once the production store is converted.
+
+#### Superseding studies with metadata submit
+
+When a new study supersedes earlier ones, name the exact PID of each with `--replaces`, a study PID or a flat accession, and repeat the option to merge several studies:
+
+```text
+ghga-datasteward-kit metadata submit \
+  --submission-title <title> \
+  --submission-description <description> \
+  --metadata-path <metadata JSON> \
+  --config-path <metadata config YAML> \
+  --replaces <study PID or flat accession>
+```
+
+The new study's PID depends on what it supersedes:
+
+- one study with a study PID, such as `GHGA.24.ABC.1`: it continues that lineage as `GHGA.24.ABC.2`;
+- one flat accession: it gets a new lineage at version `1`;
+- several studies, a merge: the command lists those with a study PID and asks which lineage to continue, or none for a new lineage, so it has to run in a terminal; a merge of flat accessions only gets a new lineage without asking.
+
+A study can be superseded only once.
+Before writing anything, the command refuses a study that is named twice, that no stored submission holds, whose submission is not completed, or that another study supersedes already.
+If that other study's submission is pending, such as one left by a run that stopped before completing, the message names it; finish it with `metadata submit-pending`.
 
 #### metadata submit-legacy
 
