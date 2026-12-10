@@ -1361,3 +1361,39 @@ def test_submit_failed_completion_reports_the_pending_submission(
     output = capsys.readouterr().out
     assert f"Submission {submission['id']} was created but not completed" in output
     assert "stopped before completing" in output
+
+
+def test_submit_replaces_again_after_a_stopped_run_names_the_pending_submission(
+    example_workdir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+):
+    """Running `submit --replaces` again after a run that stopped before completing
+    is refused before anything is written, and the message names the pending
+    submission and how to finish it.
+    """
+    predecessor = study_pid_of(submit_study())
+    monkeypatch.setattr(
+        SubmissionRegistry, "complete_submission", failing_complete_submission
+    )
+    with pytest.raises(typer.Abort):
+        submit_study(replaces=[predecessor])
+    monkeypatch.undo()
+    pending_paths = submission_paths()
+    capsys.readouterr()
+
+    with pytest.raises(typer.Abort):
+        submit_study(replaces=[predecessor])
+
+    assert submission_paths() == pending_paths
+    output = capsys.readouterr().out
+    submissions = [
+        json.loads(path.read_text(encoding="utf-8")) for path in pending_paths
+    ]
+    pending_id = next(
+        submission["id"]
+        for submission in submissions
+        if submission["supersedes"] == [predecessor]
+    )
+    assert f"held by the pending submission '{pending_id}'" in output
+    assert "Finish it with 'dskit metadata submit-pending'." in output

@@ -35,6 +35,7 @@ from metldata.submission_registry.submission_store import SubmissionStore
 from metldata.submission_registry.supersede import (
     PredecessorError,
     PredecessorNotFoundError,
+    PredecessorSupersededByPendingError,
     SupersedeIndex,
     check_predecessor_to_continue,
 )
@@ -56,6 +57,7 @@ class SubmissionRegistry:
     ValidationError = MetadataValidator.ValidationError
     PredecessorError = PredecessorError
     PredecessorNotFoundError = PredecessorNotFoundError
+    PredecessorSupersededByPendingError = PredecessorSupersededByPendingError
 
     class StatusError(RuntimeError):
         """Raised when the requested action requires a different submission status."""

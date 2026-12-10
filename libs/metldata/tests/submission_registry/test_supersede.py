@@ -32,6 +32,7 @@ from metldata.submission_registry.supersede import (
     PredecessorAlreadySupersededError,
     PredecessorNotCompletedError,
     PredecessorNotFoundError,
+    PredecessorSupersededByPendingError,
     SuccessorWithoutStudyPidError,
     SupersedeIndex,
     check_predecessor_to_continue,
@@ -100,7 +101,7 @@ def test_validate_predecessors_accepts_completed_study():
                 make_submission(STUDY_B, supersedes=(STUDY_A,), completed=False),
             ],
             [STUDY_A],
-            PredecessorAlreadySupersededError,
+            PredecessorSupersededByPendingError,
         ),
         ([make_submission(STUDY_A)], [STUDY_A, STUDY_A], DuplicatePredecessorError),
     ],
@@ -118,10 +119,14 @@ def test_validate_predecessors_refuses(
     expected_error: type[Exception],
 ):
     """A study that cannot be superseded is refused, with the matching error. A
-    pending submission superseding it counts too, such as a run that crashed.
+    pending submission superseding it counts too, such as a run that crashed, and
+    gets its own error, which names that submission.
     """
-    with pytest.raises(expected_error, match=STUDY_A):
+    with pytest.raises(expected_error, match=STUDY_A) as error_info:
         make_supersede_index(*submissions).validate_predecessors(predecessors)
+
+    # the pending error is a subclass, so the exact class is checked
+    assert type(error_info.value) is expected_error
 
 
 def test_validate_predecessors_refuses_a_merge_with_one_invalid_study():

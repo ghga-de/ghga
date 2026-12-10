@@ -94,7 +94,11 @@ def submit(
         metadata.MergeLineageAbortedError,
         metadata.SubmissionNotCompletedError,
     ) as error:
-        typer.echo(str(error))
+        message = str(error)
+        # metldata names no dskit commands, so the way to finish it is added here
+        if isinstance(error, SubmissionRegistry.PredecessorSupersededByPendingError):
+            message += " Finish it with 'dskit metadata submit-pending'."
+        typer.echo(message)
         raise typer.Abort() from error
 
 

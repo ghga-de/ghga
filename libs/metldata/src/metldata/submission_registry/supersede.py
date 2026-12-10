@@ -73,6 +73,20 @@ class PredecessorAlreadySupersededError(PredecessorError):
         super().__init__(message)
 
 
+class PredecessorSupersededByPendingError(PredecessorAlreadySupersededError):
+    """Raised when a declared predecessor is superseded by a study whose submission is
+    pending, such as one left by a run that stopped before completing.
+    """
+
+    def __init__(self, *, study_pid: str, successor: str, submission_id: str):
+        message = (
+            f"The study '{study_pid}' is already superseded by '{successor}', held by"
+            + f" the pending submission '{submission_id}'."
+        )
+        # the message differs from the parent's, so its constructor is skipped
+        PredecessorError.__init__(self, message)
+
+
 class InvalidContinuationError(PredecessorError):
     """Raised when the study to continue is not a superseded one with a study PID."""
 
@@ -169,7 +183,10 @@ class SupersedeIndex:
             DuplicatePredecessorError: If a study is declared more than once.
             PredecessorNotFoundError: If no submission holds a study.
             PredecessorNotCompletedError: If a study's submission is not completed.
-            PredecessorAlreadySupersededError: If a study is superseded already.
+            PredecessorSupersededByPendingError: If a study is superseded already by
+                a study whose submission is pending.
+            PredecessorAlreadySupersededError: If a study is superseded already by
+                any other study.
         """
         duplicates = [pid for pid, count in Counter(predecessors).items() if count > 1]
         if duplicates:
@@ -186,7 +203,17 @@ class SupersedeIndex:
                 )
 
             successor = self.successor_by_study.get(study_pid)
-            if successor is not None:
-                raise PredecessorAlreadySupersededError(
-                    study_pid=study_pid, successor=successor
+            if successor is None:
+                continue
+
+            # the successor's submission is indexed together with its supersedes
+            successor_submission = self.submissions_by_study[successor]
+            if successor_submission.current_status == SubmissionStatus.PENDING:
+                raise PredecessorSupersededByPendingError(
+                    study_pid=study_pid,
+                    successor=successor,
+                    submission_id=successor_submission.id,
                 )
+            raise PredecessorAlreadySupersededError(
+                study_pid=study_pid, successor=successor
+            )
