@@ -21,7 +21,14 @@ from pathlib import Path
 import typer
 
 from ghga_connector import exceptions
-from ghga_connector.constants import C4GH, DEFAULT_BATCH_MAX_RETRIES
+from ghga_connector.constants import (
+    C4GH,
+    DEFAULT_BATCH_MAX_RETRIES,
+    DEFAULT_PRIVATE_KEY_PATH,
+    DEFAULT_PUBLIC_KEY_PATH,
+    PRIVATE_KEY_PATH_ENV_VAR,
+    PUBLIC_KEY_PATH_ENV_VAR,
+)
 from ghga_connector.core import CLIMessageDisplay
 from ghga_connector.core.main import (
     async_batch_upload,
@@ -58,14 +65,16 @@ def batch_upload(  # noqa: PLR0913
         ),
     ),
     my_public_key_path: Path = typer.Option(
-        "./key.pub",
+        DEFAULT_PUBLIC_KEY_PATH,
+        envvar=PUBLIC_KEY_PATH_ENV_VAR,
         help="The path to a public key from the key pair that was announced in the "
-        + "metadata. Defaults to key.pub in the current folder.",
+        + "metadata. Defaults to $C4GH_PUBLIC_KEY if set, else ~/.c4gh/key.pub.",
     ),
     my_private_key_path: Path = typer.Option(
-        "./key.sec",
+        DEFAULT_PRIVATE_KEY_PATH,
+        envvar=PRIVATE_KEY_PATH_ENV_VAR,
         help="The path to a private key from the key pair that will be used to encrypt the "
-        + "crypt4gh envelope. Defaults to key.sec in the current folder.",
+        + "crypt4gh envelope. Defaults to $C4GH_SECRET_KEY if set, else ~/.c4gh/key.",
     ),
     max_retries: int = typer.Option(
         DEFAULT_BATCH_MAX_RETRIES,
@@ -117,14 +126,16 @@ def batch_upload(  # noqa: PLR0913
 @cli.command()
 def ubox(
     my_public_key_path: Path = typer.Option(
-        "./key.pub",
+        DEFAULT_PUBLIC_KEY_PATH,
+        envvar=PUBLIC_KEY_PATH_ENV_VAR,
         help="The path to a public key from the key pair that was announced in the "
-        + "metadata. Defaults to key.pub in the current folder.",
+        + "metadata. Defaults to $C4GH_PUBLIC_KEY if set, else ~/.c4gh/key.pub.",
     ),
     my_private_key_path: Path = typer.Option(
-        "./key.sec",
+        DEFAULT_PRIVATE_KEY_PATH,
+        envvar=PRIVATE_KEY_PATH_ENV_VAR,
         help="The path to a private key from the key pair that will be used to encrypt the "
-        + "crypt4gh envelope. Defaults to key.sec in the current folder.",
+        + "crypt4gh envelope. Defaults to $C4GH_SECRET_KEY if set, else ~/.c4gh/key.",
     ),
     debug: bool = typer.Option(
         False, help="Set this option in order to view traceback for errors."
@@ -147,16 +158,18 @@ def download(
         ..., help="The directory to put the downloaded files into."
     ),
     my_public_key_path: Path = typer.Option(
-        "./key.pub",
+        DEFAULT_PUBLIC_KEY_PATH,
+        envvar=PUBLIC_KEY_PATH_ENV_VAR,
         help="The path to a public key from the Crypt4GH key pair "
         + "that was announced when the download token was created. "
-        + "Defaults to key.pub in the current folder.",
+        + "Defaults to $C4GH_PUBLIC_KEY if set, else ~/.c4gh/key.pub.",
     ),
     my_private_key_path: Path = typer.Option(
-        "./key.sec",
+        DEFAULT_PRIVATE_KEY_PATH,
+        envvar=PRIVATE_KEY_PATH_ENV_VAR,
         help="The path to a private key from the Crypt4GH key pair "
         + "that was announced when the download token was created. "
-        + "Defaults to key.sec in the current folder.",
+        + "Defaults to $C4GH_SECRET_KEY if set, else ~/.c4gh/key.",
     ),
     debug: bool = typer.Option(
         False, help="Set this option in order to view traceback for errors."
@@ -192,10 +205,11 @@ def decrypt(  # noqa: PLR0912, C901
         + "Defaults to input dir.",
     ),
     my_private_key_path: Path = typer.Option(
-        "./key.sec",
+        DEFAULT_PRIVATE_KEY_PATH,
+        envvar=PRIVATE_KEY_PATH_ENV_VAR,
         help="The path to a private key from the Crypt4GH key pair "
         + "that was announced when the download token was created. "
-        + "Defaults to key.sec in the current folder.",
+        + "Defaults to $C4GH_SECRET_KEY if set, else ~/.c4gh/key.",
     ),
     debug: bool = typer.Option(
         False, help="Set this option in order to view traceback for errors."
