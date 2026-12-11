@@ -70,6 +70,9 @@ Right after setup, one `INFO` message ("Logging configured, complete configurati
 Since services typically pass their complete service config (which inherits from `LoggingConfig`), this documents the exact configuration each instance is running with.
 Fields declared with Pydantic's `Secret` types are masked in this dump — which covers hexkit's own credential parameters, and any a service declares the same way (see [Secrets](../configuration.qmd#secrets)).
 
+When it configures the root logger below `INFO`, `configure_logging` keeps the `aiokafka` and `pymongo` loggers at `INFO` (`DATA_LOGGERS` in `hexkit.log`): at `DEBUG` they log every event and every database command in full, data included.
+A service that needs their debug output for a while can lower their level after the call.
+
 Note that `configure_logging` adds a handler on each call, so calling it twice would duplicate every log line — call it exactly once per process.
 
 ## JSON Output Format
