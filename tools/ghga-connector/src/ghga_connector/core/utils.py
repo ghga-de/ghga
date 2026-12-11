@@ -101,7 +101,8 @@ def get_work_package_token(max_tries: int) -> list[str]:
 
 
 def get_public_key(my_public_key_path: Path) -> bytes:
-    """Get the user's private key from the path supplied"""
+    """Get the user's public key from the path supplied"""
+    my_public_key_path = my_public_key_path.expanduser()
     if not my_public_key_path.is_file():
         raise exceptions.PubKeyFileDoesNotExistError(public_key_path=my_public_key_path)
 
@@ -125,6 +126,7 @@ def get_private_key(my_private_key_path: Path) -> SecretBytes:
     Stderr is suppressed during the call to `crypt4gh.keys.get_private_key` in order
     to suppress the error messages written by the library.
     """
+    my_private_key_path = my_private_key_path.expanduser()
     if not my_private_key_path.is_file():
         raise exceptions.PrivateKeyFileDoesNotExistError(
             private_key_path=my_private_key_path
