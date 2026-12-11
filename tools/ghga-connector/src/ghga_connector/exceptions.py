@@ -24,8 +24,6 @@ from tenacity import RetryError
 
 from ghga_connector.constants import (
     MAX_PART_NUMBER,
-    PRIVATE_KEY_PATH_ENV_VAR,
-    PUBLIC_KEY_PATH_ENV_VAR,
 )
 
 
@@ -425,8 +423,7 @@ class PrivateKeyFileDoesNotExistError(RuntimeError):
     def __init__(self, *, private_key_path: Path):
         message = (
             f"The private key file '{private_key_path}' does not exist. Pass"
-            + f" --my-private-key-path or set {PRIVATE_KEY_PATH_ENV_VAR} to use"
-            + " another file."
+            + " --my-private-key-path to use another file."
         )
         super().__init__(message)
 
@@ -437,8 +434,7 @@ class PubKeyFileDoesNotExistError(RuntimeError):
     def __init__(self, *, public_key_path: Path):
         message = (
             f"The public key file '{public_key_path}' does not exist. Pass"
-            + f" --my-public-key-path or set {PUBLIC_KEY_PATH_ENV_VAR} to use"
-            + " another file."
+            + " --my-public-key-path to use another file."
         )
         super().__init__(message)
 

@@ -41,11 +41,9 @@ UPLOAD_RETRY_BACKOFF_SEC = 5
 DEFAULT_BATCH_MAX_RETRIES = 3
 BATCH_RETRY_BACKOFF_SEC = 5
 C4GH = ".c4gh"
-# Same key locations and env vars that crypt4gh-keygen uses by default
+# Same key locations that crypt4gh-keygen writes to by default
 DEFAULT_PUBLIC_KEY_PATH = "~/.c4gh/key.pub"
 DEFAULT_PRIVATE_KEY_PATH = "~/.c4gh/key"
-PUBLIC_KEY_PATH_ENV_VAR = "C4GH_PUBLIC_KEY"
-PRIVATE_KEY_PATH_ENV_VAR = "C4GH_SECRET_KEY"
 CACHE_MIN_FRESH = 3
 DOWNLOAD_URL_LIFESPAN = 60  # 1 minute
 DOWNLOAD_URL_CACHE_TIME = DOWNLOAD_URL_LIFESPAN - CACHE_MIN_FRESH

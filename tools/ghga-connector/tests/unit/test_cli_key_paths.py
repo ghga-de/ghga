@@ -41,13 +41,9 @@ def patch_async_download(monkeypatch) -> dict[str, Path]:
 
 
 def test_key_paths_default_to_crypt4gh_keygen_paths(
-    tmp_path: Path, received_key_paths: dict[str, Path], monkeypatch
+    tmp_path: Path, received_key_paths: dict[str, Path]
 ):
-    """Without options or env vars, the key paths are the crypt4gh-keygen defaults"""
-    # Make sure no C4GH env var is set in the test environment
-    monkeypatch.delenv("C4GH_PUBLIC_KEY", raising=False)
-    monkeypatch.delenv("C4GH_SECRET_KEY", raising=False)
-
+    """Without key options, the key paths are the crypt4gh-keygen defaults"""
     # Run the download command without key options
     result = runner.invoke(cli, ["download", "--output-dir", str(tmp_path)])
 
@@ -59,37 +55,10 @@ def test_key_paths_default_to_crypt4gh_keygen_paths(
     }
 
 
-def test_key_paths_come_from_c4gh_env_vars(
+def test_key_path_options_override_defaults(
     tmp_path: Path, received_key_paths: dict[str, Path]
 ):
-    """C4GH_PUBLIC_KEY and C4GH_SECRET_KEY replace the default key paths"""
-    # Point both env vars at custom key paths
-    env = {
-        "C4GH_PUBLIC_KEY": str(tmp_path / "env.pub"),
-        "C4GH_SECRET_KEY": str(tmp_path / "env.sec"),
-    }
-
-    # Run the download command without key options
-    result = runner.invoke(cli, ["download", "--output-dir", str(tmp_path)], env=env)
-
-    # The env var paths reach the download
-    assert result.exit_code == 0, result.output
-    assert received_key_paths == {
-        "public": tmp_path / "env.pub",
-        "private": tmp_path / "env.sec",
-    }
-
-
-def test_key_path_options_override_c4gh_env_vars(
-    tmp_path: Path, received_key_paths: dict[str, Path]
-):
-    """Key path options take precedence over C4GH_PUBLIC_KEY and C4GH_SECRET_KEY"""
-    # Point both env vars at paths that should not be used
-    env = {
-        "C4GH_PUBLIC_KEY": str(tmp_path / "env.pub"),
-        "C4GH_SECRET_KEY": str(tmp_path / "env.sec"),
-    }
-
+    """Key path options replace the default key paths"""
     # Run the download command with both key options
     result = runner.invoke(
         cli,
@@ -102,7 +71,6 @@ def test_key_path_options_override_c4gh_env_vars(
             "--my-private-key-path",
             str(tmp_path / "option.sec"),
         ],
-        env=env,
     )
 
     # The option paths reach the download

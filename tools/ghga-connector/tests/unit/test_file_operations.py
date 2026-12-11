@@ -170,20 +170,18 @@ def test_default_key_paths_resolve_in_home_dir(tmp_path: Path, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "get_key,error,option,env_var,file_name",
+    "get_key,error,option,file_name",
     [
         (
             get_public_key,
             exceptions.PubKeyFileDoesNotExistError,
             "--my-public-key-path",
-            "C4GH_PUBLIC_KEY",
             "key.pub",
         ),
         (
             get_private_key,
             exceptions.PrivateKeyFileDoesNotExistError,
             "--my-private-key-path",
-            "C4GH_SECRET_KEY",
             "key",
         ),
     ],
@@ -192,12 +190,11 @@ def test_missing_key_error_names_path_and_how_to_change_it(
     get_key,
     error: type[Exception],
     option: str,
-    env_var: str,
     file_name: str,
     tmp_path: Path,
     monkeypatch,
 ):
-    """A missing key file error shows the expanded path, the option and the env var"""
+    """A missing key file error shows the expanded path and the option to change it"""
     # Use an empty temporary home dir, so ~/.c4gh holds no keys
     monkeypatch.setenv("HOME", str(tmp_path))
 
@@ -208,8 +205,7 @@ def test_missing_key_error_names_path_and_how_to_change_it(
     with pytest.raises(error) as error_info:
         get_key(Path(default_path))
 
-    # The message names the expanded path and both ways to choose another file
+    # The message names the expanded path and the option to choose another file
     message = str(error_info.value)
     assert f"'{tmp_path / '.c4gh' / file_name}'" in message
     assert option in message
-    assert env_var in message
