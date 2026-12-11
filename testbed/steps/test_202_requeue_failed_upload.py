@@ -265,7 +265,14 @@ def _run_batch_upload(
     assert upload_token, f"No upload token found for {storage_name}"
 
     tsv_path = write_upload_tsv(file_info, connector.config.work_dir)
-    cmd = ["ghga-connector", "batch-upload", "--tsv", str(tsv_path), "--overwrite"]
+    cmd = [
+        "ghga-connector",
+        "batch-upload",
+        "--tsv",
+        str(tsv_path),
+        *connector.key_options,
+        "--overwrite",
+    ]
     log_path = connector.config.work_dir / "requeue_upload.log"
     seeded_documents: list[dict[str, Any]] = []
     with log_path.open("w", encoding="utf-8") as log_file:
