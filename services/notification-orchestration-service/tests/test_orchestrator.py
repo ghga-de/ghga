@@ -25,7 +25,9 @@ from pydantic import UUID4
 
 from ghga_event_schemas import pydantic_ as event_schemas
 from hexkit.providers.akafka.testutils import ExpectedEvent
+from nos.adapters.outbound.event_pub import email_key
 from nos.core import notifications
+from nos.core.orchestrator import NEUTRAL_USER_NAME
 from tests.conftest import TEST_USER
 from tests.fixtures.joint import JointFixture
 from tests.fixtures.utils import (
@@ -146,12 +148,12 @@ async def test_access_request(
         ExpectedEvent(
             payload=user_notification.model_dump(),
             type_=joint_fixture.config.email_notification_type,
-            key=test_user.email,
+            key=email_key(test_user.email),
         ),
         ExpectedEvent(
             payload=data_steward_notification.model_dump(),
             type_=joint_fixture.config.email_notification_type,
-            key=joint_fixture.config.central_data_stewardship_email,
+            key=email_key(joint_fixture.config.central_data_stewardship_email),
         ),
     ]
 
@@ -238,7 +240,7 @@ async def test_access_request_no_ticket_id(
     assert recorder.recorded_events
     assert len(recorder.recorded_events) == 2  # One for the user, one for the ds
     for event in recorder.recorded_events:
-        if event.key == joint_fixture.config.central_data_stewardship_email:
+        if event.key == email_key(joint_fixture.config.central_data_stewardship_email):
             assert event.payload == expected_notification.model_dump()
 
 
@@ -683,7 +685,7 @@ async def test_access_request_created_with_form(
                 plaintext_body=user_notification.text,
             ).model_dump(),
             type_=joint_fixture.config.email_notification_type,
-            key=TEST_USER.email,
+            key=email_key(TEST_USER.email),
         ),
         ExpectedEvent(
             payload=event_schemas.EmailNotification(
@@ -693,7 +695,7 @@ async def test_access_request_created_with_form(
                 plaintext_body=ds_notification.text,
             ).model_dump(),
             type_=joint_fixture.config.email_notification_type,
-            key=joint_fixture.config.central_data_stewardship_email,
+            key=email_key(joint_fixture.config.central_data_stewardship_email),
         ),
     ]
 
@@ -807,7 +809,7 @@ async def test_access_request_created_to_dac(
                 plaintext_body=notification.text,
             ).model_dump(),
             type_=joint_fixture.config.email_notification_type,
-            key="dac@some.org",
+            key=email_key("dac@some.org"),
         )
     ]
 
@@ -842,8 +844,9 @@ async def test_access_request_created_to_dac(
         (CONTACT_EMAIL, VERIFIED_AT, CONTACT_EMAIL, "verified on 2026-12-09"),
         (TEST_USER.email, None, TEST_USER.email, "LS Login email"),
         (CONTACT_EMAIL, None, TEST_USER.email, "not verified"),
+        ("jürgen@bücher.de", VERIFIED_AT, "jürgen@bücher.de", "verified on 2026-12-09"),
     ],
-    ids=["verified", "ls-login-email", "old-request"],
+    ids=["verified", "ls-login-email", "old-request", "verified-non-ascii"],
 )
 @pytest.mark.parametrize("status", ["pending", "allowed", "denied"])
 async def test_requester_notification_recipient(
@@ -857,7 +860,7 @@ async def test_requester_notification_recipient(
     """Requester notifications go to a verified contact email, else to the LS Login one.
 
     The notice to the data steward of a new request shows how the contact email was
-    verified.
+    verified. A non-ASCII address works too, since events are keyed by its hash.
     """
     access_request = make_access_request(
         TEST_USER.user_id, status=status, contact_email=contact_email
@@ -871,8 +874,14 @@ async def test_requester_notification_recipient(
         )
 
     ds_email = joint_fixture.config.central_data_stewardship_email
-    events = {event.key: event.payload for event in recorder.recorded_events}
+    events = {
+        str(event.payload["recipient_email"]): event.payload
+        for event in recorder.recorded_events
+    }
     assert sorted(events) == sorted([recipient, ds_email])
+    assert sorted(event.key for event in recorder.recorded_events) == sorted(
+        [email_key(recipient), email_key(ds_email)]
+    )
     assert events[recipient]["recipient_email"] == recipient
     assert events[recipient]["email_cc"] == []
     if status == "pending":
@@ -889,9 +898,8 @@ async def test_send_contact_email_code(
 ):
     """The code goes to the address in the event, in the fixed text.
 
-    The notification is keyed by the user, so that the address, which need not be
-    ASCII, is neither logged nor rejected as a key. Neither the code nor the address
-    is logged or stored.
+    The notification is keyed by a hash of the address, which need not be ASCII.
+    Neither the code nor the address is logged or stored.
     """
     code_event = event_schemas.ContactEmailCode(
         user_id=TEST_USER.user_id, email=email, code="AB2CD3"
@@ -917,7 +925,7 @@ async def test_send_contact_email_code(
             plaintext_body=notification.text,
         ).model_dump(),
         type_=joint_fixture.config.email_notification_type,
-        key=key,
+        key=email_key(code_event.email),
     )
 
     # aiokafka's own debug log traces raw records, so it stays at INFO
@@ -939,31 +947,45 @@ async def test_send_contact_email_code(
             assert str(event_id) not in str(document), collection
 
 
-@pytest.mark.parametrize(
-    "payload, error_class",
-    [
-        (
-            {"user_id": str(uuid4()), "email": CONTACT_EMAIL, "code": "AB2CD3"},
-            "MissingUserError",
-        ),
-        (
-            {"user_id": str(TEST_USER.user_id), "email": "doe@", "code": "AB2CD3"},
-            "EventSchemaValidationError",
-        ),
-    ],
-    ids=["missing-user", "malformed"],
-)
+async def test_contact_email_code_for_an_unknown_user(joint_fixture: JointFixture):
+    """A user not known yet gets the code with a neutral greeting."""
+    user_id = uuid4()
+    key = f"contact-email-{user_id}"
+    await joint_fixture.kafka.publish_event(
+        payload={"user_id": str(user_id), "email": CONTACT_EMAIL, "code": "AB2CD3"},
+        type_=joint_fixture.config.contact_email_code_type,
+        topic=joint_fixture.config.contact_email_code_topic,
+        key=key,
+    )
+    notification = notifications.CONTACT_EMAIL_CODE_TO_USER.formatted(
+        code="AB2CD3", helpdesk_email=joint_fixture.config.helpdesk_email
+    )
+    expected = ExpectedEvent(
+        payload=event_schemas.EmailNotification(
+            recipient_email=CONTACT_EMAIL,
+            recipient_name=NEUTRAL_USER_NAME,
+            subject=notification.subject,
+            plaintext_body=notification.text,
+        ).model_dump(),
+        type_=joint_fixture.config.email_notification_type,
+        key=email_key(CONTACT_EMAIL),
+    )
+    async with joint_fixture.kafka.expect_events(
+        events=[expected],
+        in_topic=joint_fixture.config.notification_topic,
+    ):
+        await joint_fixture.event_subscriber.run(forever=False)
+
+
 async def test_contact_email_code_failure_is_dropped(
-    joint_fixture: JointFixture,
-    caplog: pytest.LogCaptureFixture,
-    payload: dict[str, str],
-    error_class: str,
+    joint_fixture: JointFixture, caplog: pytest.LogCaptureFixture
 ):
     """A failed code event is dropped, not sent to the DLQ, and its log is clean.
 
     The DLQ would store the plain code and the address, so neither may reach it or the
     log.
     """
+    payload = {"user_id": str(TEST_USER.user_id), "email": "doe@", "code": "AB2CD3"}
     await joint_fixture.kafka.publish_event(
         payload=payload,
         type_=joint_fixture.config.contact_email_code_type,
@@ -987,6 +1009,8 @@ async def test_contact_email_code_failure_is_dropped(
 
     assert not dlq_recorder.recorded_events
     assert not notification_recorder.recorded_events
-    assert f"after {error_class}" in caplog.text
+    dropped = [r for r in caplog.records if "Dropped" in r.getMessage()]
+    assert [r.levelname for r in dropped] == ["ERROR"]
+    assert "after EventSchemaValidationError" in caplog.text
     assert "AB2CD3" not in caplog.text
     assert payload["email"] not in caplog.text

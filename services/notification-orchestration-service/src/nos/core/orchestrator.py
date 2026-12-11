@@ -37,6 +37,8 @@ from nos.ports.outbound.notification_emitter import NotificationEmitterPort
 log = logging.getLogger(__name__)
 
 DATA_STEWARD_NAME = "Data Steward"
+# greets the recipient of a code email when the user is not known here yet
+NEUTRAL_USER_NAME = "GHGA user"
 
 
 def requester_email(
@@ -666,6 +668,7 @@ class Orchestrator(OrchestratorPort):
             )
 
         await self._notification_emitter.sms_notify(
+            user_id=user_id,
             phone=phone,
             notification=notifications.IVA_SEND_CODE_TRANSMISSION.formatted(
                 code=code,
@@ -680,32 +683,25 @@ class Orchestrator(OrchestratorPort):
         """Send a verification code to a contact email that a user wants to give.
 
         The text is fixed, and neither the code nor the address is logged.
-
-        Raises:
-            - MissingUserError:
-                When the provided user ID does not exist in the DB.
+        The user's name is only needed for the greeting, so an unknown user, as
+        when the user event has not arrived yet, gets a neutral one instead of
+        losing the code.
         """
-        notification_name = "Contact Email Code"
         try:
-            user = await self._user_dao.get_by_id(user_id)
-        except ResourceNotFoundError as err:
-            error = self.MissingUserError(
-                user_id=user_id, notification_name=notification_name
+            full_name = (await self._user_dao.get_by_id(user_id)).name
+        except ResourceNotFoundError:
+            log.warning(
+                "Unknown user gets the contact email code with a neutral greeting.",
+                extra={"user_id": user_id, "notification_name": "Contact Email Code"},
             )
-            log.error(
-                error,
-                extra={"user_id": user_id, "notification_name": notification_name},
-            )
-            raise error from err
+            full_name = NEUTRAL_USER_NAME
 
         await self._notification_emitter.email_notify(
             email=email,
-            full_name=user.name,
+            full_name=full_name,
             notification=notifications.CONTACT_EMAIL_CODE_TO_USER.formatted(
                 code=code, helpdesk_email=self._config.helpdesk_email
             ),
-            # Keyed as in the code event, so that the address is not logged
-            key=f"contact-email-{user_id}",
         )
 
         log.info("Sent Contact Email Code notification to user.")

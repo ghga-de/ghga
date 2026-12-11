@@ -105,7 +105,5 @@ class OrchestratorPort(ABC):
     ) -> None:
         """Send a verification code to a contact email that a user wants to give.
 
-        Raises:
-            - MissingUserError:
-                When the provided user ID does not exist in the DB.
+        An unknown user gets the code with a neutral greeting.
         """

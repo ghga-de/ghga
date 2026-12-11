@@ -139,7 +139,8 @@ class EventSubTranslator(EventSubscriberProtocol):
                 code=validated_payload.code,
             )
         except Exception as err:
-            log.warning(
+            # an error, since the user waits for a code that never comes
+            log.error(
                 "Dropped contact email code event %s after %s.",
                 event_id,
                 type(err).__name__,
