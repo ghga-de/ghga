@@ -893,6 +893,7 @@ export const accessRequests = [
     status_changed: '2023-05-19T12:04:03.000Z',
     changed_by: 'doe@test.dev',
     iva_id: 'fc3c0ad8-01a4-4eb1-b8f3-40b04bb4bcb2',
+    contact_email_verified_at: '2023-05-11T11:58:40.000Z',
     internal_note: 'An internal note for the request.',
     note_to_requester: 'This is a note to the requester.',
     ticket_id: null,
@@ -1133,6 +1134,37 @@ export const accessGrants: AccessGrant[] = [
     iva_id: '0063effb-2c43-4948-ba6f-f15425cb72d7',
   },
 ];
+
+const DAY = 24 * 60 * 60 * 1000;
+
+/**
+ * Get a date some days from now, so that the verifications of the contact emails
+ * expire neither before nor during a test run
+ * @param days - the number of days from now, negative for the past
+ * @returns the date as an ISO string
+ */
+const daysFromNow = (days: number) => new Date(Date.now() + days * DAY).toISOString();
+
+/** The contact emails that the user doe@test.dev has verified, one of them expired */
+export const contactEmails = [
+  {
+    email: 'j.jdoe@home.org',
+    verified_at: daysFromNow(-100),
+    valid_until: daysFromNow(265),
+  },
+  {
+    email: 'john.doe@old-uni.de',
+    verified_at: daysFromNow(-400),
+    valid_until: daysFromNow(-35),
+  },
+];
+
+/** The address that the mocked access request service verifies with the code ABC123 */
+export const newContactEmail = {
+  email: 'john.doe@uni-example.de',
+  verified_at: daysFromNow(0),
+  valid_until: daysFromNow(365),
+};
 
 export const getAccessRequests = (user_id?: string, dataset_id?: string) =>
   accessRequests.filter(

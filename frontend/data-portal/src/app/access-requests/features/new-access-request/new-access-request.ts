@@ -4,7 +4,7 @@
  * @license Apache-2.0
  */
 
-import { DatePipe, Location } from '@angular/common';
+import { DatePipe, formatDate, Location } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import {
   afterNextRender,
@@ -15,12 +15,14 @@ import {
   inject,
   Injector,
   input,
+  LOCALE_ID,
   OnInit,
   signal,
   untracked,
   viewChild,
 } from '@angular/core';
 import { email, form, FormField, hidden, validate } from '@angular/forms/signals';
+import { MatAutocompleteModule } from '@angular/material/autocomplete';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatCheckboxModule } from '@angular/material/checkbox';
@@ -36,6 +38,7 @@ import {
   AccessRequest,
   AccessRequestCreationData,
   AccessRequestForm,
+  ContactEmail,
   DataLocation,
   DataLocationLabel,
   EthicsStatus,
@@ -44,12 +47,17 @@ import {
   ResearchPurposeLabel,
 } from '@app/access-requests/models/access-requests';
 import { AccessRequestService } from '@app/access-requests/services/access-request';
+import { ContactEmailService } from '@app/access-requests/services/contact-email';
 import {
   accessDays,
   earliestEnd,
   endOfDayAfter,
   latestEnd,
 } from '@app/access-requests/utils/access-period';
+import {
+  isPrivateEmail,
+  normalizeEmail,
+} from '@app/access-requests/utils/contact-email';
 import { AuthService } from '@app/auth/services/auth';
 import { IvaStatePipe } from '@app/ivas/pipes/iva-state-pipe';
 import { IvaTypePipe } from '@app/ivas/pipes/iva-type-pipe';
@@ -72,6 +80,7 @@ import { FieldHelp } from '@app/shared/ui/field-help/field-help';
 import { Paragraphs } from '@app/shared/ui/paragraphs/paragraphs';
 import { plainEmail } from '@app/shared/utils/email';
 import { checkOrcid } from '@app/shared/utils/orcid';
+import { ContactEmailCode } from '../contact-email-code/contact-email-code';
 import { EXAMPLES, fieldHelp, PUBLISHED_HINT } from './form-help';
 
 /** The version of the form that the access request service expects */
@@ -109,6 +118,12 @@ export const MAX_LENGTHS = {
 } as const;
 
 const REQUIRED_MESSAGE = 'This answer is required.';
+
+/** The messages for the error statuses of sending the request */
+const SEND_ERRORS: Record<number, string> = {
+  409: 'Your contact email is not verified. Please verify it with a code, or use your LS Login email.',
+  422: 'Some answers were not accepted. Please check them and try again.',
+};
 
 type YesNo = '' | 'yes' | 'no';
 
@@ -158,6 +173,24 @@ interface RequestModel {
 }
 
 type FieldName = keyof RequestModel;
+
+/**
+ * Whether the contact email may be used for a request: the LS Login email and verified
+ * addresses may, other addresses need a code first. Until the verified addresses
+ * have been loaded, the status is not known.
+ */
+type ContactEmailStatus =
+  | { kind: 'login' }
+  | { kind: 'verified'; verifiedAt: string }
+  | { kind: 'unverified'; expiredOn?: string }
+  | { kind: 'loading' };
+
+/** An address offered for the contact email: the LS Login email or a verified one */
+interface ContactEmailSuggestion {
+  email: string;
+  /** When the verification expires, or undefined for the LS Login email */
+  validUntil?: string;
+}
 
 /** The labels of the fields, as the error summary names them */
 const FIELD_LABELS: Record<FieldName, string> = {
@@ -331,6 +364,7 @@ function splitKeywords(keywords: string): string[] {
 @Component({
   selector: 'app-new-access-request',
   imports: [
+    ContactEmailCode,
     DatePipe,
     ExternalLink,
     FieldHelp,
@@ -338,6 +372,7 @@ function splitKeywords(keywords: string): string[] {
     InstitutionPicker,
     IvaStatePipe,
     IvaTypePipe,
+    MatAutocompleteModule,
     MatButtonModule,
     MatCardModule,
     MatCheckboxModule,
@@ -361,11 +396,13 @@ export class NewAccessRequest implements OnInit, HasPendingEdits {
   #ivaService = inject(IvaService);
   #metadata = inject(MetadataService);
   #accessRequestService = inject(AccessRequestService);
+  #contactEmails = inject(ContactEmailService);
   #notification = inject(Notifier);
   #router = inject(Router);
   #location = inject(Location);
   #host = inject<ElementRef<HTMLElement>>(ElementRef);
   #injector = inject(Injector);
+  #locale = inject(LOCALE_ID);
 
   /** Whether the user came from another page of the portal, to which leaving returns */
   #cameFromPortal = !!this.#router.currentNavigation()?.previousNavigation;
@@ -374,6 +411,7 @@ export class NewAccessRequest implements OnInit, HasPendingEdits {
   id = input.required<string>();
 
   private errorBox = viewChild<ElementRef<HTMLElement>>('errorBox');
+  private verifiedNoteElement = viewChild<ElementRef<HTMLElement>>('verifiedNote');
 
   protected readonly countries = COUNTRIES;
   protected readonly purposes = Object.entries(ResearchPurposeLabel);
@@ -530,11 +568,86 @@ export class NewAccessRequest implements OnInit, HasPendingEdits {
     return copied;
   });
 
+  /** The verified contact emails of the user, including expired ones */
+  #verifiedEmails = computed(() => {
+    const contactEmails = this.#contactEmails.contactEmails;
+    return contactEmails.error() ? [] : contactEmails.value();
+  });
+
+  /** Whether the contact email may be used, or needs a code first */
+  protected contactEmailStatus = computed<ContactEmailStatus>(() => {
+    const email = normalizeEmail(this.model().email);
+    if (email && email === normalizeEmail(this.#auth.email() ?? '')) {
+      return { kind: 'login' };
+    }
+    const status = this.#contactEmails.contactEmails.status();
+    if (status === 'idle' || status === 'loading') return { kind: 'loading' };
+    const known = this.#verifiedEmails().find(
+      (entry) => normalizeEmail(entry.email) === email,
+    );
+    if (!known) return { kind: 'unverified' };
+    return Date.parse(known.valid_until) > Date.now()
+      ? { kind: 'verified', verifiedAt: known.verified_at }
+      : { kind: 'unverified', expiredOn: known.valid_until };
+  });
+
+  /** The LS Login email and the verified addresses that have not expired */
+  #usableEmails = computed<ContactEmailSuggestion[]>(() => {
+    const login = this.#auth.email();
+    const usable: ContactEmailSuggestion[] = login ? [{ email: login }] : [];
+    const now = Date.now();
+    for (const { email, valid_until } of this.#verifiedEmails()) {
+      if (
+        Date.parse(valid_until) > now &&
+        normalizeEmail(email) !== normalizeEmail(login ?? '')
+      ) {
+        usable.push({ email, validUntil: valid_until });
+      }
+    }
+    return usable;
+  });
+
+  /** Whether the user has verified addresses that have not expired */
+  protected hasVerifiedEmails = computed(() =>
+    this.#usableEmails().some(({ validUntil }) => validUntil),
+  );
+
+  /**
+   * The addresses offered for the contact email: all usable ones while the field
+   * holds one of them, else those that contain what has been typed
+   */
+  protected contactEmailSuggestions = computed<ContactEmailSuggestion[]>(() => {
+    const suggestions = this.#usableEmails();
+    const typed = normalizeEmail(this.model().email);
+    if (!typed || suggestions.some(({ email }) => normalizeEmail(email) === typed)) {
+      return suggestions;
+    }
+    return suggestions.filter(({ email }) => normalizeEmail(email).includes(typed));
+  });
+
   protected requestForm = form(this.model, (p) => {
     validate(p.ivaId, chosen);
     validate(p.email, text(MAX_LINE));
     email(p.email, { message: 'Please enter a valid email address.' });
     validate(p.email, dottedDomain);
+    // the access request service rejects a request with an unverified contact email
+    validate(p.email, () => {
+      switch (this.contactEmailStatus().kind) {
+        case 'unverified':
+          return {
+            kind: 'unverified',
+            message:
+              'Please verify this address with a code, or use your LS Login email.',
+          };
+        case 'loading':
+          return {
+            kind: 'unverified',
+            message: 'Your verified addresses are still being loaded.',
+          };
+        default:
+          return null;
+      }
+    });
 
     validate(p.institution, ({ value }) =>
       text(MAX_LINE)({ value: () => value().name }),
@@ -734,6 +847,63 @@ export class NewAccessRequest implements OnInit, HasPendingEdits {
     return `${count === 1 ? 'One answer needs' : `${count} answers need`} attention before you can send the request.`;
   });
 
+  /**
+   * The contact email to verify with a code, if it is a valid address
+   * that is neither the LS Login email nor verified
+   */
+  protected emailToVerify = computed(() => {
+    const status = this.contactEmailStatus();
+    if (status.kind !== 'unverified') return undefined;
+    const valid = this.requestForm
+      .email()
+      .errors()
+      .every((error) => error.kind === 'unverified');
+    return valid
+      ? { email: this.model().email.trim(), expiredOn: status.expiredOn }
+      : undefined;
+  });
+
+  /**
+   * The hint under the contact email, saying why it may be used, and a warning
+   * shown in its own colour if the address looks private
+   */
+  protected emailHint = computed(() => {
+    const status = this.contactEmailStatus();
+    const warning = isPrivateEmail(this.model().email)
+      ? status.kind === 'login'
+        ? 'It looks private; most DACs require an institutional address, which you can use instead.'
+        : 'This looks like a private address; most DACs require an institutional one.'
+      : '';
+    let text: string;
+    if (status.kind === 'login') {
+      text = warning
+        ? 'Your LS Login email.'
+        : 'Your LS Login email. You can use another address instead; most DACs require an institutional one.';
+    } else if (status.kind === 'verified') {
+      const date = formatDate(status.verifiedAt, FRIENDLY_DATE_FORMAT, this.#locale);
+      text = warning
+        ? `Verified on ${date}.`
+        : `Verified on ${date}. Most DACs require an institutional address.`;
+    } else {
+      text = warning
+        ? ''
+        : 'Most DACs require an institutional address rather than a private one.';
+    }
+    return { text, warning };
+  });
+
+  /** The address just verified with a code, in lower case */
+  #justVerified = signal('');
+
+  /** Says that the contact email has just been verified, while it is unchanged */
+  protected verifiedNote = computed(() => {
+    const email = this.model().email;
+    const verified = this.#justVerified();
+    return verified && verified === normalizeEmail(email)
+      ? `Your contact email ${email.trim()} has been verified.`
+      : '';
+  });
+
   /** The ORCID in its canonical form, if it is valid */
   protected orcid = computed(() => checkOrcid(this.model().orcid).orcid);
 
@@ -768,6 +938,7 @@ export class NewAccessRequest implements OnInit, HasPendingEdits {
     this.showTransition.set(true);
     setTimeout(() => this.showTransition.set(false), 300);
     this.#ivaService.loadUserIvas();
+    this.#contactEmails.load();
     this.#metadata.loadDatasetDetails(this.id());
   }
 
@@ -793,6 +964,17 @@ export class NewAccessRequest implements OnInit, HasPendingEdits {
         country && (!m.country || m.country === filled.country) ? country : m.country,
     }));
     this.#filledFromRor = { city: org.city, country };
+  }
+
+  /**
+   * Confirm a verified contact email where the code entry was, and move the focus there
+   * @param verified - the address as the access request service verified it
+   */
+  protected contactEmailVerified(verified: ContactEmail): void {
+    this.#justVerified.set(normalizeEmail(verified.email));
+    afterNextRender(() => this.verifiedNoteElement()?.nativeElement.focus(), {
+      injector: this.#injector,
+    });
   }
 
   /**
@@ -893,10 +1075,14 @@ export class NewAccessRequest implements OnInit, HasPendingEdits {
       error: (err) => {
         console.error(err);
         this.isSending.set(false);
+        const status = err instanceof HttpErrorResponse ? err.status : undefined;
+        if (status === 409) {
+          // the verification may have expired since the page was loaded
+          this.#contactEmails.load();
+        }
         this.#notification.showError(
-          err instanceof HttpErrorResponse && err.status === 422
-            ? 'Some answers were not accepted. Please check them and try again.'
-            : 'Your access request could not be submitted. Please try again later.',
+          (status && SEND_ERRORS[status]) ||
+            'Your access request could not be submitted. Please try again later.',
         );
       },
     });

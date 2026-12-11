@@ -15,7 +15,8 @@ import {
   AccessRequestStatus,
 } from '@app/access-requests/models/access-requests';
 import { AccessRequestService } from '@app/access-requests/services/access-request';
-import { accessRequests } from '@app/../mocks/data';
+import { accessRequests, users } from '@app/../mocks/data';
+import { UserService } from '@app/auth/services/user';
 import { fakeActivatedRoute } from '@app/../mocks/route';
 import { ConfigService } from '@app/shared/services/config';
 import { screen } from '@testing-library/angular';
@@ -41,6 +42,19 @@ class MockAccessRequestService {
 }
 
 /**
+ * Mock the user service, whose users give the LS Login emails
+ */
+class MockUserService {
+  reloadUsers = vitest.fn();
+  usersError = signal<unknown>(undefined);
+  users = {
+    value: () => users,
+    isLoading: () => false,
+    error: this.usersError,
+  };
+}
+
+/**
  * Mock the config service as needed by the access request manager list component
  */
 
@@ -58,6 +72,7 @@ describe('AccessRequestManagerList', () => {
       imports: [AccessRequestManagerList],
       providers: [
         { provide: AccessRequestService, useClass: MockAccessRequestService },
+        { provide: UserService, useClass: MockUserService },
         { provide: ConfigService, useValue: MockConfigService },
         { provide: ActivatedRoute, useValue: fakeActivatedRoute },
       ],
@@ -138,5 +153,44 @@ describe('AccessRequestManagerList', () => {
     for (const cell of withoutTicket) {
       expect(cell.querySelector('a')).toBeNull();
     }
+  });
+
+  describe('the state of the contact email', () => {
+    /**
+     * Get the requester cells of the table, in the order of the requests
+     * @returns the text of each cell
+     */
+    function requesterCells(): string[] {
+      const cells = (fixture.nativeElement as HTMLElement).querySelectorAll(
+        'td.mat-column-requester',
+      );
+      return [...cells].map((cell) => cell.textContent ?? '');
+    }
+
+    it('fetches all users again to compare with their LS Login emails', () => {
+      const userService = TestBed.inject(UserService) as unknown as MockUserService;
+      expect(userService.reloadUsers).toHaveBeenCalled();
+    });
+
+    it('shows the date, the LS Login email or that it is not verified', () => {
+      const cells = requesterCells();
+      // the requester's LS Login email
+      expect(accessRequests[0].email).toBe(users[0].email);
+      expect(cells[0]).toContain('LS Login email');
+      // verified with a code
+      expect(cells[1]).toContain('verified on 2023-05-11');
+      // neither, as in requests made before contact emails were verified
+      expect(cells[2]).toContain('not verified');
+    });
+
+    it('shows only the date if the users could not be loaded', async () => {
+      const userService = TestBed.inject(UserService) as unknown as MockUserService;
+      userService.usersError.set(new Error('users not loaded'));
+      await fixture.whenStable();
+      const cells = requesterCells();
+      expect(cells[0]).not.toContain('LS Login email');
+      expect(cells[0]).not.toContain('verified');
+      expect(cells[1]).toContain('verified on 2023-05-11');
+    });
   });
 });
