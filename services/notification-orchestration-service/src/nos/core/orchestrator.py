@@ -673,6 +673,7 @@ class Orchestrator(OrchestratorPort):
             notification=notifications.IVA_SEND_CODE_TRANSMISSION.formatted(
                 code=code,
             ),
+            contains_code=True,
         )
 
         log.info("IVA verification code transmission event has been created.")
@@ -702,6 +703,7 @@ class Orchestrator(OrchestratorPort):
             notification=notifications.CONTACT_EMAIL_CODE_TO_USER.formatted(
                 code=code, helpdesk_email=self._config.helpdesk_email
             ),
+            contains_code=True,
         )
 
         log.info("Sent Contact Email Code notification to user.")

@@ -345,6 +345,13 @@ class EmailNotification(BaseModel):
         default=None,
         description="The address that replies should go to, if not the sender",
     )
+    contains_code: bool = Field(
+        default=False,
+        description=(
+            "Whether the body carries a verification code, so that a failed email is"
+            + " dropped instead of being kept in a dead letter queue"
+        ),
+    )
     model_config = ConfigDict(title="email_notification")
 
 
@@ -356,6 +363,13 @@ class SmsNotification(BaseModel):
 
     phone: str = Field(..., description="The primary recipient of the sms")
     text: str = Field(..., description="The text for the notification body")
+    contains_code: bool = Field(
+        default=False,
+        description=(
+            "Whether the text carries a verification code, so that a failed SMS is"
+            + " dropped instead of being kept in a dead letter queue"
+        ),
+    )
     model_config = ConfigDict(title="sms_notification")
 
 

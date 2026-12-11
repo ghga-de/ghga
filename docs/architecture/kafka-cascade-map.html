@@ -1306,7 +1306,7 @@
                 "e": { "tp": "notifications", "ty": "sms_notification", "k": "plain" },
                 "s": "NS",
                 "a": "sends the SMS",
-                "cond": "SMS-type IVAs only",
+                "cond": "SMS-type IVAs only; flagged as carrying a code, so a failed SMS is dropped, not sent to the DLQ",
                 "term": true
               }
             ]
@@ -1453,12 +1453,13 @@
             "e": { "tp": "contact-email-codes", "ty": "contact_email_code", "k": "plain" },
             "s": "NOS",
             "a": "puts the code into a fixed text for the address",
-            "cond": "a failed event is dropped here, not sent to the DLQ, so that the code is not stored there; NS still sends a failed email to the DLQ",
+            "cond": "a failed event is dropped here, not sent to the DLQ, so that the code is not stored there",
             "kids": [
               {
                 "e": { "tp": "notifications", "ty": "email_notification", "k": "plain" },
                 "s": "NS",
                 "a": "sends the code email",
+                "cond": "flagged as carrying a code, so a failed email is dropped, not sent to the DLQ",
                 "term": true
               }
             ]
@@ -1482,6 +1483,7 @@
             "e": { "tp": "notifications", "ty": "sms_notification", "k": "plain" },
             "s": "NS",
             "a": "sends the SMS with the steward's text",
+            "cond": "flagged as carrying a code, so a failed SMS is dropped, not sent to the DLQ",
             "term": true
           },
           {

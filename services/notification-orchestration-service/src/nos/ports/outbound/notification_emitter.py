@@ -38,17 +38,31 @@ class NotificationEmitterPort(ABC):
         cc: list[str] | None = None,
         bcc: list[str] | None = None,
         reply_to: str | None = None,
+        contains_code: bool = False,
     ) -> None:
         """Send notification to the specified email address.
 
         Copies go to the addresses in `cc` and blind copies to those in `bcc`.
         Replies go to `reply_to` instead of the sender, if it is given.
+        Set `contains_code` when the text carries a verification code, so that the
+        notification service drops the notification if sending fails instead of
+        keeping it in its dead letter queue.
         """
         ...
 
     @abstractmethod
     async def sms_notify(
-        self, *, user_id: UUID4, phone: str, notification: Notification
+        self,
+        *,
+        user_id: UUID4,
+        phone: str,
+        notification: Notification,
+        contains_code: bool = False,
     ) -> None:
-        """Send notification to the specified phone number of the given user."""
+        """Send notification to the specified phone number of the given user.
+
+        Set `contains_code` when the text carries a verification code, so that the
+        notification service drops the notification if sending fails instead of
+        keeping it in its dead letter queue.
+        """
         ...
