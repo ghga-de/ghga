@@ -22,7 +22,12 @@ from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
-from aiokafka.errors import NodeNotReadyError, PolicyViolationError
+from aiokafka.errors import (
+    LeaderNotAvailableError,
+    NodeNotReadyError,
+    NotLeaderForPartitionError,
+    PolicyViolationError,
+)
 
 from hexkit.providers.akafka import testutils
 from hexkit.providers.akafka.provider.eventsub import (
@@ -81,17 +86,17 @@ async def test_wait_for_broker_gives_up_after_the_timeout(
     assert exc_info.value.__cause__ is not_ready
 
 
-async def test_delete_records_retries_a_policy_violation(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize(
+    "error",
+    [PolicyViolationError, NotLeaderForPartitionError, LeaderNotAvailableError],
+)
+async def test_delete_records_retries_a_pending_change(
+    monkeypatch: pytest.MonkeyPatch, error: type[Exception]
 ):
-    """Test that a deletion refused while a policy change is pending is retried."""
+    """Test that a deletion refused while the broker applies a change is retried."""
     monkeypatch.setattr(testutils, "CLEAR_TOPIC_POLICY_POLL_INTERVAL", 0)
     admin_client = AsyncMock()
-    admin_client.delete_records.side_effect = [
-        PolicyViolationError(),
-        PolicyViolationError(),
-        None,
-    ]
+    admin_client.delete_records.side_effect = [error(), error(), None]
 
     await KafkaFixture._delete_records(admin_client, {})
 
