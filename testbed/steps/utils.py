@@ -122,11 +122,13 @@ EXPECTED_NOTIFICATIONS = {
 # The phone numbers of the SMS addresses the suite creates, by the word the features
 # use for them: feature 110 verifies the main one and keeps it, and feature 501 asks
 # for consent before an SMS to the other one, from the US block reserved for fiction,
-# and deletes it again
+# and deletes it again. Feature 400 sends the DAC verification SMS to a third number,
+# kept apart so that each feature's lookup by phone finds only its own SMS
 USER_PHONE_NUMBERS = {
     "main": "+491710000001",
     "other": "+12025550123",
 }
+DAC_PHONE_NUMBER = "+491710000002"
 
 IVA_TYPE_NAMES = {
     "Phone": "SMS",
