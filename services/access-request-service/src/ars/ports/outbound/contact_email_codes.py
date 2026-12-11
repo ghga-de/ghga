@@ -30,7 +30,7 @@ class ContactEmailCodeNotifierPort(ABC):
     async def send_code(self, *, user_id: UUID4, email: str, code: str) -> None:
         """Send the given verification code to the given e-mail address.
 
-        The notification service writes the e-mail with a fixed text,
+        The notification service sends the e-mail with a fixed text,
         so nothing in it comes from the user.
         """
         ...
