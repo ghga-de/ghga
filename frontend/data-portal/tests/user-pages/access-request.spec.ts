@@ -35,6 +35,29 @@ test('requests access to a dataset with the form', async ({ loggedInPage: page }
 
   await main.getByRole('radio', { name: 'SMS: +441234567890004 (Verified)' }).check();
 
+  // another contact email than the LS Login email is verified with a code
+  const contactEmail = main.getByRole('combobox', { name: /contact you/ });
+  await expect(contactEmail).toHaveValue('doe@home.org');
+  await contactEmail.fill('john.doe@uni-example.de');
+  const codeEntry = main.getByRole('group', { name: 'Verify the contact email' });
+  const codeSent = page.waitForRequest(
+    (request) =>
+      request.method() === 'POST' &&
+      request.url().endsWith('/api/ars/contact-emails/codes'),
+  );
+  await codeEntry.getByRole('button', { name: 'Send a code' }).click();
+  expect((await codeSent).postDataJSON()).toEqual({ email: 'john.doe@uni-example.de' });
+  const code = codeEntry.getByRole('textbox', { name: 'Code from the email' });
+  await expect(code).toBeFocused();
+  // the code of the mocked access request service, verified once it is complete
+  await code.fill('abc123');
+  await expect(codeEntry).toHaveCount(0);
+  await expect(main.getByText(/Verified on/)).toBeVisible();
+  // the focus moves from the code entry to the confirmation that replaces it
+  await expect(
+    main.getByText('Your contact email john.doe@uni-example.de has been verified.'),
+  ).toBeFocused();
+
   // the institution is picked from the suggestions of the mocked ROR API
   await main.getByRole('combobox', { name: 'Institution' }).fill('Krebs');
   await page.getByRole('option', { name: /German Cancer Research Center/ }).click();
@@ -84,6 +107,7 @@ test('requests access to a dataset with the form', async ({ loggedInPage: page }
   await main.getByRole('button', { name: 'Send request' }).click();
   const body = (await sent).postDataJSON();
   expect(body.dataset_id).toBe(DATASET_ID);
+  expect(body.email).toBe('john.doe@uni-example.de');
   expect(body.iva_id).toBeTruthy();
   expect(body.form.requester.institution).toEqual({
     name: 'German Cancer Research Center',

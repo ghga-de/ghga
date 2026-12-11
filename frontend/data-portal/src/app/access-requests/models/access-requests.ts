@@ -83,6 +83,22 @@ export interface AccessRequest {
   internal_note: null | string;
   note_to_requester: null | string;
   form?: AccessRequestForm | null;
+  /**
+   * When the requester verified the contact email with a code, as it was at submit time;
+   * null for the LS Login email and for requests made before contact emails were verified
+   */
+  contact_email_verified_at?: null | string;
+}
+
+/**
+ * A contact email that the user has verified with a code
+ */
+export interface ContactEmail {
+  /** The address, in lower case */
+  email: string;
+  verified_at: string;
+  /** When the verification expires or has expired */
+  valid_until: string;
 }
 
 /**

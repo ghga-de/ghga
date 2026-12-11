@@ -38,6 +38,24 @@
           <a [routerLink]="'/user-manager/' + ar.user_id"
             >{{ ar.full_user_name }} ({{ ar.email }})</a
           >
+          @if (ar.emailState; as state) {
+            <span class="block text-sm">
+              @switch (state.kind) {
+                @case ('verified') {
+                  <span class="text-success"
+                    >verified on
+                    {{ state.verifiedAt | date: periodFormat : periodTimeZone }}</span
+                  >
+                }
+                @case ('login') {
+                  <span class="text-secondary">LS Login email</span>
+                }
+                @default {
+                  <span class="text-warning">not verified</span>
+                }
+              }
+            </span>
+          }
         </td>
       </ng-container>
       <ng-container matColumnDef="period">

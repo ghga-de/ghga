@@ -12,6 +12,7 @@ import { AccessRequestManager } from './access-request-manager';
 import { provideNativeDateAdapter } from '@angular/material/core';
 import { ActivatedRoute } from '@angular/router';
 import { MockAccessRequestService } from '@app/access-requests/services/access-request.mock-service';
+import { UserService } from '@app/auth/services/user';
 import { ConfigService } from '@app/shared/services/config';
 import { screen } from '@testing-library/angular';
 import { fakeActivatedRoute } from '../../../../mocks/route';
@@ -22,6 +23,14 @@ import { fakeActivatedRoute } from '../../../../mocks/route';
 
 const MockConfigService = {
   helpdesk_url: 'https://helpdesk.test',
+};
+
+/**
+ * Mock the user service, whose users the list compares contact emails with
+ */
+const MockUserService = {
+  reloadUsers: () => undefined,
+  users: { value: () => [], isLoading: () => false, error: () => undefined },
 };
 
 describe('AccessRequestManager', () => {
@@ -35,6 +44,7 @@ describe('AccessRequestManager', () => {
       providers: [
         { provide: AccessRequestService, useClass: MockAccessRequestService },
         { provide: ConfigService, useValue: MockConfigService },
+        { provide: UserService, useValue: MockUserService },
         { provide: ActivatedRoute, useValue: fakeActivatedRoute },
         provideNativeDateAdapter(),
       ],

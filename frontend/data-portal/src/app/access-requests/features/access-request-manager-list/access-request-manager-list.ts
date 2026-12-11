@@ -31,6 +31,11 @@ import {
 import { AccessGrantStatusClassPipe } from '@app/access-requests/pipes/access-grant-status-class-pipe';
 import { AccessRequestStatusClassPipe } from '@app/access-requests/pipes/access-request-status-class-pipe';
 import { AccessRequestService } from '@app/access-requests/services/access-request';
+import {
+  contactEmailState,
+  ContactEmailState,
+} from '@app/access-requests/utils/contact-email';
+import { UserService } from '@app/auth/services/user';
 import { DatePipe } from '@app/shared/pipes/date-pipe';
 import { ConfigService } from '@app/shared/services/config';
 import { providePaginatorIntl } from '@app/shared/services/paginator-intl';
@@ -40,11 +45,13 @@ import {
 } from '@app/shared/utils/date-formats';
 
 /**
- * A table row: an access request with its ticket URL and the aggregated grant
- * state, labelled as on the access request details page.
+ * A table row: an access request with its ticket URL, how its contact email was
+ * confirmed and the aggregated grant state, labelled as on the access request
+ * details page.
  */
 interface AccessRequestRow extends AccessRequest {
   ticketUrl: string | null;
+  emailState: ContactEmailState | undefined;
   grant: AccessGrantStatus | undefined;
   grantLabel: string | undefined;
 }
@@ -78,6 +85,7 @@ export class AccessRequestManagerList implements AfterViewInit {
 
   #router = inject(Router);
   #ars = inject(AccessRequestService);
+  #users = inject(UserService);
 
   #accessRequests = this.#ars.allAccessRequests;
   accessRequests = this.#ars.allAccessRequestsFiltered;
@@ -119,6 +127,13 @@ export class AccessRequestManagerList implements AfterViewInit {
     if (!this.pendingOnly()) this.#ars.loadAllAccessGrants();
   });
 
+  /** The LS Login email of each user, empty unless all users could be loaded */
+  #loginEmails = computed(() => {
+    const users = this.#users.users;
+    if (users.isLoading() || users.error()) return new Map<string, string>();
+    return new Map(users.value().map((user) => [user.id, user.email]));
+  });
+
   /**
    * The table rows: each access request with its ticket URL, and with the
    * aggregated current grant state of its user and dataset unless the grant
@@ -126,6 +141,7 @@ export class AccessRequestManagerList implements AfterViewInit {
    */
   #rows = computed<AccessRequestRow[]>(() => {
     const pendingOnly = this.pendingOnly();
+    const loginEmails = this.#loginEmails();
     return this.accessRequests().map((ar) => {
       const grant = pendingOnly
         ? undefined
@@ -133,6 +149,7 @@ export class AccessRequestManagerList implements AfterViewInit {
       return {
         ...ar,
         ticketUrl: ar.ticket_id ? this.#baseTicketUrl + ar.ticket_id : null,
+        emailState: contactEmailState(ar, loginEmails.get(ar.user_id)),
         grant,
         grantLabel: grant && AccessGrantStateLabel[grant],
       };
@@ -143,6 +160,15 @@ export class AccessRequestManagerList implements AfterViewInit {
 
   periodFormat = DEFAULT_DATE_OUTPUT_FORMAT;
   periodTimeZone = DEFAULT_TIME_ZONE;
+
+  /**
+   * Fetch all users, to tell whether a contact email that was not verified with a
+   * code is the LS Login email of the requester. A cached list may lack recent
+   * requesters or hold changed LS Login emails, so it is fetched again.
+   */
+  constructor() {
+    this.#users.reloadUsers();
+  }
 
   #updateSourceEffect = effect(() => (this.source.data = this.#rows()));
 

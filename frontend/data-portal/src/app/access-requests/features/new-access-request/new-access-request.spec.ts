@@ -5,12 +5,16 @@
  */
 
 import { HttpErrorResponse } from '@angular/common/http';
-import { signal } from '@angular/core';
+import { ResourceStatus, signal } from '@angular/core';
 import { provideNativeDateAdapter } from '@angular/material/core';
 import { provideRouter, Router } from '@angular/router';
 import { accessRequestForm, accessRequests } from '@app/../mocks/data';
-import { AccessRequest } from '@app/access-requests/models/access-requests';
+import {
+  AccessRequest,
+  ContactEmail,
+} from '@app/access-requests/models/access-requests';
 import { AccessRequestService } from '@app/access-requests/services/access-request';
+import { ContactEmailService } from '@app/access-requests/services/contact-email';
 import { AuthService } from '@app/auth/services/auth';
 import { Iva, IvaState, IvaType } from '@app/ivas/models/iva';
 import { IvaService } from '@app/ivas/services/iva';
@@ -77,6 +81,34 @@ const accessRequestService = {
   },
 };
 
+/** A contact email verified until next year */
+const VERIFIED_EMAIL: ContactEmail = {
+  email: 'john.doe@uni-example.de',
+  verified_at: '2026-03-02T12:00:00Z',
+  valid_until: '2099-03-02T12:00:00Z',
+};
+
+/** A contact email whose verification has expired */
+const EXPIRED_EMAIL: ContactEmail = {
+  email: 'john.doe@old-uni.de',
+  verified_at: '2025-11-06T12:00:00Z',
+  valid_until: '2026-11-06T12:00:00Z',
+};
+
+const contactEmailList = signal<ContactEmail[]>([]);
+const contactEmailStatus = signal<ResourceStatus>('resolved');
+const contactEmailError = signal<Error | undefined>(undefined);
+const contactEmailService = {
+  load: vitest.fn(),
+  sendCode: vitest.fn(() => of(undefined)),
+  verify: vitest.fn(),
+  contactEmails: {
+    value: contactEmailList,
+    status: contactEmailStatus,
+    error: contactEmailError,
+  },
+};
+
 /** An earlier request of the user, with answers to the form */
 const EARLIER_REQUEST = {
   ...accessRequests[3],
@@ -108,7 +140,7 @@ const metadataService = {
 const notifier = { showSuccess: vitest.fn(), showError: vitest.fn() };
 const auth = {
   user: () => ({ id: 'user-1' }),
-  email: () => 'doe@home.org',
+  email: vitest.fn(() => 'doe@home.org'),
   fullName: () => 'Dr. John Doe',
 };
 
@@ -142,6 +174,7 @@ describe('NewAccessRequest', () => {
         provideRouter([]),
         { provide: AccessRequestService, useValue: accessRequestService },
         { provide: AuthService, useValue: auth },
+        { provide: ContactEmailService, useValue: contactEmailService },
         { provide: ConfigService, useValue: config },
         { provide: IvaService, useValue: ivaService },
         { provide: Notifier, useValue: notifier },
@@ -217,6 +250,13 @@ describe('NewAccessRequest', () => {
     accessRequestService.performAccessRequest.mockReturnValue(of(undefined));
     notifier.showSuccess.mockReset();
     notifier.showError.mockReset();
+    contactEmailList.set([VERIFIED_EMAIL, EXPIRED_EMAIL]);
+    contactEmailStatus.set('resolved');
+    contactEmailError.set(undefined);
+    contactEmailService.load.mockReset();
+    contactEmailService.sendCode.mockClear();
+    contactEmailService.verify.mockReset();
+    auth.email.mockImplementation(() => 'doe@home.org');
   });
 
   it('shows the dataset with its data access committee and policy', async () => {
@@ -667,5 +707,312 @@ describe('NewAccessRequest', () => {
     await user.click(screen.getByRole('button', { name: 'Start empty' }));
     expect(screen.queryByRole('region', { name: /earlier request/ })).toBeNull();
     expect(screen.getByRole('textbox', { name: 'Street and number' })).toHaveValue('');
+  });
+
+  describe('the contact email', () => {
+    const NEW_EMAIL = 'john.doe@new-uni.de';
+    const UNVERIFIED =
+      'Please verify this address with a code, or use your LS Login email.';
+
+    /**
+     * Get the field of the contact email
+     * @returns the field
+     */
+    function emailField(): HTMLElement {
+      return screen.getByRole('combobox', { name: /contact you/ });
+    }
+
+    /**
+     * Get the hint under the contact email
+     * @returns the hint element
+     */
+    function emailHint(): HTMLElement | null {
+      return emailField().closest('mat-form-field')!.querySelector('mat-hint');
+    }
+
+    /**
+     * Replace the contact email
+     * @param email - the new address
+     */
+    async function enterEmail(email: string) {
+      await user.clear(emailField());
+      await user.type(emailField(), email);
+    }
+
+    /**
+     * Get the code entry, if it is shown
+     * @returns the group with the code entry
+     */
+    function codeEntry(): HTMLElement | null {
+      return screen.queryByRole('group', { name: 'Verify the contact email' });
+    }
+
+    it('is the LS Login email at first, which needs no code', async () => {
+      await setup();
+      expect(contactEmailService.load).toHaveBeenCalled();
+      expect(emailField()).toHaveValue('doe@home.org');
+      expect(
+        screen.getByText(
+          'Your LS Login email. You can use another address instead; most DACs require an institutional one.',
+        ),
+      ).toBeVisible();
+      expect(codeEntry()).toBeNull();
+    });
+
+    it('says when the LS Login email looks private', async () => {
+      auth.email.mockImplementation(() => 'john.doe@gmail.com');
+      await setup();
+      expect(emailField()).toHaveValue('john.doe@gmail.com');
+      expect(
+        screen.getByText(
+          'It looks private; most DACs require an institutional address, which you can use instead.',
+        ),
+      ).toBeVisible();
+      expect(emailHint()).toHaveTextContent(/^Your LS Login email\. It looks private/);
+    });
+
+    it('says when another address looks private', async () => {
+      await setup();
+      await enterEmail(NEW_EMAIL);
+      expect(
+        screen.getByText(
+          'Most DACs require an institutional address rather than a private one.',
+        ),
+      ).toBeVisible();
+      expect(emailHint()!.querySelector('mat-icon')).toBeNull();
+      await enterEmail('John.Doe@GMX.de');
+      expect(
+        screen.getByText(
+          'This looks like a private address; most DACs require an institutional one.',
+        ),
+      ).toBeVisible();
+      expect(emailHint()!.querySelector('mat-icon')).not.toBeNull();
+    });
+
+    it('says when a verified address looks private', async () => {
+      contactEmailList.set([{ ...VERIFIED_EMAIL, email: 'john.doe@web.de' }]);
+      await setup();
+      await enterEmail('john.doe@web.de');
+      expect(codeEntry()).toBeNull();
+      expect(emailHint()).toHaveTextContent(
+        'Verified on 2 March 2026. This looks like a private address; most DACs require an institutional one.',
+      );
+      expect(emailHint()!.querySelector('mat-icon')).not.toBeNull();
+    });
+
+    it('suggests the LS Login email and the addresses still verified', async () => {
+      await setup();
+      await user.click(emailField());
+      const options = await screen.findAllByRole('option');
+      expect(options.map((option) => option.textContent?.trim())).toEqual([
+        expect.stringMatching(/^doe@home\.org\s+LS Login email$/),
+        expect.stringMatching(
+          /^john\.doe@uni-example\.de\s+Verified until 2 March 2099$/,
+        ),
+      ]);
+    });
+
+    it('suggests only the addresses that contain what is typed', async () => {
+      await setup();
+      await enterEmail('uni');
+      const options = await screen.findAllByRole('option');
+      expect(options).toHaveLength(1);
+      expect(options[0]).toHaveTextContent(VERIFIED_EMAIL.email);
+    });
+
+    it('needs no code for an address picked from the suggestions', async () => {
+      await setup();
+      await user.clear(emailField());
+      await user.click(await screen.findByRole('option', { name: /uni-example/ }));
+      expect(emailField()).toHaveValue(VERIFIED_EMAIL.email);
+      expect(screen.getByText(/Verified on 2 March 2026\./)).toBeVisible();
+      expect(codeEntry()).toBeNull();
+    });
+
+    it('needs no code for a known address typed in another letter case', async () => {
+      await setup();
+      await enterEmail('Doe@Home.org');
+      expect(codeEntry()).toBeNull();
+      await enterEmail('John.Doe@Uni-Example.de ');
+      expect(codeEntry()).toBeNull();
+    });
+
+    it('asks for a code for another address', async () => {
+      await setup();
+      await enterEmail(NEW_EMAIL);
+      expect(codeEntry()).toBeVisible();
+      expect(screen.queryByText(/expired/)).toBeNull();
+      await user.click(screen.getByRole('button', { name: 'Send a code' }));
+      expect(contactEmailService.sendCode).toHaveBeenCalledWith(NEW_EMAIL);
+    });
+
+    it('says when the verification of an address expired', async () => {
+      await setup();
+      await enterEmail(EXPIRED_EMAIL.email);
+      expect(codeEntry()).toBeVisible();
+      expect(
+        screen.getByText(
+          'The verification of this address expired on 6 November 2026.',
+        ),
+      ).toBeVisible();
+    });
+
+    it('asks for a code for every other address if none could be loaded', async () => {
+      contactEmailStatus.set('error');
+      contactEmailError.set(new Error('not loaded'));
+      await setup();
+      await enterEmail(VERIFIED_EMAIL.email);
+      expect(codeEntry()).toBeVisible();
+      await enterEmail('doe@home.org');
+      expect(codeEntry()).toBeNull();
+    });
+
+    it('keeps the verified addresses while they are fetched again', async () => {
+      contactEmailStatus.set('reloading');
+      await setup();
+      await enterEmail(VERIFIED_EMAIL.email);
+      expect(codeEntry()).toBeNull();
+      expect(screen.getByText(/Verified on 2 March 2026\./)).toBeVisible();
+    });
+
+    it('drops the confirmation of a verified address when it is edited', async () => {
+      const verified = { ...VERIFIED_EMAIL, email: NEW_EMAIL };
+      contactEmailService.verify.mockImplementation(() => {
+        contactEmailList.update((list) => [verified, ...list]);
+        return of(verified);
+      });
+      await setup();
+      await enterEmail(NEW_EMAIL);
+      await user.click(screen.getByRole('button', { name: 'Send a code' }));
+      await user.type(
+        screen.getByRole('textbox', { name: 'Code from the email' }),
+        'ABC234',
+      );
+      expect(
+        screen.getByText(`Your contact email ${NEW_EMAIL} has been verified.`),
+      ).toBeVisible();
+      await enterEmail(VERIFIED_EMAIL.email);
+      expect(screen.queryByText(/has been verified/)).toBeNull();
+    });
+
+    it('confirms no verification while none has been made', async () => {
+      await setup();
+      await user.clear(emailField());
+      expect(screen.queryByText(/has been verified/)).toBeNull();
+    });
+
+    it('keeps the autofill of the browser', async () => {
+      await setup();
+      expect(emailField()).toHaveAttribute('autocomplete', 'email');
+    });
+
+    it('offers the verified addresses instead of a code, if there are any', async () => {
+      await setup();
+      await enterEmail(NEW_EMAIL);
+      expect(codeEntry()).toHaveTextContent('one of your verified addresses');
+    });
+
+    it('offers only the LS Login email instead of a code without verified addresses', async () => {
+      contactEmailList.set([EXPIRED_EMAIL]);
+      await setup();
+      await enterEmail(NEW_EMAIL);
+      expect(codeEntry()).toHaveTextContent('Or use your LS Login email');
+      expect(codeEntry()).not.toHaveTextContent('verified addresses');
+    });
+
+    it('asks for no code before the address is valid', async () => {
+      await setup();
+      await enterEmail('john.doe@new-uni');
+      expect(codeEntry()).toBeNull();
+    });
+
+    it('asks for no code until the verified addresses are known', async () => {
+      contactEmailStatus.set('loading');
+      await setup();
+      await enterEmail(NEW_EMAIL);
+      expect(codeEntry()).toBeNull();
+    });
+
+    it('starts over when the address is edited', async () => {
+      await setup();
+      await enterEmail(NEW_EMAIL);
+      await user.click(screen.getByRole('button', { name: 'Send a code' }));
+      expect(
+        screen.getByRole('textbox', { name: 'Code from the email' }),
+      ).toBeVisible();
+      await user.type(emailField(), 'x');
+      expect(screen.queryByRole('textbox', { name: 'Code from the email' })).toBeNull();
+      expect(screen.getByRole('button', { name: 'Send a code' })).toBeVisible();
+    });
+
+    it('does not send the request with an address that is not verified', async () => {
+      await setup();
+      await fillRequiredAnswers();
+      await enterEmail(NEW_EMAIL);
+      await user.click(screen.getByRole('button', { name: 'Send request' }));
+      expect(accessRequestService.performAccessRequest).not.toHaveBeenCalled();
+      const problems = screen.getByRole('region', { name: /needs attention/ });
+      expect(problems).toHaveTextContent(`Contact email: ${UNVERIFIED}`);
+    });
+
+    it('does not send the request before the verified addresses are known', async () => {
+      contactEmailStatus.set('loading');
+      await setup();
+      await fillRequiredAnswers();
+      await enterEmail(VERIFIED_EMAIL.email);
+      await user.click(screen.getByRole('button', { name: 'Send request' }));
+      expect(accessRequestService.performAccessRequest).not.toHaveBeenCalled();
+      expect(screen.getByRole('region', { name: /needs attention/ })).toHaveTextContent(
+        'Your verified addresses are still being loaded.',
+      );
+    });
+
+    it('sends the request once the address has been verified', async () => {
+      const verified = { ...VERIFIED_EMAIL, email: NEW_EMAIL };
+      contactEmailService.verify.mockImplementation(() => {
+        contactEmailList.update((list) => [verified, ...list]);
+        return of(verified);
+      });
+      await setup();
+      await fillRequiredAnswers();
+      await enterEmail(NEW_EMAIL);
+      await user.click(screen.getByRole('button', { name: 'Send a code' }));
+      await user.type(
+        screen.getByRole('textbox', { name: 'Code from the email' }),
+        'abc234',
+      );
+      // a complete code is verified at once, upper-cased
+      expect(contactEmailService.verify).toHaveBeenCalledWith(NEW_EMAIL, 'ABC234');
+      expect(codeEntry()).toBeNull();
+      expect(screen.getByText(/Verified on 2 March 2026\./)).toBeVisible();
+      // the confirmation takes the focus from the code entry that is gone
+      const note = screen.getByRole('status');
+      expect(note).toHaveTextContent(
+        `Your contact email ${NEW_EMAIL} has been verified.`,
+      );
+      await waitFor(() => expect(note).toHaveFocus());
+      await user.click(screen.getByRole('button', { name: 'Send request' }));
+      expect(accessRequestService.performAccessRequest).toHaveBeenCalledWith(
+        expect.objectContaining({ email: NEW_EMAIL }),
+      );
+    });
+
+    it('says so when the access request service finds the address not verified', async () => {
+      accessRequestService.performAccessRequest.mockReturnValue(
+        throwError(() => new HttpErrorResponse({ status: 409 })),
+      );
+      vitest.spyOn(console, 'error').mockImplementation(() => undefined);
+      await setup();
+      await fillRequiredAnswers();
+      await enterEmail(VERIFIED_EMAIL.email);
+      contactEmailService.load.mockClear();
+      await user.click(screen.getByRole('button', { name: 'Send request' }));
+      expect(notifier.showError).toHaveBeenCalledWith(
+        'Your contact email is not verified. Please verify it with a code, or use your LS Login email.',
+      );
+      // the verification may have expired meanwhile, as the list fetched again shows
+      expect(contactEmailService.load).toHaveBeenCalled();
+      expect(screen.getByRole('button', { name: 'Send request' })).toBeEnabled();
+    });
   });
 });

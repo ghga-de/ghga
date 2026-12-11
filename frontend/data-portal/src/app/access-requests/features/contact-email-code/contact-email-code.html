@@ -1,0 +1,96 @@
+<div
+  class="border-primary/40 flex flex-col gap-3 rounded-xl border p-4 text-sm [&_p]:mb-0"
+  role="group"
+  aria-label="Verify the contact email"
+  aria-describedby="contact-email-code-intro"
+>
+  @if (expiredOn(); as expired) {
+    <p class="font-bold">
+      The verification of this address expired on
+      {{ expired | date: friendlyDateFormat }}.
+    </p>
+  }
+  <p id="contact-email-code-intro">
+    Please confirm that this address is yours. We will send a code to it; enter it here.
+    @if (verifiedOthers()) {
+      Or pick your LS Login email or one of your verified addresses from the field,
+      which need no code.
+    } @else {
+      Or use your LS Login email, which needs no code.
+    }
+  </p>
+  @if (codeSent()) {
+    <div class="flex flex-wrap items-start gap-3">
+      <mat-form-field subscriptSizing="dynamic" class="w-48">
+        <mat-label>Code from the email</mat-label>
+        <input
+          matInput
+          autocomplete="one-time-code"
+          autocapitalize="characters"
+          spellcheck="false"
+          [attr.aria-invalid]="verifyError() ? 'true' : null"
+          aria-describedby="contact-email-code-error contact-email-code-hint"
+          [formField]="codeForm.code"
+          [appNormalize]="toVerificationCode"
+          (keydown.enter)="verify($event)"
+        />
+      </mat-form-field>
+      <button
+        mat-raised-button
+        type="button"
+        class="mt-2"
+        [disabled]="!canVerify()"
+        (click)="verify()"
+        data-umami-event="Create Access Request Verify Code Clicked"
+      >
+        @if (busy() === 'verify') {
+          <mat-progress-spinner
+            mode="indeterminate"
+            diameter="18"
+            class="mr-2 inline-block"
+            aria-hidden="true"
+          ></mat-progress-spinner>
+        }
+        Verify
+      </button>
+    </div>
+    @if (verifyError(); as message) {
+      <p id="contact-email-code-error" class="text-error -mt-2" role="alert">
+        {{ message }}
+      </p>
+    }
+    <p id="contact-email-code-hint" class="text-secondary">
+      No email within a few minutes? Request a new code. Only the latest code is valid.
+    </p>
+  }
+  <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+    <!-- stays focusable while it is disabled, so that the focus is not lost -->
+    <button
+      mat-stroked-button
+      type="button"
+      [disabled]="busy() || resendWait() > 0"
+      disabledInteractive
+      (click)="send()"
+      data-umami-event="Create Access Request Send Code Clicked"
+    >
+      @if (busy() === 'send') {
+        <mat-progress-spinner
+          mode="indeterminate"
+          diameter="18"
+          class="mr-2 inline-block"
+          aria-hidden="true"
+        ></mat-progress-spinner>
+      }
+      {{ codeSent() ? 'Request a new code' : 'Send a code' }}
+      @if (resendWait()) {
+        <!-- digits of the same width keep the button from changing its size -->
+        <span class="ml-1 font-mono text-sm">({{ resendWaitText() }})</span>
+      }
+    </button>
+    <!-- beside the button, so that it takes no space while it is empty -->
+    <p role="status">{{ info() }}</p>
+  </div>
+  @if (sendError(); as message) {
+    <p class="text-error" role="alert">{{ message }}</p>
+  }
+</div>

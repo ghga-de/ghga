@@ -1,5 +1,5 @@
 /**
- * Generator for random verification codes
+ * Verification codes: generating them and taking them as entered
  * @copyright The GHGA Authors
  * @license Apache-2.0
  */
@@ -8,6 +8,22 @@
 const CODE_DIGITS = '23456789';
 const CODE_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 const CODE_CHARS = CODE_DIGITS + CODE_LETTERS;
+
+/** The number of characters of the verification codes of the backend */
+export const VERIFICATION_CODE_LENGTH = 6;
+
+/**
+ * Take a verification code as entered: upper-case it and keep only its first
+ * letters and digits, so that blanks around a pasted code do no harm
+ * @param value - the raw text
+ * @returns the code as a form keeps it
+ */
+export function toVerificationCode(value: string): string {
+  return value
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '')
+    .slice(0, VERIFICATION_CODE_LENGTH);
+}
 
 /**
  * Pick a random character from the given string using a secure random generator.

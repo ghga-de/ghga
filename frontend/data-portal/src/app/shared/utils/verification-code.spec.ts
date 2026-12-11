@@ -4,7 +4,7 @@
  * @license Apache-2.0
  */
 
-import { generateVerificationCode } from './verification-code';
+import { generateVerificationCode, toVerificationCode } from './verification-code';
 
 describe('generateVerificationCode', () => {
   it('should generate codes of six characters by default', () => {
@@ -27,5 +27,15 @@ describe('generateVerificationCode', () => {
   it('should generate different codes', () => {
     const codes = new Set(Array.from({ length: 20 }, () => generateVerificationCode()));
     expect(codes.size).toBeGreaterThan(1);
+  });
+});
+
+describe('toVerificationCode', () => {
+  it('should upper-case the code and keep its letters and digits', () => {
+    expect(toVerificationCode(' ab-c 2 3 ')).toBe('ABC23');
+  });
+
+  it('should keep at most as many characters as a code has', () => {
+    expect(toVerificationCode('abc2345678')).toBe('ABC234');
   });
 });

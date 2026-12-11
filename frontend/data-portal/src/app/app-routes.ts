@@ -97,6 +97,8 @@ export const routes: Routes = [
   },
   {
     path: 'access-request-manager',
+    // the list compares contact emails with the LS Login emails of all users
+    providers: [UserService],
     canActivate: [() => inject(AuthService).guardDataSteward()],
     children: [
       {
