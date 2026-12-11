@@ -205,10 +205,9 @@ class ContactEmailRegistry(ContactEmailRegistryPort):
         await self._sent_code_dao.insert(record)
         window_start = now - SENT_CODES_WINDOW
         records = await self._sent_code_dao.find_all(
-            filter_={"user_id": user_id}
+            filter_={"user_id": user_id, "sent": {"$gt": window_start}}
         ).to_list()
-        sent_codes = sum(1 for sent_code in records if sent_code.sent > window_start)
-        if sent_codes > self._codes_per_day:
+        if len(records) > self._codes_per_day:
             with suppress(ResourceNotFoundError):
                 await self._sent_code_dao.delete(record.id)
             too_many_codes_error = self.ContactEmailTooManyCodesError()
