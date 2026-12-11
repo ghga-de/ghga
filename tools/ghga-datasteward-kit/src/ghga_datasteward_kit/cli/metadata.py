@@ -17,7 +17,9 @@
 
 import logging
 import sys
+from collections.abc import Sequence
 from pathlib import Path
+from typing import Annotated
 
 import typer
 
@@ -56,15 +58,77 @@ def submit(
         dir_okay=False,
         readable=True,
     ),
+    # Annotated, so that calling the function directly gets None rather than the Option
+    replaces: Annotated[
+        list[str] | None,
+        typer.Option(
+            help=(
+                "The exact PID of a study the new study supersedes, a study PID or a"
+                " flat accession. Repeat it to merge several studies."
+            ),
+        ),
+    ] = None,
 ):
-    """Submit metadata to local submission registry (no upload takes place)."""
+    """Submit metadata to local submission registry (no upload takes place).
+
+    With '--replaces', the new study supersedes the named studies, each of which must
+    be held by a completed submission and not be superseded already. A single study
+    with a study PID is continued: the new study gets its root with the version
+    raised by one. For a merge, it asks which lineage to continue, or none, and must
+    run in a terminal to be answered.
+    """
     logging.basicConfig(level=logging.CRITICAL)
-    metadata.submit_metadata_from_path(
-        submission_title=submission_title,
-        submission_description=submission_description,
-        metadata_path=metadata_path,
-        config_path=config_path,
+    try:
+        metadata.submit_metadata_from_path(
+            submission_title=submission_title,
+            submission_description=submission_description,
+            metadata_path=metadata_path,
+            config_path=config_path,
+            supersedes=replaces or (),
+            choose_merge_lineage=_choose_merge_lineage,
+        )
+    # refused before the submission is created (nothing written), or created but not
+    # completed (left pending, which the message says)
+    except (
+        SubmissionRegistry.PredecessorError,
+        metadata.MergeLineageAbortedError,
+        metadata.SubmissionNotCompletedError,
+    ) as error:
+        message = str(error)
+        # metldata names no dskit commands, so the way to finish it is added here
+        if isinstance(error, SubmissionRegistry.PredecessorSupersededByPendingError):
+            message += " Finish it with 'dskit metadata submit-pending'."
+        typer.echo(message)
+        raise typer.Abort() from error
+
+
+def _choose_merge_lineage(continuable: Sequence[str]) -> str | None:
+    """Ask which of the merged studies' lineages the new study continues, or none.
+
+    As for `amend`, the question is never answered without a terminal, so that piped
+    input cannot answer for a person who never saw the choices.
+
+    Raises:
+        MergeLineageAbortedError: when stdin is not a terminal.
+    """
+    if not sys.stdin.isatty():
+        raise metadata.MergeLineageAbortedError(
+            "Choosing the lineage of a merge needs a terminal, but stdin is not one."
+            " Re-run it interactively."
+        )
+
+    new_lineage = len(continuable) + 1
+    typer.echo(
+        "The new study merges several studies. Which lineage should it continue?"
     )
+    for number, study_pid in enumerate(continuable, start=1):
+        typer.echo(f"  {number}) {study_pid}")
+    typer.echo(f"  {new_lineage}) none, start a new lineage")
+
+    while not 1 <= (answer := typer.prompt("Choose a number", type=int)) <= new_lineage:
+        typer.echo(f"Choose a number from 1 to {new_lineage}.")
+
+    return None if answer == new_lineage else continuable[answer - 1]
 
 
 @cli.command(no_args_is_help=True)

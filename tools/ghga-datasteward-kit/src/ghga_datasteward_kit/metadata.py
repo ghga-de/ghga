@@ -17,6 +17,7 @@
 
 import asyncio
 import json
+from collections.abc import Callable, Sequence
 from copy import deepcopy
 from pathlib import Path
 from typing import Self
@@ -26,6 +27,7 @@ from pydantic import Field, model_validator
 
 from ghga_datasteward_kit.utils import load_config_yaml
 from metldata.accession_registry.accession_registry import AccessionRegistry
+from metldata.accession_registry.accession_registry_utils import is_study_pid
 from metldata.accession_registry.accession_store import AccessionStore
 from metldata.accession_registry.config import Config as AccessionConfig
 from metldata.artifacts_rest.artifact_info import load_artifact_info
@@ -36,6 +38,7 @@ from metldata.event_handling.event_handling import FileSystemEventPublisher
 from metldata.model_utils.essentials import MetadataModel
 from metldata.submission_registry.config import Config as SubmissionConfig
 from metldata.submission_registry.event_publisher import SourceEventPublisher
+from metldata.submission_registry.identifiers import MissingStudyError
 from metldata.submission_registry.models import SubmissionHeader
 from metldata.submission_registry.submission_registry import SubmissionRegistry
 from metldata.submission_registry.submission_store import SubmissionStore
@@ -44,6 +47,25 @@ from metldata.transform.main import (
     TransformationEventHandlingConfig,
     run_workflow_on_all_source_events,
 )
+
+
+class MergeLineageAbortedError(RuntimeError):
+    """Raised when the lineage a merged study continues could not be chosen."""
+
+
+class SubmissionNotCompletedError(RuntimeError):
+    """Raised when a submission was created but could not be completed, so that it
+    is left pending in the submission store.
+    """
+
+    def __init__(self, *, submission_id: str, cause: Exception):
+        message = (
+            f"Submission {submission_id} was created but not completed: {cause}\n"
+            "It stays pending, and 'dskit metadata list-pending' shows it. If it"
+            " shows a study PID, fix the cause and finish it with 'dskit metadata"
+            " submit-pending'. If it shows '-', fix the cause and run 'submit' again."
+        )
+        super().__init__(message)
 
 
 class MetadataConfig(
@@ -104,34 +126,91 @@ def build_submission_registry(*, config: MetadataConfig) -> SubmissionRegistry:
     )
 
 
-def submit_metadata(
+# asks which of the given study PIDs the merged study continues; None for a new one
+ChooseMergeLineage = Callable[[Sequence[str]], str | None]
+
+
+def _decide_predecessor_to_continue(
+    supersedes: Sequence[str], choose_merge_lineage: ChooseMergeLineage | None
+) -> str | None:
+    """Decide which superseded study the new study PID continues, or None for a new
+    root. A single study with a study PID is continued, flat accessions alone get a
+    new root, and for a merge the data steward is asked.
+    """
+    continuable = [pid for pid in supersedes if is_study_pid(pid)]
+    if not continuable:
+        return None
+    if len(supersedes) == 1:
+        return continuable[0]
+
+    if choose_merge_lineage is None:
+        raise MergeLineageAbortedError(
+            "A merge needs the lineage the new study continues to be chosen."
+        )
+    return choose_merge_lineage(continuable)
+
+
+def submit_metadata(  # noqa: PLR0913
     *,
     submission_title: str,
     submission_description: str,
     metadata: Json,
     config: MetadataConfig,
+    supersedes: Sequence[str] = (),
+    choose_merge_lineage: ChooseMergeLineage | None = None,
 ) -> str:
-    """Submit metadata to the submission registry."""
+    """Submit metadata to the submission registry, its study superseding the studies
+    in `supersedes`.
+
+    The superseded studies are checked, and for a merge its lineage is chosen, before
+    the submission is created, so that a refusal leaves nothing behind.
+
+    Raises:
+        SubmissionRegistry.PredecessorError: when a study cannot be superseded.
+        MergeLineageAbortedError: when the lineage of a merge was not chosen.
+    """
     submission_registry = build_submission_registry(config=config)
+    submission_registry.check_predecessors(supersedes=supersedes)
+    predecessor_to_continue = _decide_predecessor_to_continue(
+        supersedes, choose_merge_lineage
+    )
 
     submission_header = SubmissionHeader(
         title=submission_title, description=submission_description
     )
     submission_id = submission_registry.init_submission(header=submission_header)
-    submission_registry.upsert_submission_content(
-        submission_id=submission_id, content=metadata
-    )
-    submission_registry.complete_submission(id_=submission_id)
+    try:
+        submission_registry.upsert_submission_content(
+            submission_id=submission_id,
+            content=metadata,
+            supersedes=supersedes,
+            predecessor_to_continue=predecessor_to_continue,
+        )
+        submission_registry.complete_submission(id_=submission_id)
+    # the errors that can occur once the submission exists; any other is a bug
+    except (
+        SubmissionRegistry.ValidationError,
+        SubmissionRegistry.PredecessorError,
+        SubmissionRegistry.StudyPidInUseError,
+        MissingStudyError,
+        AccessionRegistry.AccessionGenerationError,
+        OSError,
+    ) as error:
+        raise SubmissionNotCompletedError(
+            submission_id=submission_id, cause=error
+        ) from error
 
     return submission_id
 
 
-def submit_metadata_from_path(
+def submit_metadata_from_path(  # noqa: PLR0913
     *,
     submission_title: str,
     submission_description: str,
     metadata_path: Path,
     config_path: Path,
+    supersedes: Sequence[str] = (),
+    choose_merge_lineage: ChooseMergeLineage | None = None,
 ):
     """Read metadata and config from the specified paths and then submit
     metadata to the submission registry.
@@ -146,6 +225,8 @@ def submit_metadata_from_path(
         submission_description=submission_description,
         metadata=metadata,
         config=config,
+        supersedes=supersedes,
+        choose_merge_lineage=choose_merge_lineage,
     )
 
 

@@ -13,7 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-"""Provides functionality to request file service data deleteion."""
+"""Provides functionality to request file service data deletion."""
 
 import logging
 from pathlib import Path

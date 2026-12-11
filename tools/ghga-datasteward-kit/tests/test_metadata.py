@@ -942,7 +942,7 @@ def test_list_pending(example_workdir: Path, capsys: pytest.CaptureFixture[str])
     reservations = [reserve(), reserve()]
     # a `metadata submit` that fails validation leaves a pending submission without
     # a PID behind
-    with pytest.raises(MetadataValidationError):
+    with pytest.raises(typer.Abort):
         submit(
             submission_title="Test Title",
             submission_description="Test Description",
@@ -1146,3 +1146,254 @@ def test_submit_pending_rerun_after_stop_before_completion(
     submission = read_submission(submission_id=submission_id)
     assert submission["accession_map"] == stopped["accession_map"]
     assert submission["status_history"][-1]["new_status"] == "completed"
+
+
+def submission_paths() -> set[Path]:
+    """Return the paths of the stored submissions."""
+    return set(Path("submission_store").glob("*.json"))
+
+
+def submit_study(*, replaces: list[str] | None = None) -> dict:
+    """Run `submit` with the original metadata and return the new submission."""
+    paths_before = submission_paths()
+    submit(
+        submission_title="Test Title",
+        submission_description="Test Description",
+        metadata_path=ORIGINAL_METADATA_PATH,
+        config_path=METADATA_CONFIG_PATH,
+        replaces=replaces,
+    )
+    (path,) = submission_paths() - paths_before
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def study_pid_of(submission: dict) -> str:
+    """Return the study PID of a stored submission."""
+    return next(iter(submission["accession_map"]["studies"].values()))
+
+
+def test_submit_replaces_continues_lineage(example_workdir: Path):
+    """A study superseding one with a study PID gets the next version of that PID."""
+    predecessor = study_pid_of(submit_study())
+
+    successor = submit_study(replaces=[predecessor])
+
+    assert study_pid_of(successor) == predecessor.removesuffix(".1") + ".2"
+    assert successor["supersedes"] == [predecessor]
+    assert successor["status_history"][-1]["new_status"] == "completed"
+
+
+def test_submit_replaces_flat_accession_starts_new_lineage(example_workdir: Path):
+    """A study superseding one with a flat accession gets a new lineage."""
+    _, accession_map = submit_legacy()
+    predecessor = next(iter(accession_map["studies"].values()))
+
+    successor = submit_study(replaces=[predecessor])
+
+    assert re.fullmatch(STUDY_PID_PATTERN, study_pid_of(successor))
+    assert study_pid_of(successor).endswith(".1")
+    assert successor["supersedes"] == [predecessor]
+
+
+@pytest.mark.parametrize(
+    "answers, continues_first",
+    [([1], True), ([9, 3], False)],
+    ids=["continue_first", "new_lineage_after_invalid_answer"],
+)
+def test_submit_merge_asks_for_lineage(
+    answers: list[int],
+    continues_first: bool,
+    example_workdir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A merge asks which lineage to continue, offering the two studies and a new
+    lineage, and asks again after a number out of range.
+    """
+    first = study_pid_of(submit_study())
+    second = study_pid_of(submit_study())
+    pretend_terminal(monkeypatch)
+    replies = iter(answers)
+    monkeypatch.setattr(typer, "prompt", lambda *args, **kwargs: next(replies))
+
+    successor = submit_study(replaces=[first, second])
+
+    if continues_first:
+        assert study_pid_of(successor) == first.removesuffix(".1") + ".2"
+    else:
+        assert study_pid_of(successor).endswith(".1")
+        assert study_pid_of(successor) not in {first, second}
+    assert successor["supersedes"] == [first, second]
+    assert next(replies, None) is None
+
+
+def test_submit_merge_without_terminal_writes_nothing(
+    example_workdir: Path, capsys: pytest.CaptureFixture[str]
+):
+    """A merge is refused without a terminal, before the submission is created."""
+    first = study_pid_of(submit_study())
+    second = study_pid_of(submit_study())
+    paths_before = submission_paths()
+
+    with pytest.raises(typer.Abort):
+        submit_study(replaces=[first, second])
+
+    assert "needs a terminal" in capsys.readouterr().out
+    assert submission_paths() == paths_before
+
+
+def test_submit_replaces_unknown_study_writes_nothing(
+    example_workdir: Path, capsys: pytest.CaptureFixture[str]
+):
+    """A study no submission holds is refused, before the submission is created."""
+    with pytest.raises(typer.Abort):
+        submit_study(replaces=["GHGA.24.ZZZ.1"])
+
+    assert capsys.readouterr().out.splitlines()[-1] == str(
+        SubmissionRegistry.PredecessorNotFoundError(study_pid="GHGA.24.ZZZ.1")
+    )
+    assert not submission_paths()
+
+
+@pytest.mark.usefixtures("legacy_amendment")
+def test_submit_merge_of_legacy_accessions_asks_nothing(
+    example_workdir: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """A merge of legacy accessions only gets a new root without asking, since none
+    of them can be continued.
+    """
+    _, legacy_map = submit_legacy()
+    first = next(iter(legacy_map["studies"].values()))
+    # the legacy fixture holds the default promised accession already
+    second = "GHGAS00000000000002"
+    submit_promised(study_accession=second)
+    pretend_terminal(monkeypatch)
+    monkeypatch.setattr(typer, "prompt", _fail_if_asked)
+
+    successor = submit_study(replaces=[first, second])
+
+    assert study_pid_of(successor).endswith(".1")
+    assert successor["supersedes"] == [first, second]
+
+
+def test_submit_merge_offers_only_study_pids(
+    example_workdir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+):
+    """A merge of a study PID and a legacy accession offers that study PID and a new
+    root, but not the legacy accession, which cannot be continued.
+    """
+    study_pid = study_pid_of(submit_study())
+    _, legacy_map = submit_legacy()
+    legacy_accession = next(iter(legacy_map["studies"].values()))
+    pretend_terminal(monkeypatch)
+    monkeypatch.setattr(typer, "prompt", lambda *args, **kwargs: 1)
+    capsys.readouterr()
+
+    successor = submit_study(replaces=[study_pid, legacy_accession])
+
+    options = [
+        line for line in capsys.readouterr().out.splitlines() if line.startswith("  ")
+    ]
+    assert options == [f"  1) {study_pid}", "  2) none, start a new lineage"]
+    assert study_pid_of(successor) == study_pid.removesuffix(".1") + ".2"
+
+
+def test_submit_replaces_continues_a_continued_study(example_workdir: Path):
+    """Superseding a study that itself continued another raises the version again on
+    the same root: A.1, then A.2, then A.3.
+    """
+    first = study_pid_of(submit_study())
+    root = first.removesuffix(".1")
+
+    second = study_pid_of(submit_study(replaces=[first]))
+    third_submission = submit_study(replaces=[second])
+
+    assert second == f"{root}.2"
+    assert study_pid_of(third_submission) == f"{root}.3"
+    assert third_submission["supersedes"] == [second]
+
+
+def test_submit_invalid_metadata_reports_the_pending_submission(
+    example_workdir: Path, capsys: pytest.CaptureFixture[str]
+):
+    """Metadata failing validation leaves a pending submission without a study PID,
+    and the message names it and where to find it.
+    """
+    metadata_path = write_changed_metadata(
+        old="  - alias: test_sample_02\n", new="  - alias: test_sample_01\n"
+    )
+
+    with pytest.raises(typer.Abort):
+        submit(
+            submission_title="Test Title",
+            submission_description="Test Description",
+            metadata_path=metadata_path,
+            config_path=METADATA_CONFIG_PATH,
+        )
+
+    submission = read_single_submission()
+    assert submission["accession_map"] == {}
+    output = capsys.readouterr().out
+    assert f"Submission {submission['id']} was created but not completed" in output
+    assert "test_sample_01" in output
+    assert "list-pending" in output
+
+
+def test_submit_failed_completion_reports_the_pending_submission(
+    example_workdir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+):
+    """A run that stops after the study PID is saved leaves a pending submission with
+    that PID, and the message names it and where to find it.
+    """
+    monkeypatch.setattr(
+        SubmissionRegistry, "complete_submission", failing_complete_submission
+    )
+
+    with pytest.raises(typer.Abort):
+        submit_study()
+
+    submission = read_single_submission()
+    assert re.fullmatch(STUDY_PID_PATTERN, study_pid_of(submission))
+    assert submission["status_history"][-1]["new_status"] == "pending"
+    output = capsys.readouterr().out
+    assert f"Submission {submission['id']} was created but not completed" in output
+    assert "stopped before completing" in output
+
+
+def test_submit_replaces_again_after_a_stopped_run_names_the_pending_submission(
+    example_workdir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+):
+    """Running `submit --replaces` again after a run that stopped before completing
+    is refused before anything is written, and the message names the pending
+    submission and how to finish it.
+    """
+    predecessor = study_pid_of(submit_study())
+    monkeypatch.setattr(
+        SubmissionRegistry, "complete_submission", failing_complete_submission
+    )
+    with pytest.raises(typer.Abort):
+        submit_study(replaces=[predecessor])
+    monkeypatch.undo()
+    pending_paths = submission_paths()
+    capsys.readouterr()
+
+    with pytest.raises(typer.Abort):
+        submit_study(replaces=[predecessor])
+
+    assert submission_paths() == pending_paths
+    output = capsys.readouterr().out
+    submissions = [
+        json.loads(path.read_text(encoding="utf-8")) for path in pending_paths
+    ]
+    pending_id = next(
+        submission["id"]
+        for submission in submissions
+        if submission["supersedes"] == [predecessor]
+    )
+    assert f"held by the pending submission '{pending_id}'" in output
+    assert "Finish it with 'dskit metadata submit-pending'." in output

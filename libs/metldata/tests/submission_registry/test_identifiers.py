@@ -45,8 +45,12 @@ class FakeAccessionRegistry:
         """Tell whether the accessions of the given class are kept in the map."""
         return self.is_study_class(class_name) or self.is_dataset_class(class_name)
 
-    def generate_study_accession(self) -> str:
-        """Generate the PID of a study."""
+    def generate_study_accession(
+        self, *, predecessor_to_continue: str | None = None
+    ) -> str:
+        """Generate the PID of a study, marking a continued lineage."""
+        if predecessor_to_continue is not None:
+            return f"{predecessor_to_continue}.continued"
         return "generated_study_pid"
 
     def generate_accession(
@@ -178,6 +182,57 @@ def test_new_study_alias_keeps_pid():
         "study_anchor": {"new_study_alias": "existing_study_pid"},
         "dataset_anchor": {"DS_A": "existing_study_pid.DS.ABC"},
     }
+
+
+def generate_map_continuing_abc(
+    existing_accession_map: dict[str, dict[str, str]],
+) -> dict[str, dict[str, str]]:
+    """Generate the accession map of a study with one dataset, continuing the
+    predecessor 'GHGA.24.ABC.1', with the fake registry.
+    """
+    return generate_accession_map(
+        content={
+            "study_anchor": [{"alias": "test_study"}],
+            "dataset_anchor": [{"alias": "DS_A"}],
+        },
+        existing_accession_map=existing_accession_map,
+        accession_registry=FakeAccessionRegistry(),  # type: ignore
+        anchor_points_by_target={
+            "Study": AnchorPoint(
+                root_slot="study_anchor", target_class="Study", identifier_slot="alias"
+            ),
+            "Dataset": AnchorPoint(
+                root_slot="dataset_anchor",
+                target_class="Dataset",
+                identifier_slot="alias",
+            ),
+        },
+        predecessor_to_continue="GHGA.24.ABC.1",
+    )
+
+
+def test_new_submission_gets_next_version_of_predecessor():
+    """A submission without a study PID gets the next version of the predecessor's
+    PID, and its dataset PIDs start with it. The fake registry writes the next
+    version as '.continued'; the real increment is tested in the accession registry
+    tests.
+    """
+    accession_map = generate_map_continuing_abc({})
+
+    assert accession_map["study_anchor"] == {"test_study": "GHGA.24.ABC.1.continued"}
+    assert accession_map["dataset_anchor"]["DS_A"].startswith("GHGA.24.ABC.1.continued")
+
+
+def test_submission_keeps_the_study_pid_it_holds():
+    """A submission that holds a study PID already, such as one run again after a
+    crash, keeps it, and no next version is made.
+    """
+    accession_map = generate_map_continuing_abc(
+        {"study_anchor": {"test_study": "held_study_pid"}}
+    )
+
+    assert accession_map["study_anchor"] == {"test_study": "held_study_pid"}
+    assert accession_map["dataset_anchor"]["DS_A"].startswith("held_study_pid")
 
 
 def test_existing_dataset_pid_not_drawn_again(
