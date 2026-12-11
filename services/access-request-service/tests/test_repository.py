@@ -500,7 +500,11 @@ def verified_contact_email(
     """Build the record of a verified contact e-mail address as the registry does."""
     email = email.lower()
     return VerifiedContactEmail(
-        id=uuid5(user_id, email), user_id=user_id, email=email, verified_at=verified_at
+        id=uuid5(user_id, email),
+        user_id=user_id,
+        email=email,
+        verified_at=verified_at,
+        purge_at=verified_at + timedelta(days=1000),
     )
 
 

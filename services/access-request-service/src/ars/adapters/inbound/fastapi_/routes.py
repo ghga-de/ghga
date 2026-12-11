@@ -434,7 +434,9 @@ async def send_contact_email_code(
     summary="Verify a contact e-mail address with a code",
     description="Endpoint used to verify a contact e-mail address of the"
     " authenticated user with the code sent to it. The verified address is"
-    " returned. An address whose verification expired gets a new date.",
+    " returned. An address whose verification expired gets a new date."
+    " An address that is already verified is returned as it is, so that"
+    " a request sent twice succeeds.",
     responses={
         201: {
             "model": ContactEmail,

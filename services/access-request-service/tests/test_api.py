@@ -144,6 +144,8 @@ def verified_contact_email_fixture(config, mongodb: MongoDbFixture):
             "user_id": user_id,
             "email": email,
             "verified_at": CONTACT_EMAIL_VERIFIED_AT,
+            # far ahead, so that MongoDB does not purge the record during the tests
+            "purge_at": CONTACT_EMAIL_VERIFIED_AT + timedelta(days=1000),
         }
     )
 
@@ -1738,12 +1740,13 @@ async def test_verify_contact_email_and_use_it(
         verified["verified_at"]
     ) == pytest.approx(ONE_YEAR.total_seconds())
 
-    # the code is used up
+    # the code is used up, but sending it again, as by a double click, succeeds
     assert db["contactEmailCodes"].count_documents({}) == 0
     response = await client.post(
         "/contact-emails", json={"email": email, "code": code}, headers=auth_headers_doe
     )
-    assert response.status_code == 410
+    assert response.status_code == 201
+    assert response.json() == verified
 
     response = await client.get("/contact-emails", headers=auth_headers_doe)
     assert response.status_code == 200
@@ -1900,9 +1903,10 @@ async def test_contact_email_collections_have_indexes(
         }
 
     verified = index_options("contactEmails")
-    assert verified["user_id+email"]["unique"] is True
+    assert "user_id" in verified
+    assert verified["purge_at"]["expireAfterSeconds"] == 0
     pending = index_options("contactEmailCodes")
-    assert pending["user_id+email"]["unique"] is True
+    assert set(pending) == {"_id", "expires"}
     assert pending["expires"]["expireAfterSeconds"] == 0
     sent = index_options("sentContactEmailCodes")
     assert sent["sent"]["expireAfterSeconds"] == 24 * 60 * 60

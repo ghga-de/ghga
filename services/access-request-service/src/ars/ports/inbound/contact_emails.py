@@ -102,6 +102,7 @@ class ContactEmailRegistryPort(ABC):
         """Send a verification code to the given e-mail address of the user.
 
         A new code replaces the one sent to the same address before.
+        A code that could not be sent does not count against the limit.
 
         Raises:
         - `ContactEmailAuthorizationError` if the user is not authorized.
@@ -118,7 +119,9 @@ class ContactEmailRegistryPort(ABC):
     ) -> ContactEmail:
         """Verify the given e-mail address of the user with the code sent to it.
 
-        Returns the verified address.
+        Returns the verified address. An address whose verification has not
+        expired is returned as it is when it has no valid code, so that a code
+        sent twice, as by a double click, succeeds the second time too.
 
         Raises:
         - `ContactEmailAuthorizationError` if the user is not authorized.
@@ -131,7 +134,8 @@ class ContactEmailRegistryPort(ABC):
 
     @abstractmethod
     async def get_addresses(self, *, auth_context: AuthContext) -> list[ContactEmail]:
-        """Get the addresses that the user has verified, expired ones included.
+        """Get the addresses that the user has verified, expired ones included
+        until they are purged.
 
         The most recently verified come first.
 

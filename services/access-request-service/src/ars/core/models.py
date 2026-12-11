@@ -426,6 +426,11 @@ class VerifiedContactEmail(BaseDto):
     verified_at: UTCDatetime = Field(
         default=..., description="When the address was last verified"
     )
+    purge_at: UTCDatetime = Field(
+        default=...,
+        description="When the database purges the record, a while after the"
+        " verification expired",
+    )
 
 
 class PendingContactEmailCode(BaseDto):

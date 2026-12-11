@@ -26,7 +26,7 @@ import pytest
 
 from ars.core import contact_emails
 from ars.core.contact_emails import ContactEmailConfig
-from ars.core.models import ContactEmail, SentContactEmailCode
+from ars.core.models import SentContactEmailCode
 from ghga_service_commons.auth.ghga import AuthContext
 from hexkit.protocols.dao import PreconditionFailedError
 from hexkit.utils import now_utc_ms_prec
@@ -47,6 +47,7 @@ CONFIG = ContactEmailConfig(
     contact_email_code_max_attempts=3,
     contact_email_codes_per_day=4,
     contact_email_valid_days=100,
+    contact_email_keep_expired_days=10,
 )
 
 LOGIN_EMAIL = "john@home.org"
@@ -198,6 +199,34 @@ async def test_send_too_many_codes(
     await send_code(mocks, auth_context=JANE)
 
 
+async def test_codes_that_could_not_be_sent_do_not_count(
+    mocks: ContactEmailRegistryWithMocks,
+):
+    """Failed sends leave the limit as it was, and the earlier code is replaced."""
+    first_code = await send_code(mocks)
+
+    class SendError(RuntimeError):
+        """The event could not be published."""
+
+    async def failing_send_code(**kwargs: Any) -> None:
+        raise SendError()
+
+    working_send_code = mocks.code_notifier.send_code
+    mocks.code_notifier.send_code = failing_send_code
+    for _ in range(CONFIG.contact_email_codes_per_day + 1):
+        with pytest.raises(SendError):
+            await mocks.registry.send_code(CONTACT_EMAIL, auth_context=JOHN)
+    assert len(mocks.sent_code_dao.resources) == 1
+
+    # nobody knows the code that was not sent, so the earlier one is void
+    with pytest.raises(mocks.registry.ContactEmailWrongCodeError):
+        await mocks.registry.confirm_code(CONTACT_EMAIL, first_code, auth_context=JOHN)
+
+    mocks.code_notifier.send_code = working_send_code
+    code = await send_code(mocks)
+    await mocks.registry.confirm_code(CONTACT_EMAIL, code, auth_context=JOHN)
+
+
 async def test_send_codes_after_24_hours(mocks: ContactEmailRegistryWithMocks):
     """Codes sent more than 24 hours ago do not count, even if not purged yet."""
     long_ago = now_utc_ms_prec() - timedelta(hours=24, seconds=1)
@@ -266,10 +295,32 @@ async def test_confirm_code(mocks: ContactEmailRegistryWithMocks):
     assert stored.user_id == ID_OF_JOHN_DOE
     assert stored.email == CONTACT_EMAIL
     assert stored.verified_at == verified.verified_at
+    assert stored.purge_at == verified.valid_until + timedelta(days=10)
 
-    # the code can be used only once
+    # the code is used up, but sending it again, as by a double click, succeeds
+    again = await mocks.registry.confirm_code(CONTACT_EMAIL, code, auth_context=JOHN)
+    assert again == verified
+    assert mocks.verified_email_dao.latest == stored
+
+
+async def test_confirm_no_code_after_the_verification_expired(
+    mocks: ContactEmailRegistryWithMocks,
+):
+    """Without a code, only an address whose verification is valid succeeds."""
+    now = now_utc_ms_prec()
+    await mocks.verified_email_dao.insert(
+        verified_contact_email(ID_OF_JOHN_DOE, CONTACT_EMAIL, now - timedelta(days=99))
+    )
+    verified = await mocks.registry.confirm_code(
+        CONTACT_EMAIL, "AB23CD", auth_context=JOHN
+    )
+    assert verified.verified_at == now - timedelta(days=99)
+
+    await mocks.verified_email_dao.upsert(
+        verified_contact_email(ID_OF_JOHN_DOE, CONTACT_EMAIL, now - timedelta(days=100))
+    )
     with pytest.raises(mocks.registry.ContactEmailNoCodeError):
-        await mocks.registry.confirm_code(CONTACT_EMAIL, code, auth_context=JOHN)
+        await mocks.registry.confirm_code(CONTACT_EMAIL, "AB23CD", auth_context=JOHN)
 
 
 async def test_confirm_code_again_after_expiry(mocks: ContactEmailRegistryWithMocks):
@@ -396,12 +447,21 @@ async def test_concurrent_attempt_counts(mocks: ContactEmailRegistryWithMocks):
 
 
 async def test_parallel_guesses_check_no_more_codes_than_allowed(
-    mocks: ContactEmailRegistryWithMocks,
+    mocks: ContactEmailRegistryWithMocks, monkeypatch: pytest.MonkeyPatch
 ):
     """Of many parallel guesses, only as many as allowed are checked."""
     code = await send_code(mocks)
     dao = mocks.pending_code_dao
     original_get = dao.get_by_id
+    original_validate = contact_emails.validate_code
+    checked: list[str] = []
+
+    def counting_validate(guess: str, code_hash: str) -> bool:
+        """Count the codes that are checked."""
+        checked.append(guess)
+        return original_validate(guess, code_hash)
+
+    monkeypatch.setattr(contact_emails, "validate_code", counting_validate)
 
     async def slow_get(id_: Any) -> Any:
         """Read the code, then let the other requests read it too."""
@@ -411,24 +471,15 @@ async def test_parallel_guesses_check_no_more_codes_than_allowed(
 
     dao.get_by_id = slow_get
     guesses = [f"AB23C{c}" for c in "DEFGHJKLMN" if f"AB23C{c}" != code][:8]
-    results = await asyncio.gather(
+    # guesses after the right code succeed without a check, as the address
+    # is verified then
+    await asyncio.gather(
         *(
             mocks.registry.confirm_code(CONTACT_EMAIL, guess, auth_context=JOHN)
             for guess in [*guesses, code]
         ),
         return_exceptions=True,
     )
-    # a checked code verified the address or was refused as wrong
-    checked = [
-        result
-        for result in results
-        if isinstance(
-            result,
-            ContactEmail
-            | mocks.registry.ContactEmailWrongCodeError
-            | mocks.registry.ContactEmailTooManyAttemptsError,
-        )
-    ]
     assert len(checked) <= 3
     assert not dao.resources or dao.latest.attempts == 3
 
@@ -540,12 +591,14 @@ async def test_logs_neither_addresses_nor_codes(
     with pytest.raises(mocks.registry.ContactEmailWrongCodeError):
         await mocks.registry.confirm_code(CONTACT_EMAIL, wrong(code), auth_context=JOHN)
     await mocks.registry.confirm_code(CONTACT_EMAIL, code, auth_context=JOHN)
+    with pytest.raises(mocks.registry.ContactEmailNoCodeError):
+        await mocks.registry.confirm_code("other@example.org", code, auth_context=JOHN)
     with pytest.raises(mocks.registry.ContactEmailNotVerifiedError):
         await mocks.registry.get_verification_date(
             "other@example.org", auth_context=JOHN
         )
 
-    assert len(caplog.records) >= 4
+    assert len(caplog.records) >= 5
     logged = " ".join(
         f"{record.getMessage()} {vars(record)}" for record in caplog.records
     )

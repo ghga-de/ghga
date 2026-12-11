@@ -30,6 +30,7 @@ for the full set of configurable values.
 | `config.contact_email_code_max_attempts` | How many wrong codes can be entered before a verification code for a contact e-mail address is voided | `5` |
 | `config.contact_email_codes_per_day` | How many verification codes for contact e-mail addresses a user can request in 24 hours, across all addresses | `5` |
 | `config.contact_email_valid_days` | How many days the verification of a contact e-mail address is valid for new access requests | `365` |
+| `config.contact_email_keep_expired_days` | How many days the record of a contact e-mail address is kept after its verification expired, so that users can be told when it expired | `90` |
 | `config.access_upfront_max_days` | The maximum lead time in days to request access grants | `180` |
 | `config.access_grant_min_days` | The minimum number of days that the access will be granted | `7` |
 | `config.access_grant_max_days` | The maximum number of days that the access can be granted | `730` |

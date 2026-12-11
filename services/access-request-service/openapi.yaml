@@ -1125,7 +1125,8 @@ paths:
     post:
       description: Endpoint used to verify a contact e-mail address of the authenticated
         user with the code sent to it. The verified address is returned. An address
-        whose verification expired gets a new date.
+        whose verification expired gets a new date. An address that is already verified
+        is returned as it is, so that a request sent twice succeeds.
       operationId: verify_contact_email
       requestBody:
         content:

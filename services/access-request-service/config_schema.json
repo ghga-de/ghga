@@ -30,6 +30,13 @@
       "title": "Contact Email Valid Days",
       "type": "integer"
     },
+    "contact_email_keep_expired_days": {
+      "default": 90,
+      "description": "How many days the record of a contact e-mail address is kept after its verification expired, so that users can be told when it expired",
+      "minimum": 0,
+      "title": "Contact Email Keep Expired Days",
+      "type": "integer"
+    },
     "access_upfront_max_days": {
       "default": 180,
       "description": "The maximum lead time in days to request access grants",

@@ -56,6 +56,9 @@ The service requires the following configuration parameters:
 - <a id="properties/contact_email_valid_days"></a>**`contact_email_valid_days`** *(integer)*: How many days the verification of a contact e-mail address is valid for new access requests.
   Minimum: `1`.
   Default: `365`.
+- <a id="properties/contact_email_keep_expired_days"></a>**`contact_email_keep_expired_days`** *(integer)*: How many days the record of a contact e-mail address is kept after its verification expired, so that users can be told when it expired.
+  Minimum: `0`.
+  Default: `90`.
 - <a id="properties/access_upfront_max_days"></a>**`access_upfront_max_days`** *(integer)*: The maximum lead time in days to request access grants.
   Minimum: `0`.
   Default: `180`.

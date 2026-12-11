@@ -83,6 +83,12 @@ class ContactEmailConfig(BaseSettings):
         description="How many days the verification of a contact e-mail address"
         " is valid for new access requests",
     )
+    contact_email_keep_expired_days: int = Field(
+        default=90,
+        ge=0,
+        description="How many days the record of a contact e-mail address is kept"
+        " after its verification expired, so that users can be told when it expired",
+    )
 
 
 def _normalize(email: str) -> str:
@@ -119,6 +125,7 @@ class ContactEmailRegistry(ContactEmailRegistryPort):
         self._max_attempts = config.contact_email_code_max_attempts
         self._codes_per_day = config.contact_email_codes_per_day
         self._email_validity = timedelta(days=config.contact_email_valid_days)
+        self._keep_expired = timedelta(days=config.contact_email_keep_expired_days)
         self._verified_email_dao = verified_email_dao
         self._pending_code_dao = pending_code_dao
         self._sent_code_dao = sent_code_dao
@@ -140,6 +147,14 @@ class ContactEmailRegistry(ContactEmailRegistryPort):
         """Get the end of the validity of a verification made at the given time."""
         return verified_at + self._email_validity
 
+    def _to_contact_email(self, verified: VerifiedContactEmail) -> ContactEmail:
+        """Convert the record of a verified address for the user."""
+        return ContactEmail(
+            email=verified.email,
+            verified_at=verified.verified_at,
+            valid_until=self._valid_until(verified.verified_at),
+        )
+
     async def _get_valid_verification(
         self, user_id: UUID, email: str, now: UTCDatetime
     ) -> VerifiedContactEmail | None:
@@ -156,6 +171,7 @@ class ContactEmailRegistry(ContactEmailRegistryPort):
         """Send a verification code to the given e-mail address of the user.
 
         A new code replaces the one sent to the same address before.
+        A code that could not be sent does not count against the limit.
 
         Raises:
         - `ContactEmailAuthorizationError` if the user is not authorized.
@@ -176,22 +192,46 @@ class ContactEmailRegistry(ContactEmailRegistryPort):
             log.info(needs_no_code_error, extra=extra)
             raise needs_no_code_error
 
-        await self._record_sent_code(user_id, now)
+        sent_code = await self._record_sent_code(user_id, now)
 
         code = generate_code()
-        await self._pending_code_dao.upsert(
-            PendingContactEmailCode(
-                id=_record_id(user_id, email),
-                user_id=user_id,
-                email=email,
-                code_hash=hash_code(code),
-                expires=now + self._code_validity,
+        try:
+            await self._pending_code_dao.upsert(
+                PendingContactEmailCode(
+                    id=_record_id(user_id, email),
+                    user_id=user_id,
+                    email=email,
+                    code_hash=hash_code(code),
+                    expires=now + self._code_validity,
+                )
             )
-        )
-        await self._code_notifier.send_code(user_id=user_id, email=email, code=code)
+            await self._code_notifier.send_code(user_id=user_id, email=email, code=code)
+        except Exception:
+            # The pending code stays: a newer code may have replaced it meanwhile,
+            # and nobody knows a code that was not sent.
+            await self._unrecord_sent_code(sent_code)
+            raise
         log.info("Verification code for a contact e-mail address sent", extra=extra)
 
-    async def _record_sent_code(self, user_id: UUID, now: UTCDatetime) -> None:
+    async def _unrecord_sent_code(self, sent_code: SentContactEmailCode) -> None:
+        """Remove the record of a code that could not be sent.
+
+        An error here is logged, so that it does not hide why sending failed.
+        """
+        try:
+            await self._sent_code_dao.delete(sent_code.id)
+        except ResourceNotFoundError:
+            pass
+        except Exception as error:
+            log.warning(
+                "Could not remove the record of an unsent verification code: %s",
+                type(error).__name__,
+                extra={"user_id": sent_code.user_id},
+            )
+
+    async def _record_sent_code(
+        self, user_id: UUID, now: UTCDatetime
+    ) -> SentContactEmailCode:
         """Record that a code is sent to the user, if the limit allows it.
 
         The record is written before counting, and every record in the window
@@ -204,22 +244,25 @@ class ContactEmailRegistry(ContactEmailRegistryPort):
         record = SentContactEmailCode(user_id=user_id, sent=now)
         await self._sent_code_dao.insert(record)
         window_start = now - SENT_CODES_WINDOW
-        records = await self._sent_code_dao.find_all(
+        sent_codes = await self._sent_code_dao.find_all(
             filter_={"user_id": user_id, "sent": {"$gt": window_start}}
-        ).to_list()
-        if len(records) > self._codes_per_day:
+        ).total_count()
+        if sent_codes > self._codes_per_day:
             with suppress(ResourceNotFoundError):
                 await self._sent_code_dao.delete(record.id)
             too_many_codes_error = self.ContactEmailTooManyCodesError()
             log.warning(too_many_codes_error, extra={"user_id": user_id})
             raise too_many_codes_error
+        return record
 
     async def confirm_code(
         self, email: str, code: str, *, auth_context: AuthContext
     ) -> ContactEmail:
         """Verify the given e-mail address of the user with the code sent to it.
 
-        Returns the verified address.
+        Returns the verified address. An address whose verification has not
+        expired is returned as it is when it has no valid code, so that a code
+        sent twice, as by a double click, succeeds the second time too.
 
         Raises:
         - `ContactEmailAuthorizationError` if the user is not authorized.
@@ -231,29 +274,39 @@ class ContactEmailRegistry(ContactEmailRegistryPort):
         user_id = self._get_user_id(auth_context)
         email = _normalize(email)
         record_id = _record_id(user_id, email)
+        extra = {"user_id": user_id}
 
-        async for attempt in race_condition_retries(
-            description="check a verification code for a contact e-mail address",
-            error_on_failure=lambda: self.ContactEmailError(
-                "The verification code kept changing concurrently"
-            ),
-            logger=log,
-        ):
-            with attempt:
-                await self._use_code(record_id, code)
+        try:
+            async for attempt in race_condition_retries(
+                description="check a verification code for a contact e-mail address",
+                error_on_failure=lambda: self.ContactEmailError(
+                    "The verification code kept changing concurrently"
+                ),
+                logger=log,
+            ):
+                with attempt:
+                    await self._use_code(record_id, code)
+        except self.ContactEmailNoCodeError as no_code_error:
+            verified = await self._get_valid_verification(
+                user_id, email, now_utc_ms_prec()
+            )
+            if not verified:
+                log.info(no_code_error, extra=extra)
+                raise
+            log.info("Contact e-mail address was already verified", extra=extra)
+            return self._to_contact_email(verified)
 
         verified_at = now_utc_ms_prec()
-        await self._verified_email_dao.upsert(
-            VerifiedContactEmail(
-                id=record_id, user_id=user_id, email=email, verified_at=verified_at
-            )
-        )
-        log.info("Contact e-mail address verified", extra={"user_id": user_id})
-        return ContactEmail(
+        verified = VerifiedContactEmail(
+            id=record_id,
+            user_id=user_id,
             email=email,
             verified_at=verified_at,
-            valid_until=self._valid_until(verified_at),
+            purge_at=self._valid_until(verified_at) + self._keep_expired,
         )
+        await self._verified_email_dao.upsert(verified)
+        log.info("Contact e-mail address verified", extra=extra)
+        return self._to_contact_email(verified)
 
     async def _use_code(self, record_id: UUID, code: str) -> None:
         """Count an attempt on the pending code, then check the code against it.
@@ -312,7 +365,8 @@ class ContactEmailRegistry(ContactEmailRegistryPort):
         raise wrong_code_error
 
     async def get_addresses(self, *, auth_context: AuthContext) -> list[ContactEmail]:
-        """Get the addresses that the user has verified, expired ones included.
+        """Get the addresses that the user has verified, expired ones included
+        until they are purged.
 
         The most recently verified come first.
 
@@ -323,14 +377,7 @@ class ContactEmailRegistry(ContactEmailRegistryPort):
         records = await self._verified_email_dao.find_all(
             filter_={"user_id": user_id}, sort=["-verified_at", "email"]
         ).to_list()
-        return [
-            ContactEmail(
-                email=record.email,
-                verified_at=record.verified_at,
-                valid_until=self._valid_until(record.verified_at),
-            )
-            for record in records
-        ]
+        return [self._to_contact_email(record) for record in records]
 
     async def get_verification_date(
         self, email: str, *, auth_context: AuthContext

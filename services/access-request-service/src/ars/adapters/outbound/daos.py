@@ -103,17 +103,17 @@ async def get_verified_contact_email_dao(
 ) -> VerifiedContactEmailDaoPort:
     """Get a DAO for the verified contact e-mail addresses.
 
-    Records whose verification has expired are kept, so that users can be told
-    when that happened.
+    Records whose verification has expired are kept for a while, so that users
+    can be told when that happened; MongoDB purges them at their `purge_at` date.
+    The ID is derived from the user ID and the address, so it keeps them unique.
     """
     return await dao_factory.get_dao(
         name="contactEmails",
         dto_model=models.VerifiedContactEmail,
         id_field="id",
         indexes=[
-            MongoDbIndex(
-                fields={"user_id": 1, "email": 1}, properties={"unique": True}
-            ),
+            MongoDbIndex(fields="user_id"),
+            MongoDbIndex(fields="purge_at", properties={"expireAfterSeconds": 0}),
         ],
     )
 
@@ -124,16 +124,14 @@ async def get_pending_contact_email_code_dao(
     """Get a DAO for the pending verification codes of contact e-mail addresses.
 
     MongoDB purges a record when its code expires, since the address it holds
-    may belong to somebody else and has not been verified.
+    may belong to somebody else and has not been verified. Records are only
+    accessed by their ID, which is derived from the user ID and the address.
     """
     return await dao_factory.get_dao(
         name="contactEmailCodes",
         dto_model=models.PendingContactEmailCode,
         id_field="id",
         indexes=[
-            MongoDbIndex(
-                fields={"user_id": 1, "email": 1}, properties={"unique": True}
-            ),
             MongoDbIndex(fields="expires", properties={"expireAfterSeconds": 0}),
         ],
     )
