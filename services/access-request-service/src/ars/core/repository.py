@@ -643,7 +643,10 @@ class AccessRequestRepository(AccessRequestRepositoryPort):
                 )
 
         await self._sms_notifier.send_sms(
-            phone=sms_data.phone, text=sms_data.text, key=str(access_request_id)
+            phone=sms_data.phone,
+            text=sms_data.text,
+            key=str(access_request_id),
+            contains_code=True,
         )
         log.info(
             "Verification SMS sent",

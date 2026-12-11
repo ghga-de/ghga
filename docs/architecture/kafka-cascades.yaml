@@ -572,7 +572,7 @@ flows:
       - event: {topic: notifications, type: sms_notification, class: plain}
         service: NS
         action: sends the SMS
-        condition: SMS-type IVAs only
+        condition: SMS-type IVAs only; flagged as carrying a code, so a failed SMS is dropped, not sent to the DLQ
         terminal: true
     - event: {topic: ivas, type: iva_state_changed, class: plain}
       service: NOS
@@ -655,11 +655,12 @@ flows:
     - event: {topic: contact-email-codes, type: contact_email_code, class: plain}
       service: NOS
       action: puts the code into a fixed text for the address
-      condition: a failed event is dropped here, not sent to the DLQ, so that the code is not stored there; NS still sends a failed email to the DLQ
+      condition: a failed event is dropped here, not sent to the DLQ, so that the code is not stored there
       children:
       - event: {topic: notifications, type: email_notification, class: plain}
         service: NS
         action: sends the code email
+        condition: flagged as carrying a code, so a failed email is dropped, not sent to the DLQ
         terminal: true
 - id: access-sms
   lane: Identity & access
@@ -675,6 +676,7 @@ flows:
     - event: {topic: notifications, type: sms_notification, class: plain}
       service: NS
       action: sends the SMS with the steward's text
+      condition: flagged as carrying a code, so a failed SMS is dropped, not sent to the DLQ
       terminal: true
     - event: {topic: access-requests, type: upserted, class: outbox}
       service: NOS

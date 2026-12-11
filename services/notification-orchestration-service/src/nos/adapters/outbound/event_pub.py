@@ -68,12 +68,16 @@ class NotificationEmitter(NotificationEmitterPort):
         cc: list[str] | None = None,
         bcc: list[str] | None = None,
         reply_to: str | None = None,
+        contains_code: bool = False,
     ) -> None:
         """Send notification to the specified email address.
 
         Copies go to the addresses in `cc` and blind copies to those in `bcc`.
         Replies go to `reply_to` instead of the sender, if it is given.
         The event is keyed by a hash of the address, see `email_key`.
+        Set `contains_code` when the text carries a verification code, so that the
+        notification service drops the notification if sending fails instead of
+        keeping it in its dead letter queue.
         """
         payload: JsonObject = event_schemas.EmailNotification(
             recipient_email=email,
@@ -83,6 +87,7 @@ class NotificationEmitter(NotificationEmitterPort):
             recipient_name=full_name,
             subject=notification.subject,
             plaintext_body=notification.text,
+            contains_code=contains_code,
         ).model_dump()
 
         await self._event_publisher.publish(
@@ -94,17 +99,26 @@ class NotificationEmitter(NotificationEmitterPort):
         )
 
     async def sms_notify(
-        self, *, user_id: UUID4, phone: str, notification: Notification
+        self,
+        *,
+        user_id: UUID4,
+        phone: str,
+        notification: Notification,
+        contains_code: bool = False,
     ) -> None:
         """Send notification to the specified phone number of the given user.
 
         The event is keyed by the user, since keys are logged, where a phone number
         does not belong, and a hash would not hide it: phone numbers are few enough
         to hash them all.
+        Set `contains_code` when the text carries a verification code, so that the
+        notification service drops the notification if sending fails instead of
+        keeping it in its dead letter queue.
         """
         payload: JsonObject = event_schemas.SmsNotification(
             phone=phone,
             text=notification.text,
+            contains_code=contains_code,
         ).model_dump()
 
         await self._event_publisher.publish(

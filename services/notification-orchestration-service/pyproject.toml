@@ -25,7 +25,7 @@ description = "The Notification Orchestration Service controls the creation of n
 license = "Apache-2.0"
 dependencies = [
     "typer >= 0.24",
-    "ghga-event-schemas ~= 13.4",
+    "ghga-event-schemas ~= 13.5",
     "hexkit[akafka,mongodb,opentelemetry-akafka,opentelemetry-mongodb] >= 9.0",
     "pydantic[email]>=2, <3",
 ]
