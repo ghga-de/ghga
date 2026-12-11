@@ -15,7 +15,9 @@
 
 """Step definitions for requesting access in the frontend"""
 
+import random
 from datetime import UTC, datetime, timedelta
+from string import ascii_uppercase, digits
 from time import sleep
 from typing import Any
 
@@ -34,8 +36,17 @@ from .conftest import (
     then,
     when,
 )
+from .conftest_1x import wait_for_sms
+from .utils import DAC_PHONE_NUMBER
 
 scenarios("../features/400_access_request.feature")
+
+# A shortened form of the text the portal's dialog prefills; ARS takes any text
+# that holds the code
+DAC_SMS_TEXT = (
+    "GHGA: Please enter verification code {code} in the helpdesk ticket"
+    " to confirm DAC approval."
+)
 
 # The answers to the access request form, with every follow-up question triggered
 ACCESS_REQUEST_FORM: dict[str, Any] = {
@@ -171,6 +182,51 @@ def update_access_request(
     access_request_id = requests[0]["id"]
     url = f"{fixtures.config.ars_url}/access-requests/{access_request_id}"
     return fixtures.http.patch(url, headers=headers, json=data)
+
+
+@when(
+    parse('"{full_name}" sends a verification code to the DAC'),
+    target_fixture="response",
+)
+def send_verification_sms(full_name: str, fixtures: JointFixture, requests) -> Response:
+    """Send a new verification code for the request and keep it in the state."""
+    assert len(requests) == 1
+    session = fixtures.auth.get_saved_session(
+        name=full_name, state_store=fixtures.state
+    )
+    headers = fixtures.auth.headers(session=session)
+    assert session
+    # generated like the IVA values of feature 110; ARS takes 4 to 16 letters or digits
+    code = "".join(random.choices(ascii_uppercase + digits, k=6))
+    fixtures.state.set_state("DAC verification code", code)
+    access_request_id = requests[0]["id"]
+    url = (
+        f"{fixtures.config.ars_url}/access-requests/{access_request_id}"
+        "/verification-sms"
+    )
+    data = {
+        "phone": DAC_PHONE_NUMBER,
+        "text": DAC_SMS_TEXT.format(code=code),
+        "code": code,
+    }
+    return fixtures.http.post(url, headers=headers, json=data)
+
+
+@then("the DAC receives an SMS with the verification code")
+def check_dac_sms(fixtures: JointFixture):
+    """Check that the DAC number received the steward's text unchanged."""
+    code = fixtures.state.get_state("DAC verification code")
+    sms = wait_for_sms("the DAC", DAC_PHONE_NUMBER, fixtures)
+    assert sms["text"] == DAC_SMS_TEXT.format(code=code), sms
+
+
+@then("the internal note of the request records the verification code")
+def check_note_records_code(fixtures: JointFixture, requests):
+    """Check that the stored note holds the code the steward compares later."""
+    assert len(requests) == 1
+    code = fixtures.state.get_state("DAC verification code")
+    note = requests[0]["internal_note"] or ""
+    assert f"Verification code {code} sent" in note, note
 
 
 @when(
