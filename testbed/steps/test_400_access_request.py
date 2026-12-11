@@ -104,6 +104,16 @@ def contains_answers(actual: Any, expected: Any) -> bool:
     target_fixture="response",
 )
 def request_access_for_dataset(full_name: str, alias: str, fixtures: JointFixture):
+    return submit_access_request(full_name, alias, fixtures)
+
+
+def submit_access_request(
+    full_name: str, alias: str, fixtures: JointFixture, email: str | None = None
+) -> Response:
+    """Submit an access request with the form answers and the phone IVA.
+
+    The contact email is the LS Login email unless another one is given.
+    """
     iva = fixtures.state.get_state("Phone iva")
     assert iva["id"]
     session = fixtures.auth.get_saved_session(
@@ -120,7 +130,7 @@ def request_access_for_dataset(full_name: str, alias: str, fixtures: JointFixtur
         "user_id": session.user_id,
         "iva_id": iva["id"],
         "dataset_id": dataset_id,
-        "email": session.email,
+        "email": email or session.email,
         "request_text": "Can I access the test dataset?",
         "access_starts": date_now.isoformat(),
         "access_ends": (date_now + timedelta(days=365)).isoformat(),
