@@ -13,5 +13,6 @@ Feature: 13 Load Metadata
     And the test datasets are known to the work package service
     And the test datasets are known to the access request service
     And only the legacy dataset carries flat accessions
+    And the dataset of study B carries the reserved study PID
 
     Then set the state to "metadata has been loaded into the system"

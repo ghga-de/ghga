@@ -19,6 +19,7 @@
 import glob
 import json
 import os
+import re
 import shutil
 from contextlib import chdir
 from pathlib import Path
@@ -108,20 +109,131 @@ def accession_store_migrated(fixtures: JointFixture):
     assert backup.read_text(encoding="utf-8") == frozen_store
 
 
-@when("the metadata is submitted to the submission store")
+@when(parse('a study PID is reserved under the internal name "{title}"'))
+def reserve_study_pid(title: str, fixtures: JointFixture):
+    config = fixtures.dsk.config
+    with chdir(config.submission_registry):
+        completed_reserve = run_dskit(
+            "metadata",
+            "reserve-study-pid",
+            "--submission-title",
+            title,
+            "--config-path",
+            config.metadata_config_path,
+        )
+
+    assert not completed_reserve.returncode, completed_reserve.stderr
+    # the data steward takes the PID and the ID from this line too
+    report = re.fullmatch(
+        r"Study PID (\S+) reserved in submission (\S+)\.",
+        completed_reserve.stdout.splitlines()[-1],
+    )
+    assert report, completed_reserve.stdout
+    study_pid, submission_id = report.groups()
+    fixtures.state.set_state(
+        "study pid reservation",
+        {"title": title, "submission_id": submission_id, "study_pid": study_pid},
+    )
+
+
+@then("the reservation is listed as pending")
+def reservation_listed(fixtures: JointFixture):
+    config = fixtures.dsk.config
+    reservation = fixtures.state.get_state("study pid reservation")
+
+    with chdir(config.submission_registry):
+        completed_list = run_dskit(
+            "metadata", "list-pending", "--config-path", config.metadata_config_path
+        )
+
+    assert not completed_list.returncode, completed_list.stderr
+    # one line and no other, so the completed submission of study X is not listed
+    assert [line.split(maxsplit=2) for line in completed_list.stdout.splitlines()] == [
+        [reservation["study_pid"], reservation["submission_id"], reservation["title"]]
+    ]
+
+
+@when("the metadata of study A is submitted")
 def submit_metadata(fixtures: JointFixture):
-    submission_store = fixtures.dsk.config.submission_store
+    config = fixtures.dsk.config
+    submission_store = config.submission_store
     # one submission per study, since a submission holds exactly one study
-    for metadata_json_path in fixtures.dsk.config.submission_metadata_paths:
+    for metadata_json_path in config.submission_metadata_paths:
+        if metadata_json_path == config.reserved_metadata_path:
+            continue
         known_ids = {path.stem for path in submission_store.glob("*.json")}
-        with chdir(fixtures.dsk.config.submission_registry):
+        with chdir(config.submission_registry):
             call_data_steward_kit_submit(
                 metadata_path=metadata_json_path,
-                metadata_config_path=fixtures.dsk.config.metadata_config_path,
+                metadata_config_path=config.metadata_config_path,
             )
         # submit does not print the ID, so it is the one file the call added
         [new_id] = {path.stem for path in submission_store.glob("*.json")} - known_ids
         fixtures.state.set_state(f"submission id {metadata_json_path.stem}", new_id)
+
+
+@when(
+    "the metadata of study B is submitted to the reserved study PID",
+    target_fixture="pending_submit",
+)
+def submit_to_reserved_study_pid(fixtures: JointFixture) -> dict:
+    """Submit the metadata of study B to the reservation and confirm the question
+    of the kit. Returns the finished process and the submission before the run.
+    """
+    config = fixtures.dsk.config
+    reservation = fixtures.state.get_state("study pid reservation")
+    submission_before = read_submission(fixtures, reservation["submission_id"])
+
+    with chdir(config.submission_registry):
+        completed_submit = run_dskit(
+            "metadata",
+            "submit-pending",
+            "--submission-id",
+            reservation["submission_id"],
+            "--study-pid",
+            reservation["study_pid"],
+            "--submission-title",
+            "Test Submission",
+            "--submission-description",
+            "Test Submission Description",
+            "--metadata-path",
+            config.reserved_metadata_path,
+            "--config-path",
+            config.metadata_config_path,
+            answer="y",
+        )
+
+    return {"completed": completed_submit, "before": submission_before}
+
+
+@then("the submission is completed under the reserved study PID")
+def reservation_completed(pending_submit: dict, fixtures: JointFixture):
+    completed_submit = pending_submit["completed"]
+    reservation = fixtures.state.get_state("study pid reservation")
+
+    # the kit prints its refusals to stdout
+    assert not completed_submit.returncode, completed_submit.stdout
+    # read by the ID of the reservation, so a fill that wrote a new submission fails
+    submission = read_submission(fixtures, reservation["submission_id"])
+    assert submission["status_history"][-1]["new_status"] == "completed"
+    assert submission["accession_map"]["studies"] == {
+        "STUDY_B": reservation["study_pid"]
+    }
+
+
+@then("the submission is refused, since it is completed")
+def repeated_submission_refused(pending_submit: dict, fixtures: JointFixture):
+    completed_submit = pending_submit["completed"]
+    reservation = fixtures.state.get_state("study pid reservation")
+
+    assert completed_submit.returncode
+    assert (
+        "has the status 'completed' but expected 'pending'" in completed_submit.stdout
+    )
+    assert (
+        read_submission(fixtures, reservation["submission_id"])
+        == pending_submit["before"]
+    )
 
 
 def amend_submission(
