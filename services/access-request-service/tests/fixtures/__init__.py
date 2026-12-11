@@ -25,6 +25,7 @@ from pytest import fixture
 from ars.config import Config
 from ars.ports.inbound.repository import AccessRequestRepositoryPort
 from ars.prepare import prepare_consumer, prepare_core, prepare_rest_app
+from ghga_event_schemas.configs import ContactEmailCodeEventsConfig
 from ghga_service_commons.api.testing import AsyncTestClient
 from ghga_service_commons.utils.jwt_helpers import (
     generate_jwk,
@@ -99,6 +100,10 @@ def config_fixture(kafka: KafkaFixture, mongodb: MongoDbFixture) -> Config:
         download_access_url=DOWNLOAD_ACCESS_URL,
         notification_topic="notifications",
         sms_notification_type="sms_notification",
+        **ContactEmailCodeEventsConfig(
+            contact_email_code_topic="contact-email-codes",
+            contact_email_code_type="contact_email_code",
+        ).model_dump(),
         **kafka.config.model_dump(exclude={"kafka_enable_dlq"}),
         kafka_enable_dlq=True,
         **mongodb.config.model_dump(),
@@ -125,9 +130,9 @@ async def rest_fixture(
     """A fixture that embeds all other fixtures for API-level integration testing."""
     async with prepare_core(
         config=config, access_grants_transport=access_grants.as_transport()
-    ) as repository:
+    ) as core:
         async with (
-            prepare_rest_app(config=config, repository_override=repository) as app,
+            prepare_rest_app(config=config, core_override=core) as app,
         ):
             async with AsyncTestClient(app=app) as rest_client:
                 yield RestFixture(
@@ -160,10 +165,8 @@ async def consumer_fixture(
     """A fixture that embeds all other fixtures for consumer integration testing."""
     async with prepare_core(
         config=config, access_grants_transport=access_grants.as_transport()
-    ) as repository:
-        async with prepare_consumer(
-            config=config, repository_override=repository
-        ) as consumer:
+    ) as core:
+        async with prepare_consumer(config=config, core_override=core) as consumer:
             yield ConsumerFixture(
                 config=config,
                 kafka=kafka,

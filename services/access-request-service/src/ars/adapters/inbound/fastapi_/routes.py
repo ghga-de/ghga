@@ -31,6 +31,9 @@ from ars.core.models import (
     AccessRequestCreationData,
     AccessRequestPatchData,
     AccessRequestStatus,
+    ContactEmail,
+    ContactEmailCodeData,
+    ContactEmailData,
     VerificationSmsData,
     VerificationSmsResult,
 )
@@ -41,7 +44,9 @@ __all__ = ["router"]
 log = logging.getLogger(__name__)
 
 
-def log_unexpected_error(message: str, exc: Exception) -> None:
+def log_unexpected_error(
+    message: str, exc: Exception, *, subject: str = "the access request"
+) -> None:
     """Log an unexpected error without the personal data it may carry.
 
     A pydantic ValidationError prints the values it rejected, which can be
@@ -53,7 +58,7 @@ def log_unexpected_error(message: str, exc: Exception) -> None:
     error: BaseException | None = exc
     while error is not None:
         if isinstance(error, PreconditionFailedError):
-            log.error("%s: the access request kept changing concurrently", message)
+            log.error("%s: %s kept changing concurrently", message, subject)
             return
         if isinstance(error, ValidationError):
             locations = sorted(
@@ -96,6 +101,10 @@ async def health():
         401: {"description": "Not authenticated."},
         403: {"description": "Not authorized to create an access request."},
         404: {"description": "Dataset not found"},
+        409: {
+            "description": "The contact e-mail address is neither the LS Login"
+            " e-mail address nor verified with a code that has not expired."
+        },
         422: {"description": "Validation error in submitted data."},
     },
     status_code=201,
@@ -115,6 +124,8 @@ async def create_access_request(
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except repository.DatasetNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except repository.AccessRequestEmailNotVerified as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except (
         repository.AccessRequestInvalidDuration,
         repository.AccessRequestInvalidIva,
@@ -335,6 +346,145 @@ async def send_verification_sms(
             status_code=500, detail="Verification SMS could not be sent."
         ) from exc
     return VerificationSmsResult(internal_note=note)
+
+
+@router.get(
+    "/contact-emails",
+    operation_id="get_contact_emails",
+    tags=["ContactEmails"],
+    summary="Get the verified contact e-mail addresses of the user",
+    description="Endpoint used to get the contact e-mail addresses that the"
+    " authenticated user has verified, the most recently verified first."
+    " Addresses whose verification has expired are included.",
+    responses={
+        200: {
+            "model": list[ContactEmail],
+            "description": "The verified addresses have been fetched.",
+        },
+        401: {"description": "Not authenticated."},
+        403: {"description": "Not authorized to get contact e-mail addresses."},
+    },
+    status_code=200,
+)
+async def get_contact_emails(
+    *,
+    contact_emails: dummies.ContactEmailRegistryDummy,
+    auth_context: UserAuthContext,
+) -> list[ContactEmail]:
+    """Get the verified contact e-mail addresses of the user"""
+    try:
+        return await contact_emails.get_addresses(auth_context=auth_context)
+    except contact_emails.ContactEmailAuthorizationError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except Exception as exc:
+        log_unexpected_error("Could not get contact e-mail addresses", exc)
+        raise HTTPException(
+            status_code=500, detail="Contact e-mail addresses could not be fetched."
+        ) from exc
+
+
+@router.post(
+    "/contact-emails/codes",
+    operation_id="send_contact_email_code",
+    tags=["ContactEmails"],
+    summary="Send a verification code to a contact e-mail address",
+    description="Endpoint used to send a verification code to an e-mail address"
+    " that the authenticated user wants to use as contact e-mail address."
+    " A new code replaces the code sent to the same address before.",
+    responses={
+        204: {"description": "The code has been submitted for sending."},
+        401: {"description": "Not authenticated."},
+        403: {"description": "Not authorized to verify contact e-mail addresses."},
+        409: {
+            "description": "The address is the LS Login e-mail address"
+            " or has been verified, and the verification has not expired."
+        },
+        422: {"description": "Validation error in submitted data."},
+        429: {"description": "Too many codes have been sent in the last 24 hours."},
+    },
+    status_code=204,
+)
+async def send_contact_email_code(
+    *,
+    data: ContactEmailData,
+    contact_emails: dummies.ContactEmailRegistryDummy,
+    auth_context: UserAuthContext,
+) -> Response:
+    """Send a verification code to a contact e-mail address"""
+    try:
+        await contact_emails.send_code(data.email, auth_context=auth_context)
+    except contact_emails.ContactEmailAuthorizationError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except contact_emails.ContactEmailNeedsNoCodeError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except contact_emails.ContactEmailTooManyCodesError as exc:
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
+    except Exception as exc:
+        log_unexpected_error("Could not send a contact e-mail code", exc)
+        raise HTTPException(
+            status_code=500, detail="The verification code could not be sent."
+        ) from exc
+    return Response(status_code=204)
+
+
+@router.post(
+    "/contact-emails",
+    operation_id="verify_contact_email",
+    tags=["ContactEmails"],
+    summary="Verify a contact e-mail address with a code",
+    description="Endpoint used to verify a contact e-mail address of the"
+    " authenticated user with the code sent to it. The verified address is"
+    " returned. An address whose verification expired gets a new date."
+    " An address that is already verified is returned as it is, so that"
+    " a request sent twice succeeds.",
+    responses={
+        201: {
+            "model": ContactEmail,
+            "description": "The address has been verified.",
+        },
+        401: {"description": "Not authenticated."},
+        403: {"description": "The verification code is not correct."},
+        410: {
+            "description": "There is no valid code for this address: none was"
+            " sent, or it expired, was replaced, or was voided."
+        },
+        422: {"description": "Validation error in submitted data."},
+        429: {
+            "description": "Too many wrong codes have been entered,"
+            " so the code is now void."
+        },
+    },
+    status_code=201,
+)
+async def verify_contact_email(
+    *,
+    data: ContactEmailCodeData,
+    contact_emails: dummies.ContactEmailRegistryDummy,
+    auth_context: UserAuthContext,
+) -> ContactEmail:
+    """Verify a contact e-mail address with a code"""
+    try:
+        return await contact_emails.confirm_code(
+            data.email, data.code, auth_context=auth_context
+        )
+    except (
+        contact_emails.ContactEmailAuthorizationError,
+        contact_emails.ContactEmailWrongCodeError,
+    ) as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except contact_emails.ContactEmailNoCodeError as exc:
+        raise HTTPException(status_code=410, detail=str(exc)) from exc
+    except contact_emails.ContactEmailTooManyAttemptsError as exc:
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
+    except Exception as exc:
+        log_unexpected_error(
+            "Could not verify a contact e-mail address",
+            exc,
+            subject="the verification code",
+        )
+        raise HTTPException(
+            status_code=500, detail="The contact e-mail address could not be verified."
+        ) from exc
 
 
 @router.get(

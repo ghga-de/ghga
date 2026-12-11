@@ -73,6 +73,17 @@ class AccessRequestRepositoryPort(ABC):
     class AccessRequestInvalidDuration(AccessRequestError):
         """Error raised when the time frame for access is invalid."""
 
+    class AccessRequestEmailNotVerified(AccessRequestError):
+        """Error raised when the contact e-mail address is not verified.
+
+        It is verified if it is the requester's LS Login e-mail address,
+        or if the requester verified it with a code and that has not expired.
+        """
+
+        def __init__(self, message: str = "The contact e-mail address is not verified"):
+            super().__init__(message)
+            self.message = message
+
     class AccessRequestNotFoundError(AccessRequestError):
         """Error raised when an access request cannot be found."""
 
@@ -117,6 +128,8 @@ class AccessRequestRepositoryPort(ABC):
         Raises:
         - `AccessRequestAuthorizationError` if the user is not authorized.
         - `AccessRequestInvalidDuration` error if the dates are invalid.
+        - `AccessRequestEmailNotVerified` if the contact e-mail address is
+          not verified.
         - `DatasetNotFoundError` if no dataset with given ID is found.
         """
         ...

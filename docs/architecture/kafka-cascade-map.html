@@ -403,7 +403,7 @@
   // kafka-map-data:start
   // Generated from docs/architecture/kafka-cascades.yaml by scripts/kafka_map.py.
   // Edit the YAML and run `just kafka-map`; do not edit this block.
-  var META = { "updated": "2026-12-02", "topics": 24, "entrypoints": 24 };
+  var META = { "updated": "2026-12-09", "topics": 25, "entrypoints": 26 };
 
   var SVC = {
     "MASS": "metadata search & access service",
@@ -1438,6 +1438,54 @@
       }
     },
     {
+      "id": "contact-email-code",
+      "lane": "Identity & access",
+      "actor": "Data Portal · requester",
+      "call": "POST /contact-emails/codes",
+      "title": "A requester asks for a code to verify a contact e-mail address",
+      "target": "access-request-service",
+      "root": {
+        "s": "ARS",
+        "a": "stores a salted hash of a new code and counts it against the daily limit",
+        "cond": "plain, not outbox, so that the plain code is never stored in the database",
+        "kids": [
+          {
+            "e": { "tp": "contact-email-codes", "ty": "contact_email_code", "k": "plain" },
+            "s": "—",
+            "a": "carries the code to the address; the notification service does not send it yet",
+            "term": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "access-sms",
+      "lane": "Identity & access",
+      "actor": "Data Portal · steward",
+      "call": "POST /access-requests/{access_request_id}/verification-sms",
+      "title": "A data steward sends a verification code to a DAC by SMS",
+      "target": "access-request-service",
+      "root": {
+        "s": "ARS",
+        "a": "records the code in the request's internal note",
+        "cond": "the changed request goes out through the outbox, with its status unchanged",
+        "kids": [
+          {
+            "e": { "tp": "notifications", "ty": "sms_notification", "k": "plain" },
+            "s": "NS",
+            "a": "sends the SMS with the steward's text",
+            "term": true
+          },
+          {
+            "e": { "tp": "access-requests", "ty": "upserted", "k": "outbox" },
+            "s": "NOS",
+            "a": "updates its copy of the request — no notification",
+            "term": true
+          }
+        ]
+      }
+    },
+    {
       "id": "access-decide",
       "lane": "Identity & access",
       "actor": "Data Portal · steward",
@@ -1558,7 +1606,8 @@
     ["ivas", "plain", "iva_state_changed · iva_send_code", "AUTH", "NOS"],
     ["auth", "plain", "second_factor_recreated", "AUTH", "NOS"],
     ["access-requests", "outbox", "upserted · deleted", "ARS", "NOS"],
-    ["notifications", "plain", "email_notification · sms_notification", "NOS", "NS"],
+    ["contact-email-codes", "plain", "contact_email_code", "ARS", null],
+    ["notifications", "plain", "email_notification · sms_notification", "NOS, ARS (sms_notification)", "NS"],
     ["dlq", "plain", "(the original event's type)", "every DLQ-enabled service", "DLQS"],
     ["retry-&lt;service&gt;", "plain", "(the original event's type)", "DLQS", "that one service"]
   ];

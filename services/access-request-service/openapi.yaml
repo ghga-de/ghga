@@ -104,6 +104,16 @@ components:
           - type: 'null'
           description: The ID of the data steward who made the status change
           title: Changed By
+        contact_email_verified_at:
+          anyOf:
+          - format: date-time
+            type: string
+          - type: 'null'
+          description: When the requester verified the contact e-mail address with
+            a code, as it was when the request was made. None if the contact e-mail
+            address is the requester's LS Login e-mail address, and for requests made
+            before contact e-mail addresses were verified.
+          title: Contact Email Verified At
         dac_alias:
           description: The alias of the Data Access Committee
           title: Dac Alias
@@ -578,6 +588,65 @@ components:
       - pending
       title: AccessRequestStatus
       type: string
+    ContactEmail:
+      additionalProperties: false
+      description: A contact e-mail address that the requester has verified.
+      properties:
+        email:
+          description: The verified e-mail address, in lower case
+          format: email
+          title: Email
+          type: string
+        valid_until:
+          description: When the verification expires or has expired; after that, the
+            address must be verified again
+          format: date-time
+          title: Valid Until
+          type: string
+        verified_at:
+          description: When the address was last verified
+          format: date-time
+          title: Verified At
+          type: string
+      required:
+      - email
+      - verified_at
+      - valid_until
+      title: ContactEmail
+      type: object
+    ContactEmailCodeData:
+      additionalProperties: false
+      description: A contact e-mail address with the verification code sent to it.
+      properties:
+        code:
+          description: The verification code from the e-mail, in any letter case
+          maxLength: 32
+          minLength: 1
+          title: Code
+          type: string
+        email:
+          description: The contact e-mail address the code was sent to
+          format: email
+          title: Email
+          type: string
+      required:
+      - email
+      - code
+      title: ContactEmailCodeData
+      type: object
+    ContactEmailData:
+      additionalProperties: false
+      description: A contact e-mail address that the requester wants to verify.
+      properties:
+        email:
+          description: The contact e-mail address to send a code to
+          format: email
+          title: Email
+          type: string
+      required:
+      - email
+      title: ContactEmailData
+      type: object
     ContactPerson:
       description: A person named as a contact in an access request form.
       properties:
@@ -906,6 +975,9 @@ paths:
           description: Not authorized to create an access request.
         '404':
           description: Dataset not found
+        '409':
+          description: The contact e-mail address is neither the LS Login e-mail address
+            nor verified with a code that has not expired.
         '422':
           description: Validation error in submitted data.
       security:
@@ -1025,6 +1097,98 @@ paths:
       summary: Send an SMS with a verification code for an access request
       tags:
       - AccessRequests
+  /contact-emails:
+    get:
+      description: Endpoint used to get the contact e-mail addresses that the authenticated
+        user has verified, the most recently verified first. Addresses whose verification
+        has expired are included.
+      operationId: get_contact_emails
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/ContactEmail'
+                title: Response 200 Get Contact Emails
+                type: array
+          description: The verified addresses have been fetched.
+        '401':
+          description: Not authenticated.
+        '403':
+          description: Not authorized to get contact e-mail addresses.
+      security:
+      - HTTPBearer: []
+      summary: Get the verified contact e-mail addresses of the user
+      tags:
+      - ContactEmails
+    post:
+      description: Endpoint used to verify a contact e-mail address of the authenticated
+        user with the code sent to it. The verified address is returned. An address
+        whose verification expired gets a new date. An address that is already verified
+        is returned as it is, so that a request sent twice succeeds.
+      operationId: verify_contact_email
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ContactEmailCodeData'
+        required: true
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContactEmail'
+          description: The address has been verified.
+        '401':
+          description: Not authenticated.
+        '403':
+          description: The verification code is not correct.
+        '410':
+          description: 'There is no valid code for this address: none was sent, or
+            it expired, was replaced, or was voided.'
+        '422':
+          description: Validation error in submitted data.
+        '429':
+          description: Too many wrong codes have been entered, so the code is now
+            void.
+      security:
+      - HTTPBearer: []
+      summary: Verify a contact e-mail address with a code
+      tags:
+      - ContactEmails
+  /contact-emails/codes:
+    post:
+      description: Endpoint used to send a verification code to an e-mail address
+        that the authenticated user wants to use as contact e-mail address. A new
+        code replaces the code sent to the same address before.
+      operationId: send_contact_email_code
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ContactEmailData'
+        required: true
+      responses:
+        '204':
+          description: The code has been submitted for sending.
+        '401':
+          description: Not authenticated.
+        '403':
+          description: Not authorized to verify contact e-mail addresses.
+        '409':
+          description: The address is the LS Login e-mail address or has been verified,
+            and the verification has not expired.
+        '422':
+          description: Validation error in submitted data.
+        '429':
+          description: Too many codes have been sent in the last 24 hours.
+      security:
+      - HTTPBearer: []
+      summary: Send a verification code to a contact e-mail address
+      tags:
+      - ContactEmails
   /health:
     get:
       description: Used to test if this service is alive

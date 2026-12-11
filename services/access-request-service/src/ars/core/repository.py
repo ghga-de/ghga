@@ -39,6 +39,7 @@ from ars.core.models import (
 )
 from ars.core.phone import mask_phone_number
 from ars.core.roles import DATA_STEWARD_ROLE
+from ars.ports.inbound.contact_emails import ContactEmailRegistryPort
 from ars.ports.inbound.repository import AccessRequestRepositoryPort
 from ars.ports.outbound.access_grants import AccessGrantsPort
 from ars.ports.outbound.daos import (
@@ -93,7 +94,7 @@ class AccessRequestRepository(AccessRequestRepositoryPort):
     # how long to wait (in seconds) for reading back a request that may be stored
     _read_back_timeout = 10.0
 
-    def __init__(
+    def __init__(  # noqa: PLR0913
         self,
         *,
         config: AccessRequestConfig,
@@ -101,8 +102,13 @@ class AccessRequestRepository(AccessRequestRepositoryPort):
         dataset_dao: DatasetDaoPort,
         access_grants: AccessGrantsPort,
         sms_notifier: SmsNotifierPort,
+        contact_emails: ContactEmailRegistryPort,
     ):
-        """Initialize with specific configuration and outbound adapters."""
+        """Initialize with specific configuration and outbound adapters.
+
+        The registry of contact e-mail addresses tells whether the contact
+        e-mail address of a new request is verified.
+        """
         self._max_lead_time = timedelta(days=config.access_upfront_max_days)
         self._min_duration = timedelta(days=config.access_grant_min_days)
         self._max_duration = timedelta(days=config.access_grant_max_days)
@@ -113,6 +119,7 @@ class AccessRequestRepository(AccessRequestRepositoryPort):
         self._dataset_dao = dataset_dao
         self._access_grants = access_grants
         self._sms_notifier = sms_notifier
+        self._contact_emails = contact_emails
         # keeps the tasks discarding unused grants alive until they are done
         self._discard_tasks: set[asyncio.Task[None]] = set()
 
@@ -128,6 +135,8 @@ class AccessRequestRepository(AccessRequestRepositoryPort):
         Raises:
         - `AccessRequestAuthorizationError` if the user is not authorized.
         - `AccessRequestInvalidDuration` error if the dates are invalid.
+        - `AccessRequestEmailNotVerified` if the contact e-mail address is
+          not verified.
         - `DatasetNotFoundError` if no dataset with given ID is found.
         - `AccessRequestInvalidIva` if the IVA does not belong to the requester.
         - `AccessRequestServerError` if the IVA could not be looked up.
@@ -161,6 +170,16 @@ class AccessRequestRepository(AccessRequestRepositoryPort):
             log.error(invalid_duration_error)
             raise invalid_duration_error
 
+        # the verification counts as it is now, even if it expires later
+        try:
+            contact_email_verified_at = (
+                await self._contact_emails.get_verification_date(
+                    creation_data.email, auth_context=auth_context
+                )
+            )
+        except self._contact_emails.ContactEmailNotVerifiedError as error:
+            raise self.AccessRequestEmailNotVerified() from error
+
         full_user_name = auth_context.name
         if auth_context.title:
             full_user_name = auth_context.title + " " + full_user_name
@@ -181,6 +200,7 @@ class AccessRequestRepository(AccessRequestRepositoryPort):
             dataset_description=dataset.description,
             dac_alias=dataset.dac_alias,
             dac_email=dataset.dac_email,
+            contact_email_verified_at=contact_email_verified_at,
         )
 
         await self._request_dao.insert(access_request)

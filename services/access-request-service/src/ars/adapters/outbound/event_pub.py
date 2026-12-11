@@ -14,16 +14,23 @@
 # limitations under the License.
 #
 
-"""Adapter that sends SMS notifications as events"""
+"""Adapters that send SMS notifications and verification codes as events"""
 
-from pydantic import Field
+from pydantic import UUID4, Field
 from pydantic_settings import BaseSettings
 
+from ars.ports.outbound.contact_email_codes import ContactEmailCodeNotifierPort
 from ars.ports.outbound.sms import SmsNotifierPort
-from ghga_event_schemas.pydantic_ import SmsNotification
+from ghga_event_schemas.configs import ContactEmailCodeEventsConfig
+from ghga_event_schemas.pydantic_ import ContactEmailCode, SmsNotification
 from hexkit.protocols.eventpub import EventPublisherProtocol
 
-__all__ = ["SmsNotifier", "SmsNotifierConfig"]
+__all__ = [
+    "ContactEmailCodeNotifier",
+    "ContactEmailCodeNotifierConfig",
+    "SmsNotifier",
+    "SmsNotifierConfig",
+]
 
 
 class SmsNotifierConfig(BaseSettings):
@@ -60,4 +67,41 @@ class SmsNotifier(SmsNotifierPort):
         payload = SmsNotification(phone=phone, text=text).model_dump()
         await self._event_publisher.publish(
             payload=payload, type_=self._type, key=key, topic=self._topic
+        )
+
+
+class ContactEmailCodeNotifierConfig(ContactEmailCodeEventsConfig):
+    """Config for publishing contact e-mail code events."""
+
+
+class ContactEmailCodeNotifier(ContactEmailCodeNotifierPort):
+    """Publishes contact e-mail code events, which the notification service sends.
+
+    The event publisher must not be an outbox or a persistent publisher:
+    either would store the plain code next to its hash.
+    """
+
+    def __init__(
+        self,
+        *,
+        config: ContactEmailCodeNotifierConfig,
+        event_publisher: EventPublisherProtocol,
+    ):
+        """Initialize with config and an event publisher."""
+        self._topic = config.contact_email_code_topic
+        self._type = config.contact_email_code_type
+        self._event_publisher = event_publisher
+
+    async def send_code(self, *, user_id: UUID4, email: str, code: str) -> None:
+        """Send the given verification code to the given e-mail address.
+
+        The event is keyed by the user, since keys are more widely visible than
+        the payload and must not contain the address.
+        """
+        payload = ContactEmailCode(user_id=user_id, email=email, code=code).model_dump()
+        await self._event_publisher.publish(
+            payload=payload,
+            type_=self._type,
+            key=f"contact-email-{user_id}",
+            topic=self._topic,
         )
