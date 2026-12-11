@@ -1425,7 +1425,7 @@ requires-dist = [
 
 [[package]]
 name = "ghga-event-schemas"
-version = "13.3.0"
+version = "13.4.0"
 source = { editable = "libs/ghga-event-schemas" }
 dependencies = [
     { name = "ghga-service-commons" },
@@ -1480,7 +1480,7 @@ provides-extras = ["dev"]
 
 [[package]]
 name = "ghga-service-commons"
-version = "9.2.0"
+version = "9.3.0"
 source = { editable = "libs/ghga-service-commons" }
 dependencies = [
     { name = "pydantic" },

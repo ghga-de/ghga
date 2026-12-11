@@ -646,6 +646,12 @@ class AccessRequestDetails(UserID):
         description="The contact e-mail address the requester entered for this"
         " request, which can differ from the e-mail address of the user account",
     )
+    contact_email_verified_at: UTCDatetime | None = Field(
+        default=None,
+        description="When the requester verified the contact e-mail address with a"
+        " code, None if it is the e-mail address of the user account or was never"
+        " verified",
+    )
     status: AccessRequestStatus = Field(
         default=...,
         description="The status of the access request",
@@ -705,10 +711,10 @@ class UserIvaState(UserID):
     """Notification event for state changes of a user's IVA(s)."""
 
     value: str | None = Field(
-        default=..., description="The value of the IVA (None = all IVAs of the user)"
+        ..., description="The value of the IVA (None = all IVAs of the user)"
     )
     type: IvaType | None = Field(
-        default=..., description="The type of the IVA (None = all IVAs of the user"
+        ..., description="The type of the IVA (None = all IVAs of the user)"
     )
     state: IvaState = Field(..., description="The new state of the IVA")
 
@@ -718,11 +724,28 @@ class UserIvaState(UserID):
 class UserIvaCode(UserID):
     """Notification requesting transmission of a verification code for a user's IVA."""
 
-    value: str = Field(default=..., description="The value of the IVA")
-    type: IvaType = Field(default=..., description="The type of the IVA")
+    value: str = Field(..., description="The value of the IVA")
+    type: IvaType = Field(..., description="The type of the IVA")
     code: str = Field(..., description="The verification code for the IVA")
 
     model_config = ConfigDict(title="iva_send_code")
+
+
+class ContactEmailCode(UserID):
+    """Notification requesting transmission of a verification code for a contact
+    e-mail address that a user wants to give in access requests.
+    """
+
+    email: EmailStr = Field(
+        ..., description="The contact e-mail address to be verified"
+    )
+    code: str = Field(
+        ...,
+        min_length=1,
+        description="The verification code to be sent to that e-mail address",
+    )
+
+    model_config = ConfigDict(title="contact_email_code")
 
 
 UploadBoxState = Literal["open", "locked", "archived"]

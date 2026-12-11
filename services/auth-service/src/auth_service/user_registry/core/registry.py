@@ -25,6 +25,11 @@ from uuid import UUID
 
 from pydantic import UUID4
 
+from ghga_service_commons.utils.verification_codes import (
+    generate_code,
+    hash_code,
+    validate_code,
+)
 from hexkit.protocols.dao import (
     Dao,
     NoHitsFoundError,
@@ -57,7 +62,6 @@ from ..ports.event_pub import EventPublisherPort
 from ..ports.registry import UserRegistryPort
 from ..translators.dao import DaoPublisher, IvaDto, UserDto
 from .config import INITIAL_USER_STATUS, UserRegistryConfig
-from .verification_codes import generate_code, hash_code, validate_code
 
 log = logging.getLogger(__name__)
 

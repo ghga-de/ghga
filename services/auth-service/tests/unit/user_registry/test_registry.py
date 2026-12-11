@@ -24,11 +24,6 @@ from uuid import uuid4
 import pytest
 
 from auth_service.user_registry.core.registry import UserRegistry
-from auth_service.user_registry.core.verification_codes import (
-    generate_code,
-    hash_code,
-    validate_code,
-)
 from auth_service.user_registry.models.ivas import (
     Iva,
     IvaAndUserData,
@@ -45,6 +40,11 @@ from auth_service.user_registry.models.users import (
     UserRegisteredData,
     UserStatus,
     UserWithRoles,
+)
+from ghga_service_commons.utils.verification_codes import (
+    generate_code,
+    hash_code,
+    validate_code,
 )
 from hexkit.utils import now_utc_ms_prec
 from tests.fixtures.constants import (
