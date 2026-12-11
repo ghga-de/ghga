@@ -14,6 +14,7 @@
 # limitations under the License.
 """Integration tests for the kafka state management."""
 
+import asyncio
 from contextlib import suppress
 from typing import Any
 from unittest.mock import AsyncMock
@@ -113,8 +114,13 @@ async def test_set_policy(kafka: KafkaFixture):
         # Assign the new policy
         await events_handler._set_cleanup_policy(topic=TEST_TOPIC1, policy="delete")
 
-        # Verify that the policy was updated
-        policy_after = await events_handler._get_cleanup_policy(topic=TEST_TOPIC1)
+        # Verify that the policy was updated; the broker applies the change
+        # asynchronously, so it can still report the old one for a moment
+        for _ in range(50):
+            policy_after = await events_handler._get_cleanup_policy(topic=TEST_TOPIC1)
+            if policy_after == "delete":
+                break
+            await asyncio.sleep(0.1)
         assert policy_after == "delete"
 
 
