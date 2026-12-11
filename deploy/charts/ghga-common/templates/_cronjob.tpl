@@ -57,6 +57,9 @@ spec:
           serviceAccountName: {{ include "common.names.fullname" $ }}
           shareProcessNamespace: {{ $.Values.shareProcessNamespace }}
           {{- include "common.images.renderPullSecrets" (dict "images" (list $.Values.image) "context" $) | nindent 10 }}
+          {{- if $.Values.initContainers }}
+          initContainers: {{- include "ghga-common.initContainerList" (list $ $.Values.initContainers) | nindent 12 }}
+          {{- end }}
           containers:
           - image: {{ include "common.images.image" (dict "imageRoot" $.Values.image "global" $.Values.global "chart" $.Chart ) }}
             imagePullPolicy: {{ default (eq $.Values.image.tag "latest" | ternary "Always" "IfNotPresent") $.Values.image.pullPolicy }}
@@ -87,6 +90,9 @@ spec:
             resources: {{- toYaml $resources | nindent 14 }}
             {{- end }}
             volumeMounts: {{- include "ghga-common.volumemounts" $ | nindent 14 }}
+          {{- if $.Values.sidecars }}
+          {{- include "common.tplvalues.render" (dict "value" $.Values.sidecars "context" $) | nindent 10 }}
+          {{- end }}
           volumes: {{- include "ghga-common.volumes" $ | nindent 12 }}
 {{- end }}
 {{- end }}

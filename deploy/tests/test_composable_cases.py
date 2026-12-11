@@ -601,3 +601,59 @@ def test_authorization_policy_ignores_allow_all_false(rendered_chart):
     assert manifests["AuthorizationPolicy"]["spec"]["rules"][0]["to"] == [
         {"operation": {"methods": ["GET"], "paths": ["/x"]}}
     ]
+
+
+def test_job_and_cronjob_init_containers_and_sidecars(rendered_chart):
+    """Init containers and sidecars reach the Job and the CronJob as they reach the
+    Deployment, but the migration init container stays with the Deployment.
+    """
+    manifests = rendered_chart(
+        "common.yaml",
+        "cronjob_pod_annotations.yaml",
+        "migration_init_container.yaml",
+        "job_init_containers_sidecars.yaml",
+    )
+    pods = {
+        "Deployment": manifests["Deployment"]["spec"]["template"]["spec"],
+        "Job": manifests["Job"]["spec"]["template"]["spec"],
+        "CronJob": manifests["CronJob"]["spec"]["jobTemplate"]["spec"]["template"][
+            "spec"
+        ],
+    }
+    init_names = {
+        kind: [c["name"] for c in pod["initContainers"]] for kind, pod in pods.items()
+    }
+    assert init_names == {
+        "Deployment": ["migration", "fetch", "db"],
+        "Job": ["fetch", "db"],
+        "CronJob": ["fetch", "db"],
+    }
+    for kind, pod in pods.items():
+        fetch, db = pod["initContainers"][-2:]
+        assert fetch["command"] == ["fetch-dump"], kind
+        assert "restartPolicy" not in fetch, kind
+        assert db["restartPolicy"] == "Always", kind
+        assert pod["containers"][-1] == {"name": "exporter", "image": "exporter:1.0"}
+        assert len(pod["containers"]) == 2, kind
+
+
+def test_job_and_cronjob_without_init_containers(rendered_chart):
+    """No initContainers key is rendered when none are configured."""
+    manifests = rendered_chart("common.yaml", "cronjob_pod_annotations.yaml")
+    assert "initContainers" not in manifests["Job"]["spec"]["template"]["spec"]
+    cronjob_pod = manifests["CronJob"]["spec"]["jobTemplate"]["spec"]["template"]
+    assert "initContainers" not in cronjob_pod["spec"]
+
+
+@pytest.mark.parametrize("limit", [0, 2])
+def test_job_backoff_limit(rendered_chart, limit):
+    """The backoffLimit lands on the Job spec, 0 included, and not on the pod spec."""
+    manifests = rendered_chart("common.yaml", {"backoffLimit": limit})
+    assert manifests["Job"]["spec"]["backoffLimit"] == limit
+    assert "backoffLimit" not in manifests["Job"]["spec"]["template"]["spec"]
+
+
+def test_job_backoff_limit_unset(rendered_chart):
+    """Without backoffLimit the Kubernetes default applies."""
+    manifests = rendered_chart("common.yaml")
+    assert "backoffLimit" not in manifests["Job"]["spec"]

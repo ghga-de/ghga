@@ -17,6 +17,10 @@ metadata:
     {{- include "common.tplvalues.render" ( dict "value" .Values.commonAnnotations "context" $) | nindent 4 }}
     {{- end }}
 spec:
+  {{- /* kindIs, not if: 0, which turns retries off, must render too */}}
+  {{- if not (kindIs "invalid" .Values.backoffLimit) }}
+  backoffLimit: {{ .Values.backoffLimit }}
+  {{- end }}
   template:
     metadata:
       annotations:
@@ -34,11 +38,11 @@ spec:
       securityContext: {{- include "common.tplvalues.render" (dict "value" .Values.podSecurityContext "context" $) | nindent 8 }}
       shareProcessNamespace: {{ .Values.shareProcessNamespace }}
       restartPolicy: {{ .Values.job.restartPolicy | default "Never" }}
-      {{- if .Values.backoffLimit }}
-      backoffLimit: {{ .Values.backoffLimit }}
-      {{- end }}
       serviceAccountName: {{ include "common.names.fullname" . }}
       {{- include "common.images.renderPullSecrets" (dict "images" (list .Values.image) "context" $) | nindent 6 }}
+      {{- if .Values.initContainers }}
+      initContainers: {{- include "ghga-common.initContainerList" (list $ .Values.initContainers) | nindent 8 }}
+      {{- end }}
       containers:
         - name: {{ .Release.Name }}
           securityContext: {{- omit .Values.containerSecurityContext "enabled" | toYaml | nindent 12 }}
@@ -61,6 +65,9 @@ spec:
             {{- end }}
           {{- end }}
           volumeMounts: {{- include "ghga-common.volumemounts" $ | nindent 12 }}
+        {{- if .Values.sidecars }}
+        {{- include "common.tplvalues.render" (dict "value" .Values.sidecars "context" $) | nindent 8 }}
+        {{- end }}
       volumes: {{- include "ghga-common.volumes" $ | nindent 10 }}
 {{- end -}}
 {{- end -}}

@@ -1,0 +1,11 @@
+initContainers:
+  - name: fetch
+    executable: fetch-dump
+    executableArgs:
+      - /data
+  - name: db
+    executable: mongod
+    restartPolicy: Always
+sidecars:
+  - name: exporter
+    image: exporter:1.0
