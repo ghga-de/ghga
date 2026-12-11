@@ -19,11 +19,14 @@ The shell offers ``upload``, ``ls`` and ``rm`` commands that reuse a single
 authenticated session, so the access token only has to be entered once.
 """
 
+import asyncio
+import fnmatch
 import glob
 import logging
 import shlex
 import time
 from collections.abc import AsyncIterator, Iterator
+from uuid import UUID
 
 import typer
 from prompt_toolkit import PromptSession
@@ -50,7 +53,10 @@ HELP_TEXT = """Available commands:
   upload --alias ALIAS PATH   Upload a single file under the given alias.
   ls [--show-deleted]         List the contents of the upload box. Deleted
                               files are hidden unless --show-deleted is given.
-  rm ALIAS                    Delete the file with the given alias from the box.
+  rm ALIAS [ALIAS ...]        Delete files from the upload box. An ALIAS with
+                              the wildcards *, ? or [...] deletes every file
+                              that 'ls' shows and the pattern matches. Asks
+                              before deleting more than one file.
   help                        Show this help text.
   exit | quit                 Leave the shell (Ctrl+D also works).
 """
@@ -143,7 +149,8 @@ class UboxCompleter(Completer):
         self, preceding: list[str], current: str
     ) -> AsyncIterator[Completion]:
         """Complete ``rm`` against the remote aliases in the upload box."""
-        # rm takes a single alias; only complete the first argument.
+        # rm takes several aliases, but only the first is completed, so the shell
+        # never proposes further files for deletion.
         if len(preceding) > 1:
             return
         for alias in await self._remote_aliases():
@@ -153,6 +160,9 @@ class UboxCompleter(Completer):
 
 #: The file state, as reported by the Upload API, that marks a cancelled upload.
 _CANCELLED_STATE = "cancelled"
+
+#: The characters that make an ``rm`` argument an fnmatch pattern.
+_WILDCARD_CHARS = frozenset("*?[")
 
 #: Maps raw API state values to the labels shown to the user. States not listed
 #: here are displayed verbatim. The API vocabulary itself is unchanged.
@@ -347,29 +357,105 @@ class UboxShell:
         CLIMessageDisplay.display(_format_listing(visible))
 
     async def _do_rm(self, args: list[str]) -> None:
-        """Handle the 'rm' command."""
-        if len(args) != 1:
-            CLIMessageDisplay.failure("Usage: rm ALIAS")
+        """Handle the 'rm' command.
+
+        Like a Unix ``rm``, an argument that matches nothing is reported and the
+        files the other arguments name are deleted anyway. More than one file is
+        deleted only after the user confirms the list.
+        """
+        if not args:
+            CLIMessageDisplay.failure("Usage: rm ALIAS [ALIAS ...]")
             return
 
-        alias = args[0]
-        # The DELETE endpoint is addressed by file ID, so the alias has to be
+        # The DELETE endpoint is addressed by file ID, so the aliases have to be
         # resolved against the box listing first.
         uploads = await self._upload_client.get_box_uploads()
-        match = next((upload for upload in uploads if upload.alias == alias), None)
-        if match is None:
-            CLIMessageDisplay.failure(str(FileNotInBoxError(file_alias=alias)))
-            return
+        targets, unmatched = _resolve_rm_targets(args, uploads)
+        for arg in unmatched:
+            if _is_pattern(arg):
+                CLIMessageDisplay.failure(f"No file in the upload box matches '{arg}'.")
+            else:
+                CLIMessageDisplay.failure(str(FileNotInBoxError(file_alias=arg)))
 
+        if len(targets) > 1:
+            listing = "\n".join(f"  {target.alias}" for target in targets)
+            CLIMessageDisplay.display(f"This deletes {len(targets)} files:\n{listing}")
+            if not await self._confirm(f"Delete these {len(targets)} files?"):
+                CLIMessageDisplay.display("Nothing was deleted.")
+                return
+
+        # The client's transport paces the requests, so all deletes start at once.
+        async with asyncio.TaskGroup() as task_group:
+            for target in targets:
+                task_group.create_task(self._delete(target))
+
+    async def _delete(self, target: UploadedFileInfo) -> None:
+        """Delete one file and report the outcome.
+
+        A failure is reported rather than raised, so the task group goes on with the
+        other files of a batch.
+        """
         try:
             await self._upload_client.delete_file(
-                file_id=match.file_id, file_alias=alias
+                file_id=target.file_id, file_alias=target.alias
             )
         except FileNotInBoxError as err:
-            # The file disappeared between listing and deletion (e.g. a concurrent rm).
+            # Gone between listing and deletion, e.g. through a concurrent rm.
             CLIMessageDisplay.failure(str(err))
-            return
-        CLIMessageDisplay.success(f"Deleted '{alias}' from the upload box.")
+        except Exception as err:
+            CLIMessageDisplay.failure(f"Could not delete '{target.alias}': {err}")
+        else:
+            CLIMessageDisplay.success(f"Deleted '{target.alias}' from the upload box.")
+
+    async def _confirm(self, question: str) -> bool:
+        """Ask a yes/no question; only 'y' or 'yes' counts as yes."""
+        session: PromptSession[str] = PromptSession()
+        try:
+            answer = await session.prompt_async(f"{question} [y/N] ")
+        except (EOFError, KeyboardInterrupt):
+            CLIMessageDisplay.display("")
+            return False
+        return answer.strip().lower() in ("y", "yes")
+
+
+def _is_pattern(arg: str) -> bool:
+    """Return True if the ``rm`` argument holds a wildcard character."""
+    return not _WILDCARD_CHARS.isdisjoint(arg)
+
+
+def _resolve_rm_targets(
+    args: list[str], uploads: list[UploadedFileInfo]
+) -> tuple[list[UploadedFileInfo], list[str]]:
+    """Resolve ``rm`` arguments to the uploads they name.
+
+    An argument equal to an alias names only that upload, deleted or not, so an
+    alias holding ``[`` can still be removed: as a pattern it would not match
+    itself. Any other argument with a wildcard is matched with ``fnmatchcase``
+    against the uploads that are not deleted, case-sensitively on every OS, as
+    aliases are; ``*`` matches ``/`` too.
+
+    Returns the uploads in the order they were first named, each once, and the
+    arguments that matched nothing.
+    """
+    by_alias = {upload.alias: upload for upload in uploads}
+    live = sorted(
+        (upload for upload in uploads if not _is_cancelled(upload)),
+        key=lambda upload: upload.alias,
+    )
+    targets: dict[UUID, UploadedFileInfo] = {}
+    unmatched: list[str] = []
+    for arg in args:
+        if arg in by_alias:
+            matches = [by_alias[arg]]
+        elif _is_pattern(arg):
+            matches = [u for u in live if fnmatch.fnmatchcase(u.alias, arg)]
+        else:
+            matches = []
+        if not matches:
+            unmatched.append(arg)
+        for match in matches:
+            targets.setdefault(match.file_id, match)
+    return list(targets.values()), unmatched
 
 
 def _extract_alias(args: list[str]) -> tuple[str | None, list[str]]:
