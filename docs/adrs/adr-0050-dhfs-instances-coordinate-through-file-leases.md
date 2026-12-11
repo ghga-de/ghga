@@ -1,6 +1,7 @@
 ---
 status: proposed
 date: 2026-11-09
+amended: 2026-12-11
 tags: [backend, deploy]
 related: [ADR-0005]
 ---
@@ -33,6 +34,11 @@ That is wasteful and noisy, not unsafe.
 The DHFS chart runs a Deployment, so pod names are random and `replicaCount` can change at any time, and some hubs do not run Kubernetes at all.
 
 An *instance* is one running DHFS process; "replica" refers only to `replicaCount`.
+
+**Amended 2026-12-11:** DHFS writes each re-encrypted object under a new random ID, and FIS learns that ID only from the success report.
+So FIS cannot tell an abandoned object from one whose report is still on its way, or from one it doesn't know because its database is empty or restored.
+The DHFS cleanup job therefore keeps every object FIS has no record of.
+Every lost lease and every give-up leaves such an object behind, and so does a file cancelled or deleted after a claim, and these objects stay in the bucket for good.
 
 ### Decision
 
@@ -68,6 +74,12 @@ An *instance* is one running DHFS process; "replica" refers only to `replicaCoun
   Raising it earlier would be a flag day: a DHFS on an old image gets 426, stops on a `CriticalError` and crash-loops until its hub upgrades.
 - **`dhfs verify` checks the version through its own endpoint.**
   `GET /storages/{storage_alias}/validate-version` runs the Data Hub JWT and User-Agent checks and reads no file, so a verify run claims nothing.
+- **Object ledger.**
+  **Amended 2026-12-11:** each claim issues a fresh object ID, which FIS returns as `reencrypted_object_id` and DHFS writes the re-encrypted object under.
+  FIS records each object ID it issues in a claim or accepts in a success report, with its `file_id` and `storage_alias`, and keeps the records for good.
+  Before FIS deletes a file document because UCS deleted the FileUpload, it sets `file_deleted` on the file's records.
+  `POST /storages/{storage_alias}/uploads/can_remove` marks an object removable only if it has a record for that storage alias, and the record's file is archived or cancelled, or `file_deleted` is true.
+  Every other object stays in the bucket, including every object FIS has no record of.
 
 [Leafcutter Ant](../epics/epic-0094-leafcutter-ant.md) specifies the implementation.
 
@@ -89,6 +101,18 @@ An *instance* is one running DHFS process; "replica" refers only to `replicaCoun
   During a rolling update, the old pod can still re-encrypt a file the new pod claimed, as two instances do today.
 - hexkit needs no change.
   Claims that pick the same file race, and all but one read again; under heavy contention a claim can lose three times and get a 503.
+
+**Amended 2026-12-11:** the object ledger has these consequences:
+
+- Each fact about an object lives in one place.
+  The ledger holds the file an object belongs to, which never changes, and the file document holds the file's state, which the subscriber already keeps.
+  So cancellation and archival write nothing to the ledger; only a deletion does, because it removes the file document.
+- An object waits until its file is archived, cancelled or deleted, since by then a permanent copy exists or nobody wants the file.
+  Removing it earlier is unsafe: a success report may still be in flight when the next claim supersedes the object, and a restored database can make an accepted object look superseded.
+  The objects of a deleted file are safe to remove, because UCS never deletes a FileUpload in `awaiting_archival` or `archived`.
+- An empty or restored FIS database can only make the cleanup keep objects, never delete them.
+- A DHFS that predates the object ID draws its own, and FIS records it when it accepts the report, so only the objects such a DHFS abandons stay unknown.
+- The ledger grows by one small record per claim, and `can_remove` takes two queries per request: one on the ledger and one on the files.
 
 ### Alternatives
 
@@ -114,3 +138,17 @@ An *instance* is one running DHFS process; "replica" refers only to `replicaCoun
   It would also make every `dhfs verify` run leave a real file leased for 22 minutes with no instance working on it, and give a GET side effects.
 - **`GET /health` for the version check in `dhfs verify`.**
   It already returns 426 for a rejected DHFS version, but it takes no JWT, so verify would no longer prove that FIS accepts the hub's token.
+
+**Amended 2026-12-11:** for the object ledger, these were rejected:
+
+- **A minimum object age in the cleanup job.**
+  With an empty or restored FIS database every object is unknown, and an age alone would delete accepted objects that wait for archival, whose inbox copy UCS has already deleted.
+- **A list of issued object IDs on the file document, and deletion records with a TTL for deleted files.**
+  The subscriber replaces the whole file document with the event's copy, so each of those writes would have to carry the list over.
+  An object whose deletion record expires before the next cleanup run stays for good.
+- **A `removable` flag on each ledger record.**
+  It copies the file's state, so every cancellation and archival must set it, including a redelivered event that FIS ignores as outdated.
+- **A missing file document read as deleted**, which needs no `file_deleted`.
+  An emptied `files` collection next to a full ledger would make every object removable, including accepted objects that are not archived yet.
+- **The file ID in each object's S3 metadata.**
+  The cleanup would need a HEAD request per object, and would delete by a tag DHFS wrote instead of an ID FIS issued.
