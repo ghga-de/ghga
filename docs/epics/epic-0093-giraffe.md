@@ -13,26 +13,47 @@ Epic planning and implementation follow the Epic Planning and Marathon SOP.
 GHGA so far has no notion of study identity, versioning or replacement.
 A submission may in principle carry several studies — the loader silently keeps only the first — and a re-submission mints fresh random accessions with no link back to what it supersedes.
 At the same time, file upload and file-to-metadata mapping are welded together by two separate guards in RS.
-A Research Data Upload Box only archives once every one of its files carries an accession, and each mapping request must be a complete bijection over the box's active files — it may not name a file twice, and it may not leave one out (active meaning not cancelled or failed).
+A Research Data Upload Box only archives once every one of its files carries an accession, and each mapping request must map every active file of the box exactly once.
+Active means not cancelled or failed.
 Neither the mapping request nor the box has to cover all files of the corresponding study though.
 The portal warns about study files left unmapped, but that warning is overridable.
 Independently of that, a mapping request against an archived box is refused outright.
 Since mapping is the only way to bind an accession to a file and is always addressed to a specific box, that second guard is what makes reusing an already-archived file in a later study impossible: the file's box is by definition archived, so no further accession can ever be bound to anything in it.
 
 The long-term plan solves this with schemapack and dedicated backend services (resource-registry, resource-search, em-transformation-service), where the study is the defining scope of a submission and receives a structured PID.
-This epic delivers a smaller step first, on the existing LinkML plus offline `ghga-datasteward-kit` stack, so lifecycle PIDs and study revisions are available before those services land.
+This epic delivers a smaller step first, on the existing LinkML plus offline `ghga-datasteward-kit` stack, so lifecycle PIDs and study versions are available before those services land.
 The design is agreed; this document is its full write-up and fixes the scope and the per-component work.
 Read [`docs/architecture/ac-0008-metadata-and-file-journeys.md`](../architecture/ac-0008-metadata-and-file-journeys.md) — the current-state reference for the submission, accession, upload and mapping paths this epic changes — before starting.
 
 ### Terminology
 
-`Study PID`: The lifecycle identifier of a study, `GHGA.YY.XXX.V` — 2-digit year, 3 base32 characters, version counter.
+`Study PID`: The lifecycle identifier of a study, `GHGA.YY.XXX.V`, for example `GHGA.26.K7Q.2`.
 
-`Lineage root`: `GHGA.YY.XXX`, the part of a study PID stable across all revisions of one study.
-Only `.V` changes.
+`Block`: Three random base32 characters, drawn to be unique within a scope.
+In `GHGA.26.K7Q.2`, the block is `K7Q`.
+
+`Root block`: The block of a study PID (`XXX`), unique within its year.
+It's minted with a new root and registered in the accession store under its year; a new version keeps it.
+
+`Year`: The `YY`, the two-digit UTC year the root block was minted in.
+
+`Root`: `GHGA.YY.XXX`, the part of a study PID shared by all versions in its lineage.
+
+`Version`: The `V`, starting at 1 for a new root and raised by one each time the lineage is continued.
+
+`Lineage`: All studies sharing one root, `R.1` … `R.n`.
+It can be read from the PIDs alone and never branches, in either direction.
+Going back from `R.n`, there is exactly one earlier version in the lineage, `R.(n-1)`, even if that study merged several predecessors.
+A flat accession has no lineage.
+
+`Dataset PID`: The identifier of a dataset, `{study_pid}.DS.ZZZ`, for example `GHGA.26.K7Q.2.DS.M4X`.
+
+`Dataset block`: The block of a dataset PID (`ZZZ`), unique within the lineage.
+It only means something together with its root.
 
 `Legacy accession`: An identifier minted under the current flat scheme (`GHGAS`/`GHGAD`/`GHGAF` + random digits).
 Not parseable into a root and a version.
+Also called a flat accession; the two terms are used interchangeably.
 
 `Superseded study`: A study for which a successor has been declared.
 Its datasets leave the search index but stay reachable by URL/PID.
@@ -42,7 +63,18 @@ Single-valued, so it terminates at a unique newest study.
 
 `Merge`: One successor declared as the replacement of more than one predecessor.
 
+`Predecessor`: A study named directly in `supersedes`, via `--replaces` or later `replace-study`.
+It can have any root or be a flat accession.
+
+`Continued predecessor`: The one predecessor whose root the new study takes.
+
+`Ancestry`: All predecessors, followed back transitively across roots and flat accessions.
+Going forward it never branches, because a study is superseded at most once.
+Going back it branches at every merge, once for each predecessor.
+
 `Reuse accession`: The prior GHGA file accession a submission puts on a file entity (`reused_accession`) to reuse that file rather than re-upload it.
+
+`File set`: A dataset's files, each identified by its `reused_accession` chain rather than by its accession, since accessions change with every version.
 
 `Ancestry collection`: The metldata collection holding the `predecessor PID -> successor PID` relation, written by the loader and read by the data portal.
 
@@ -54,9 +86,10 @@ Single-valued, so it terminates at a unique newest study.
   Every other item below would be ambiguous for a multi-study submission: child accessions derive from *the* study PID, replacement is declared per study, supersede is study-level.
   The test bed's example metadata is currently a single submission containing two studies and must be split as part of this work.
 - **Lifecycle PID scheme.**
-  Studies and their children must be accessioned as `GHGA.YY.XXX.V`, `{study_pid}.DS.xxx` for datasets and `{study_pid}.{alias}` for everything else, minted in metldata with dskit supplying the parameters.
-  `XXX` is unique within its year; `.DS.xxx` is unique within the lineage and is reused when a dataset's file set is unchanged from the predecessor revision.
-  Aliases must be unique across all entities within a study revision.
+  Studies and their children must be accessioned as `GHGA.YY.XXX.V`, `{study_pid}.DS.ZZZ` for datasets and `{study_pid}.{alias}` for everything else, minted in metldata with dskit supplying the parameters.
+  The root block (`XXX`) is unique within its year, the dataset block (`ZZZ`) within its lineage.
+  A dataset whose file set matches a dataset of any version in the lineage must get that version's dataset block back, so within a lineage the same dataset block means the same file set.
+  Aliases must be unique across all entities within a study.
 - **Legacy accessions keep working, permanently.**
   The scheme is not applied retroactively and there is no re-accessioning migration.
   Both schemes coexist indefinitely in search results, artifact queries and portal URLs, and nothing may assume a predecessor PID is parseable.
@@ -64,9 +97,11 @@ Single-valued, so it terminates at a unique newest study.
   `dskit metadata submit --replaces <exact study PID>` (repeatable, to express a merge) and a new `dskit metadata replace-study <old PID> <new PID>` for two already-submitted studies.
   Both must fail when the named predecessor is already replaced, and when the predecessor's successor chain already reaches the successor.
 - **Version derivation on submit.**
-  The successor's version depends on what it replaces: with one new-scheme predecessor it continues that lineage at `V = predecessor version + 1`; with a legacy predecessor it starts a fresh root at `V = 1`; for a merge the steward chooses between continuing one named predecessor's lineage and minting a fresh root.
+  The successor's version depends on what it replaces: with one new-scheme predecessor, that predecessor is the continued predecessor and the successor gets `V = predecessor version + 1` under its root; with no predecessor or a legacy one it gets a new root at `V = 1`; for a merge the steward chooses either one predecessor as the continued predecessor or a new root.
+  A new root keeps no dataset blocks, also after a merge, because two predecessors can hold the same dataset block for different file sets, so picking one would be arbitrary.
+  Continuity across roots is recorded in `supersedes` and `reused_accession` instead.
 - **Three reuse warnings at submit.**
-  Override-able confirmations, not errors, all decidable from the submission store without service calls: files reused with no declared predecessor; reused accessions absent from every ancestor; governance (`data_access_policy` and its nested `data_access_committee`) differing per file from what applied before.
+  Override-able confirmations, not errors, all decidable from the submission store without service calls: files reused with no declared predecessor; reused accessions absent from the ancestry; governance (`data_access_policy` and its nested `data_access_committee`) differing per file from what applied before.
   An auto-confirm option must exist, accepting all three warnings without prompting, so scripted submissions do not hang.
 - **Supersede recorded and propagated.**
   The metldata loader must mark each named predecessor superseded, emit `searchable_resource_deleted` for the superseded studies' primary-dataset resources so they leave the search index while remaining queryable through the artifacts API, and write the relation into a new ancestry collection with a read endpoint.
@@ -127,7 +162,7 @@ This epic covers the following user journeys.
 1. The submitter prepares the spreadsheet as usual, with **exactly one study**.
    For any file being reused from an earlier study, they put its prior GHGA file accession in that file entity's `reused_accession` instead of providing a new upload.
 2. `dskit metadata submit --replaces GHGA.24.ABC.1 …` — repeat the flag to merge several predecessors, omit it entirely for a brand-new study.
-   `submit` rejects a multi-study submission or one naming an already-replaced predecessor, mints the study PID and the child accessions, reuses a dataset's `.DS.xxx` block where the file set is unchanged, runs the three reuse warnings for the steward to confirm, carries reuse accessions through untouched, and records the declared replacement.
+   `submit` rejects a multi-study submission or one naming an already-replaced predecessor, mints the study PID and the child accessions, gives a dataset back its dataset block where its file set matches one in the lineage, runs the three reuse warnings for the steward to confirm, carries reuse accessions through untouched, and records the declared replacement.
 3. `dskit metadata transform` — unchanged.
 4. `dskit load` — unchanged.
 
@@ -195,7 +230,7 @@ It serves the box detail page as well as mapping, and nothing about listing one 
 
 #### dskit — CLI surface
 
-- `dskit metadata submit --replaces <exact study PID>` — repeatable; names the exact PID, which may be a legacy accession, not a lineage root.
+- `dskit metadata submit --replaces <exact study PID>` — repeatable; names the exact PID, which may be a legacy accession, not a root.
 - `dskit metadata submit --yes` (or equivalent) — auto-confirm option; accepts all three reuse warnings without prompting.
 - `dskit metadata replace-study <old PID> <new PID>` — new command.
 
@@ -225,7 +260,7 @@ All must have safe defaults.
 max_file_listing_page_size: int = 1000     # matches the existing upload-listing cap
 ```
 
-The parts of the PID scheme are constants in `ghga_service_commons.utils.accessions`, not config fields: the study PID prefix `GHGA`, the dataset marker `DS`, the random block length of 3 (32**3 = 32,768 studies per year) and the base32 alphabet.
+The parts of the PID scheme are constants in `ghga_service_commons.utils.accessions`, not config fields: the study PID prefix `GHGA`, the dataset marker `DS`, the block length of 3 for root and dataset blocks (32**3 = 32,768 roots per year and datasets per lineage) and the base32 alphabet.
 They build persistent identifiers, and the services validate accessions against the same constants, so a deployment must not be able to change them.
 The base32 alphabet is RFC 4648 (`[A-Z2-7]`, no `0/1/8/9`).
 Extending it later is possible in principle — already-minted PIDs stay valid, since a longer alphabet only adds sequences that were never used.
@@ -248,36 +283,46 @@ That strand is the RS cardinality relaxation, the archival inversion, the study-
 ### metldata — accession scheme and accession store
 
 `AccessionRegistry` (`libs/metldata/src/metldata/accession_registry/accession_registry.py`) mints a flat `prefix + random numeric suffix` per resource type from `prefix_mapping`.
-It will be replaced or augmented by a lineage-aware accessioning path that, given a study lineage, a version, an alias set and the dataset file sets, produces the structured PIDs:
+It will be replaced or augmented by a lineage-aware accessioning path that, given the continued predecessor if there is one, the aliases and the dataset file sets, produces the structured PIDs:
 
-1. Mint or continue the study PID: for a continued lineage, reuse the root and set `V = predecessor version + 1`; otherwise mint a fresh `XXX` against the current year's bucket.
-2. Mint `{study_pid}.DS.xxx` per dataset, reusing the predecessor revision's block where the dataset's file set is unchanged, else minting a fresh block within the lineage.
+1. Mint the study PID: with a continued predecessor, keep its root and set `V = predecessor version + 1`; otherwise mint a new root, drawing a root block against the current year's bucket, at `V = 1`.
+2. Mint `{study_pid}.DS.ZZZ` per dataset: where the dataset's file set matches a dataset of any version in the lineage, reuse that dataset block, else draw a new one within the lineage.
+   A new root has no earlier versions, so all its dataset blocks are new.
 3. Mint `{study_pid}.{alias}` for every other entity.
 
-Minting a fresh sequence — `XXX` within a year, `.DS.xxx` within a lineage — proceeds as:
+The file-set match compares against every version of the lineage, `R.1` … `R.n`, not just the continued predecessor.
+Uniqueness within the lineage already reads every version's dataset blocks, so the extra cost is reading those versions' file sets.
+In return the invariant is clean: within a lineage, the same dataset block means the same file set.
+The metadata model rules out two datasets with the same file set in one study, so no two datasets of a study can claim the same dataset block.
+
+The file-set match is scoped to the lineage, never to the ancestry, merge or not.
+The dataset PID contains the study PID, so its root already makes it unique everywhere, and the same dataset block under different roots means nothing.
+
+Minting a new block — a root block within a year, a dataset block within a lineage — proceeds as:
 
 1. Draw a random sequence and check it against the bucket, up to 100 attempts.
    The attempt count is a constant, not a config field.
 2. If all 100 attempts collide, gather the sequences still unused in that bucket and pick one at random.
 3. Raise an error only if that list is empty.
 
-`AccessionStore` (`accession_store.py`) will be restructured by year, keyed by `YY`, so "is this `XXX` free this year" is a lookup in that year's bucket rather than a linear scan over every accession ever minted.
+`AccessionStore` (`accession_store.py`) will be restructured by year, keyed by `YY`, so "is this root block free this year" is a lookup in that year's bucket rather than a linear scan over every accession ever minted.
 It keeps a flat list alongside for legacy-scheme accessions, which have no year to bucket by and stay reserved forever.
 The store is an index, not the authority — it must be rebuildable from the submission store if lost.
 
-The **submission store is the accession source of truth**: it records what was assigned together with the metadata and the lineage that justify it.
-Version continuation is answered there, because it needs the predecessor's submitted metadata and not just its accession string, as is lineage-scoped `.DS.xxx` uniqueness — read at the same place the file-set diff already reads.
+The **submission store is the accession source of truth**: it records each study's assigned PIDs next to its metadata and its predecessors.
+The new version follows from the predecessor's PID alone, but checking that the predecessor exists and is not already replaced reads the stored predecessors.
+Dataset block uniqueness and the file-set match read the stored metadata of every version of the lineage.
 
 #### Work to be performed
 
-- [ ] Validate the submission before minting — exactly one study, aliases unique across all entities of the revision — naming the offending studies or entities and minting nothing on failure
+- [ ] Validate the submission before minting — exactly one study, aliases unique across all entities of the study — naming the offending studies or entities and minting nothing on failure
 - [ ] Add the lifecycle accessioning path alongside `AccessionRegistry`, with the PID scheme constants above
 - [ ] Restructure `AccessionStore` into per-year buckets plus a flat legacy list
-- [ ] Extend the submission record to carry the assigned PIDs and the lineage that justifies them
+- [ ] Extend the submission record to carry the assigned PIDs and the predecessors
 - [ ] Resolve the declared predecessors on both declaration paths — `submit`, before minting, and `replace-study`, which mints nothing: reject an already-replaced predecessor and a cycle-closing declaration
-- [ ] Compute dataset file sets and diff against the predecessor's for `.DS.xxx` reuse
-- [ ] Compute all three reuse findings dskit prompts on: reuse declared without a predecessor, reused accessions absent from every ancestor, and governance drift via the shared traversal, each naming what it found
-- [ ] Add tests covering: PID format; per-year `XXX` uniqueness; the random path, the fallback to picking from the unused sequences, and the error on a full bucket; lineage-scoped `.DS.xxx` uniqueness; version continuation from a new-scheme predecessor; fresh root from a legacy predecessor; dataset file-set reuse hit and miss; alias-uniqueness violation surfaced as an error; multi-study submission rejected before any PID is minted; an already-replaced predecessor rejected on both declaration paths; a cycle closed via `replace-study` rejected; each of the three reuse findings computed, with the accessions and committees it names
+- [ ] Compute dataset file sets and match them against every version of the lineage for dataset block reuse
+- [ ] Compute all three reuse findings dskit prompts on: reuse declared without a predecessor, reused accessions absent from the ancestry, and governance drift via the shared traversal, each naming what it found
+- [ ] Add tests covering: PID format; per-year root block uniqueness; the random path, the fallback to picking from the unused blocks, and the error on a full bucket; lineage-scoped dataset block uniqueness; version continuation from a new-scheme predecessor; new root from a legacy predecessor; dataset block reuse from the continued predecessor and from an earlier version of the lineage, and a miss; a merge reusing dataset blocks from the continued predecessor's lineage only; a new root after a merge keeping no dataset blocks; alias-uniqueness violation surfaced as an error; multi-study submission rejected before any PID is minted; an already-replaced predecessor rejected on both declaration paths; a cycle closed via `replace-study` rejected; each of the three reuse findings computed, with the accessions and committees it names
 
 ---
 
@@ -290,7 +335,7 @@ The reverse is unconstrained: several studies may name the same successor, which
 It is persisted in two places for two readers:
 
 1. **On the submission record**, so the declared relation and the metadata it describes stay one object.
-   This is what metldata's offline checks read for version continuation, ancestor resolution and the cycle check.
+   This is what metldata's offline checks read for version continuation, ancestry resolution and the cycle check.
 2. **In a new server-side ancestry collection**, written by the loader, exposed through `GET /studies/{study_pid}/successor`.
    This is what the portal hint resolves against.
 
@@ -352,7 +397,7 @@ The three reuse warnings are all computed from submitted metadata alone:
 | # | condition | steward sees |
 |---|---|---|
 | 1 | the study reuses files but declares no predecessor | warning + confirm |
-| 2 | the study declares predecessor(s), but some reused file accessions occur in no ancestor of those predecessors | warning + confirm, naming the offending accessions |
+| 2 | the study declares predecessor(s), but some reused file accessions occur nowhere in its ancestry | warning + confirm, naming the offending accessions |
 | 3 | for the reused files, the `data_access_policy` — including its nested `data_access_committee` — reachable via their dataset(s) does not match what applied before | warning + confirm, naming the committees that would gain authority |
 
 Check 3 must compare **content, never accessions or aliases**.
@@ -362,21 +407,21 @@ It resolves governance through the shared `libs/metldata` traversal function, ca
 The case check 3 exists for is a file becoming subject to *additional* DACs — a governance change — so the message must name the committees that would gain authority.
 
 Note that the "reused file must belong to my own lineage" rule is deliberately **not** implemented anywhere.
-Merging removes any single lineage to validate against, which is why the judgement moves offline into these warnings.
+A merge's ancestry spans several roots and legacy accessions, so there is no single lineage to validate against, which is why the judgement moves offline into these warnings.
 
 **Where these rules live.**
-They are metldata's, not dskit's: each one reads the submission store, walks the ancestry or knows the GHGA metadata model, which is what metldata's accessioning path already does for version continuation and the `.DS.xxx` diff.
+They are metldata's, not dskit's: each one reads the submission store, walks the ancestry or knows the GHGA metadata model, which is what metldata's accessioning path already does for version continuation and the dataset block match.
 Hence metldata validates, resolves and returns findings; dskit is the CLI that renders them, prompts, applies the auto-confirm option and either aborts or lets the operation proceed.
 Both declaration paths run the same resolution, on `submit` ahead of minting and on `replace-study`, which mints nothing.
 
 #### Work to be performed
 
-- [ ] Add repeatable `--replaces` and the merge lineage prompt
+- [ ] Add repeatable `--replaces` and, for a merge, the prompt choosing the continued predecessor or a new root
 - [ ] Add `metadata replace-study <old PID> <new PID>`, running the same predecessor resolution as `--replaces`
 - [ ] Render the validation failures as CLI errors, naming what metldata reported: multi-study, duplicate alias, already-replaced predecessor, cycle closure
 - [ ] Prompt for the three reuse warnings reported by metldata, plus the auto-confirm option
 - [ ] Carry reuse accessions through the submission untouched
-- [ ] Add tests covering: merge lineage prompt, both answers; each warning firing and being overridden; auto-confirm accepting all three; each validation failure surfacing with the names metldata reported
+- [ ] Add tests covering: the merge prompt, both answers; each warning firing and being overridden; auto-confirm accepting all three; each validation failure surfacing with the names metldata reported
 
 ---
 
@@ -539,7 +584,8 @@ Feature files referencing the two studies and needing review: `202_upload_comple
 ## Cross-cutting invariants to preserve
 
 - **One study per submission** — metldata's pre-mint validation on the `submit` path, asserted again in the loader.
-- **Aliases unique within a study revision** — the same pre-mint validation; child accessions derive from the alias.
+- **Aliases unique within a study** — the same pre-mint validation; child accessions derive from the alias.
+- **Within a lineage, the same dataset block means the same file set** — metldata's minting path, matching every version of the lineage; a new root keeps no dataset blocks.
 - **A study is replaced at most once** — metldata, on both declaration paths; keeps the successor chain single-valued.
 - **The successor relation is acyclic** — metldata walking the chain in the submission store on either declaration path, with the loader rejecting a cycle-closing declaration and the successor endpoint bounded by a hop limit, so a cycle reaching the ancestry collection cannot hang the resolver.
 - **`accession -> file` single-valued and immutable once bound** — RS `FileController.map_accessions_to_file_ids`; only `file -> accession` becomes many.
