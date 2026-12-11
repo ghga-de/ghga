@@ -12,6 +12,7 @@ import { ActivatedRoute } from '@angular/router';
 import { fakeActivatedRoute } from '@app/../mocks/route';
 import { AccessRequestService } from '@app/access-requests/services/access-request';
 import { MockAccessRequestService } from '@app/access-requests/services/access-request.mock-service';
+import { ContactEmailService } from '@app/access-requests/services/contact-email';
 import { AuthService } from '@app/auth/services/auth';
 import { IvaService } from '@app/ivas/services/iva';
 import { ConfigService } from '@app/shared/services/config';
@@ -54,6 +55,18 @@ class MockUploadBoxService {
   reloadUserGrants = vitest.fn();
 }
 
+/**
+ * Mock the contact email service as needed by the account component
+ */
+class MockContactEmailService {
+  contactEmails = {
+    value: signal([]),
+    error: signal(undefined),
+    isLoading: signal(false),
+  };
+  load = vitest.fn();
+}
+
 const MockConfigService = {
   auth_url: '/test/auth',
 };
@@ -70,6 +83,7 @@ describe('Account', () => {
         { provide: AccessRequestService, useClass: MockAccessRequestService },
         { provide: IvaService, useClass: MockIvaService },
         { provide: UploadBoxService, useClass: MockUploadBoxService },
+        { provide: ContactEmailService, useClass: MockContactEmailService },
         { provide: ConfigService, useValue: MockConfigService },
         { provide: ActivatedRoute, useValue: fakeActivatedRoute },
         provideHttpClient(),
@@ -84,6 +98,15 @@ describe('Account', () => {
 
   it('should create', () => {
     expect(component).toBeTruthy();
+  });
+
+  it('should list the additional verified contact emails', () => {
+    expect(
+      screen.getByRole('heading', { name: 'Additional verified contact emails' }),
+    ).toBeVisible();
+    expect(
+      (TestBed.inject(ContactEmailService) as unknown as MockContactEmailService).load,
+    ).toHaveBeenCalledTimes(1);
   });
 
   // The refresh buttons sit in the card headers, next to the section headings,

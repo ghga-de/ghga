@@ -17,6 +17,7 @@
 """Interface for the registry of verified contact e-mail addresses."""
 
 from abc import ABC, abstractmethod
+from uuid import UUID
 
 from ars.core.models import ContactEmail
 from ghga_service_commons.auth.ghga import AuthContext
@@ -97,6 +98,15 @@ class ContactEmailRegistryPort(ABC):
         def __init__(self, message: str = "The contact e-mail address is not verified"):
             super().__init__(message)
 
+    class ContactEmailNotFoundError(ContactEmailError):
+        """Error raised when the user has no address with the given ID.
+
+        Another user's ID raises it too, so that IDs cannot be probed.
+        """
+
+        def __init__(self, message: str = "The contact e-mail address was not found"):
+            super().__init__(message)
+
     @abstractmethod
     async def send_code(self, email: str, *, auth_context: AuthContext) -> None:
         """Send a verification code to the given e-mail address of the user.
@@ -141,6 +151,21 @@ class ContactEmailRegistryPort(ABC):
 
         Raises:
         - `ContactEmailAuthorizationError` if the user is not authorized.
+        """
+        ...
+
+    @abstractmethod
+    async def remove_address(
+        self, contact_email_id: UUID, *, auth_context: AuthContext
+    ) -> None:
+        """Remove the verified address with the given ID, and its pending code.
+
+        Requests made with the address keep it.
+
+        Raises:
+        - `ContactEmailAuthorizationError` if the user is not authorized.
+        - `ContactEmailNotFoundError` if the user has neither a verified address
+          nor a pending code with this ID.
         """
         ...
 

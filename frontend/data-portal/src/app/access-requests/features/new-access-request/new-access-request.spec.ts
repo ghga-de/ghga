@@ -83,6 +83,7 @@ const accessRequestService = {
 
 /** A contact email verified until next year */
 const VERIFIED_EMAIL: ContactEmail = {
+  id: 'a1b2c3d4-0000-5000-8000-000000000001',
   email: 'john.doe@uni-example.de',
   verified_at: '2026-03-02T12:00:00Z',
   valid_until: '2099-03-02T12:00:00Z',
@@ -90,6 +91,7 @@ const VERIFIED_EMAIL: ContactEmail = {
 
 /** A contact email whose verification has expired */
 const EXPIRED_EMAIL: ContactEmail = {
+  id: 'a1b2c3d4-0000-5000-8000-000000000002',
   email: 'john.doe@old-uni.de',
   verified_at: '2025-11-06T12:00:00Z',
   valid_until: '2026-11-06T12:00:00Z',

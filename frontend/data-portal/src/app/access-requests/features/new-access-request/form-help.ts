@@ -20,7 +20,7 @@ export function fieldHelp(maxAccess: string) {
     ],
     email: [
       `GHGA and the DAC use this address to contact you about this request. It's your LS Login email at first, but you can give another address here.`,
-      `We send a code to any other address, to check that it's yours. Addresses you have verified are offered when you click into the field, until their verification expires.`,
+      `We send a code to any other address, to check that it's yours. Addresses you have verified are offered when you click into the field, until their verification expires. You can remove them on your account page.`,
       `Access is granted to your GHGA account, whichever address you give here.`,
     ],
     institution: [

@@ -8,6 +8,7 @@ import { Component, inject } from '@angular/core';
 import { MatCardModule } from '@angular/material/card';
 import { MatChipsModule } from '@angular/material/chips';
 import { MatIconModule } from '@angular/material/icon';
+import { ContactEmailList } from '@app/access-requests/features/contact-email-list/contact-email-list';
 import { ActiveAccessGrantsList } from '@app/access-requests/features/active-access-grants-list/active-access-grants-list';
 import { PendingAccessRequestsList } from '@app/access-requests/features/pending-access-requests-list/pending-access-requests-list';
 import { AuthService } from '@app/auth/services/auth';
@@ -28,6 +29,7 @@ import { UserUploadGrantsList } from '@app/upload/features/user-upload-grants-li
     MatChipsModule,
     PendingAccessRequestsList,
     ActiveAccessGrantsList,
+    ContactEmailList,
     UserIvaList,
     ExternalLink,
     UserUploadGrantsList,
