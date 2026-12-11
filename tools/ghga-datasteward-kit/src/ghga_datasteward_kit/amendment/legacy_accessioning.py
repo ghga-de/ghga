@@ -24,11 +24,11 @@ in the store's `legacy` list but does not mint them.
 from collections import Counter
 from string import digits
 
-from metldata.accession_registry.accession_registry import (
+from metldata.accession_registry.accession_registry import AccessionRegistry
+from metldata.accession_registry.accession_registry_utils import (
     MAX_RANDOM_ATTEMPTS,
-    AccessionRegistry,
+    generate_random_block,
 )
-from metldata.accession_registry.accession_registry_utils import generate_random_block
 from metldata.accession_registry.accession_store import AccessionStore
 from metldata.custom_types import Json
 from metldata.metadata_utils import lookup_self_id

@@ -17,7 +17,7 @@
 
 import pytest
 
-from metldata.accession_registry import accession_registry as accession_registry_module
+from metldata.accession_registry import accession_registry_utils
 from metldata.accession_registry.accession_registry import AccessionRegistry
 from metldata.accession_registry.accession_store import AccessionStore
 from metldata.config import SubmissionConfig
@@ -189,7 +189,7 @@ def test_existing_dataset_pid_not_drawn_again(
     """
     draws = iter(["K7Q", "M2X"])
     monkeypatch.setattr(
-        accession_registry_module, "generate_random_block", lambda *_: next(draws)
+        accession_registry_utils, "generate_random_block", lambda *_: next(draws)
     )
     anchor_points_by_target = {
         "Study": AnchorPoint(

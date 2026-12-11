@@ -19,6 +19,8 @@
 import secrets
 from collections.abc import Callable
 
+MAX_RANDOM_ATTEMPTS = 100
+
 
 def generate_random_block(alphabet: str, random_block_length: int) -> str:
     """Return a random block of a certain length from an alphabet, e.g., base 32"""
@@ -60,3 +62,28 @@ def find_unused_pid(
             return pid
 
     return None
+
+
+def choose_unused_pid(
+    alphabet: str,
+    random_block_length: int,
+    compose: Callable[[str], str],
+    used_pids: set[str],
+) -> str | None:
+    """Choose a PID not in `used_pids`, composing candidates from random blocks.
+
+    Draws up to MAX_RANDOM_ATTEMPTS random candidates first, since a draw almost
+    always hits an unused PID. Once they all collide, `find_unused_pid` walks the
+    space instead. Returns None if every PID is used.
+    """
+    for _ in range(MAX_RANDOM_ATTEMPTS):
+        pid = compose(generate_random_block(alphabet, random_block_length))
+        if pid not in used_pids:
+            return pid
+
+    return find_unused_pid(
+        alphabet=alphabet,
+        random_block_length=random_block_length,
+        compose=compose,
+        used_pids=used_pids,
+    )
