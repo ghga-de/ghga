@@ -595,9 +595,12 @@ cluster:
 # into the node is handled here via `demo-load`, so re-running after a `just down` costs
 # a reload, not a rebuild.
 # `just up mono` installs against the mono image instead of the per-member ones.
+# metldata does not start without an artifact model, so this installs the one
+# `just testbed-artifacts` generates, as `testbed-up` does.
 # Bring up (or update) the whole demo on kind and wait until it actually serves.
 up profile="": (demo-load profile)
-    @scripts/just/install-demo.sh "$@"
+    @[ -f deploy/charts/ghga-demo/values-artifacts.yaml ] || just testbed-artifacts
+    @scripts/just/install-demo.sh "$1" -f deploy/charts/ghga-demo/values-artifacts.yaml
     @echo "gateway: http://localhost/  (portal at /, issuer at /ghga)"
 
 # Wait until the demo on kind actually serves, not only until helm says it is installed.
