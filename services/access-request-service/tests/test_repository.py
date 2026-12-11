@@ -431,8 +431,11 @@ class SmsNotifierDummy(SmsNotifierPort):
         """Forget the sent messages."""
         self.sent = []
 
-    async def send_sms(self, *, phone: str, text: str, key: str) -> None:
+    async def send_sms(
+        self, *, phone: str, text: str, key: str, contains_code: bool = False
+    ) -> None:
         """Record the message instead of sending it."""
+        assert contains_code, "a verification SMS always carries a code"
         self.sent.append((phone, text, key))
 
 

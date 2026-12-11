@@ -564,6 +564,7 @@ async def test_send_code_via_sms(
         text=notifications.IVA_SEND_CODE_TRANSMISSION.text.format(
             code=test_payload["code"]
         ),
+        contains_code=True,
     )
 
     # Build the list of expected events
@@ -923,6 +924,7 @@ async def test_send_contact_email_code(
             recipient_name=TEST_USER.name,
             subject=notification.subject,
             plaintext_body=notification.text,
+            contains_code=True,
         ).model_dump(),
         type_=joint_fixture.config.email_notification_type,
         key=email_key(code_event.email),
@@ -966,6 +968,7 @@ async def test_contact_email_code_for_an_unknown_user(joint_fixture: JointFixtur
             recipient_name=NEUTRAL_USER_NAME,
             subject=notification.subject,
             plaintext_body=notification.text,
+            contains_code=True,
         ).model_dump(),
         type_=joint_fixture.config.email_notification_type,
         key=email_key(CONTACT_EMAIL),

@@ -34,7 +34,7 @@ from ns.adapters.outbound.smtp_client import (
     SmtpClient,
     SmtpClientConfig,
 )
-from ns.core.notifier import Notifier, render_body_as_html
+from ns.core.notifier import Notifier, ascii_domain, render_body_as_html
 from ns.ports.outbound.dao import EventIdDaoPort
 from tests.fixtures.config import get_config
 from tests.fixtures.joint import JointFixture
@@ -443,3 +443,36 @@ async def test_timeout(port: int):
         await notifier.send_email_notification(
             notification=make_email_notification(sample_notification)
         )
+
+
+@pytest.mark.parametrize(
+    "address, expected",
+    [
+        ("test@example.com", "test@example.com"),
+        ("test@müller.de", "test@xn--mller-kva.de"),
+        ("jörg@müller.de", "jörg@xn--mller-kva.de"),
+    ],
+)
+def test_ascii_domain(address: str, expected: str):
+    """Only the domain is encoded, and only when it is not ASCII."""
+    assert ascii_domain(address) == expected
+
+
+async def test_internationalized_domain(joint_fixture: JointFixture):
+    """An address with a Unicode domain reaches a server without SMTPUTF8."""
+    notifier = cast(Notifier, joint_fixture.notifier)
+    notification = make_email_notification(
+        {
+            **sample_notification,
+            "recipient_email": "test@müller.de",
+            "email_cc": ["cc@bücher.example"],
+            "email_bcc": [],
+        }
+    )
+    expected_email = notifier._construct_email(notification=notification)
+    assert expected_email["To"] == "test@xn--mller-kva.de"
+    assert expected_email["Cc"] == "cc@xn--bcher-kva.example"
+
+    server = DummyServer(config=joint_fixture.config)
+    async with server.expect_email(expected_email=expected_email):
+        await notifier.send_email_notification(notification=notification)

@@ -22,6 +22,7 @@ from enum import StrEnum
 from string import Template
 from typing import cast
 
+import idna
 from markdown_it import MarkdownIt
 from markdown_it.rules_block import StateBlock, lheading, list_block
 from markdown_it.rules_core import StateCore
@@ -95,6 +96,19 @@ _markdown.block.ruler.at(
 _markdown.block.ruler.at("lheading", _underlined_heading)
 _markdown.enable("lheading")
 _markdown.core.ruler.after("block", "adjust_tokens", _adjust_tokens)
+
+
+def ascii_domain(address: str) -> str:
+    """Return an email address with its domain in ASCII, encoded by IDNA.
+
+    smtplib refuses a non-ASCII address when the mail server lacks SMTPUTF8, and
+    EmailStr turns an encoded domain into Unicode. A non-ASCII local part still needs
+    SMTPUTF8, since no encoding exists for it.
+    """
+    local_part, _, domain = address.rpartition("@")
+    if domain.isascii():
+        return address
+    return f"{local_part}@{idna.encode(domain, uts46=True).decode('ascii')}"
 
 
 def render_body_as_html(body: str) -> str:
@@ -211,18 +225,21 @@ class Notifier(NotifierPort):
         """Constructs an EmailMessage object from the contents of an email notification event"""
         log.debug("Constructing email message for notification.")
         message = EmailMessage()
-        message["To"] = notification.recipient_email
+        message["To"] = ascii_domain(notification.recipient_email)
         if notification.email_cc:
-            message["Cc"] = notification.email_cc
+            message["Cc"] = [ascii_domain(cc) for cc in notification.email_cc]
         if notification.email_bcc:
-            message["Bcc"] = notification.email_bcc
+            message["Bcc"] = [ascii_domain(bcc) for bcc in notification.email_bcc]
         message["Subject"] = notification.subject
-        message["From"] = self._config.from_address
+        message["From"] = ascii_domain(self._config.from_address)
         if notification.reply_to:
-            message["Reply-To"] = notification.reply_to
+            message["Reply-To"] = ascii_domain(notification.reply_to)
 
-        # Leave out unset fields, since the HTML template escapes every value
-        payload_as_dict = notification.model_dump(exclude_none=True)
+        # Leave out unset fields, since the HTML template escapes every value, and the
+        # flag, which is no text
+        payload_as_dict = notification.model_dump(
+            exclude_none=True, exclude={"contains_code"}
+        )
 
         # create plaintext html with template
         plaintext_email = self._build_email_subtype(

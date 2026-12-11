@@ -19,7 +19,6 @@ from uuid import uuid4
 
 import pytest
 
-from dins.inject import prepare_event_subscriber
 from ghga_event_schemas import pydantic_ as event_schemas
 from tests.fixtures.joint import JointFixture
 
@@ -40,9 +39,10 @@ async def test_event_subscriber_dlq(joint_fixture: JointFixture):
         key="test",
     )
     async with kafka.record_events(in_topic=config.kafka_dlq_topic) as recorder:
-        # Consume the event, which should error and get sent to the DLQ
-        async with prepare_event_subscriber(config=config) as event_subscriber:
-            await event_subscriber.run(forever=False)
+        # Consume the event, which should error and get sent to the DLQ. This uses the
+        # fixture's subscriber: a second one in the same consumer group would share
+        # the topics with it, and an event assigned to the idle one is never consumed.
+        await joint_fixture.event_subscriber.run(forever=False)
     assert recorder.recorded_events
     assert len(recorder.recorded_events) == 1
     event = recorder.recorded_events[0]

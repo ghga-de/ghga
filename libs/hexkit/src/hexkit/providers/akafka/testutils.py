@@ -39,7 +39,12 @@ import pytest
 import pytest_asyncio
 from aiokafka import AIOKafkaConsumer, TopicPartition
 from aiokafka.admin import AIOKafkaAdminClient, RecordsToDelete
-from aiokafka.errors import KafkaError, PolicyViolationError
+from aiokafka.errors import (
+    KafkaError,
+    LeaderNotAvailableError,
+    NotLeaderForPartitionError,
+    PolicyViolationError,
+)
 from pydantic import UUID4
 from testcontainers.community.kafka import KafkaContainer
 
@@ -433,9 +438,17 @@ class EventRecorder:
         await self.stop_recording()
 
 
-# How long and how often `clear_topics` retries a deletion refused by a policy change
+# How long and how often `clear_topics` retries a deletion the broker refuses because
+# it has not yet applied a policy change or taken up a newly created partition
 CLEAR_TOPIC_POLICY_TIMEOUT = 5.0
 CLEAR_TOPIC_POLICY_POLL_INTERVAL = 0.1
+
+# What a broker answers, or the client raises, until the change has been applied
+_PENDING_CHANGE_ERRORS = (
+    PolicyViolationError,
+    NotLeaderForPartitionError,
+    LeaderNotAvailableError,
+)
 
 
 class KafkaFixture:
@@ -622,10 +635,12 @@ class KafkaFixture:
         records_to_delete: dict[TopicPartition, RecordsToDelete],
         timeout: float = CLEAR_TOPIC_POLICY_TIMEOUT,
     ) -> None:
-        """Delete the records, retrying on a policy violation.
+        """Delete the records, retrying while the broker catches up with a change.
 
         The broker applies a cleanup policy change asynchronously, so a deletion right
         after switching a compacted topic to the delete policy can still be refused.
+        It takes up a new partition asynchronously too: a topic created just before
+        is already listed with its leader while the broker still refuses to act as one.
         """
         loop = asyncio.get_running_loop()
         deadline = loop.time() + timeout
@@ -633,7 +648,7 @@ class KafkaFixture:
             try:
                 await admin_client.delete_records(records_to_delete, timeout_ms=10000)
                 return
-            except PolicyViolationError:
+            except _PENDING_CHANGE_ERRORS:
                 if loop.time() >= deadline:
                     raise
                 await asyncio.sleep(CLEAR_TOPIC_POLICY_POLL_INTERVAL)
