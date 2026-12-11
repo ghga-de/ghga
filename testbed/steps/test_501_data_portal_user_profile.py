@@ -107,7 +107,7 @@ def validate_profile_page(fixtures: JointFixture, full_name: str):
     assert email_inner_texts[0] == "Email"
     assert (
         email_inner_texts[2]
-        == f"We will communicate with you via this email address: {email}"
+        == f"We will contact you about your account at this email address: {email}"
     )
 
     expect(profile_components.nth(1)).to_contain_text(
