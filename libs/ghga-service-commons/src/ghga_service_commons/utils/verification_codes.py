@@ -37,9 +37,9 @@ __all__ = [
 def generate_code(size: int = CODE_SIZE) -> str:
     """Generate a random verification code.
 
-    The code consists of uppercase letters and digits without ambiguous characters.
-    At least a third of it are digits and at least a third are letters,
-    so the default code of 6 characters has at least 2 of each.
+    The code consists of 6 characters, uppercase letters and digits without ambiguous
+    characters. Also, the code is guaranteed to contain at least 2 digits and 2 letters.
+    Other code sizes are possible, with the same relative amount of digits and letters.
     """
     choice = secrets.choice
     code_chars: list[str] = []

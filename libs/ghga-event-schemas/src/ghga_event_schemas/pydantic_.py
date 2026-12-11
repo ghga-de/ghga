@@ -711,10 +711,10 @@ class UserIvaState(UserID):
     """Notification event for state changes of a user's IVA(s)."""
 
     value: str | None = Field(
-        default=..., description="The value of the IVA (None = all IVAs of the user)"
+        ..., description="The value of the IVA (None = all IVAs of the user)"
     )
     type: IvaType | None = Field(
-        default=..., description="The type of the IVA (None = all IVAs of the user"
+        ..., description="The type of the IVA (None = all IVAs of the user)"
     )
     state: IvaState = Field(..., description="The new state of the IVA")
 
@@ -724,8 +724,8 @@ class UserIvaState(UserID):
 class UserIvaCode(UserID):
     """Notification requesting transmission of a verification code for a user's IVA."""
 
-    value: str = Field(default=..., description="The value of the IVA")
-    type: IvaType = Field(default=..., description="The type of the IVA")
+    value: str = Field(..., description="The value of the IVA")
+    type: IvaType = Field(..., description="The type of the IVA")
     code: str = Field(..., description="The verification code for the IVA")
 
     model_config = ConfigDict(title="iva_send_code")
@@ -737,7 +737,7 @@ class ContactEmailCode(UserID):
     """
 
     email: EmailStr = Field(
-        default=..., description="The contact e-mail address to be verified"
+        ..., description="The contact e-mail address to be verified"
     )
     code: str = Field(
         ...,
