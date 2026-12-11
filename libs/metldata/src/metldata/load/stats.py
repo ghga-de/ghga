@@ -59,7 +59,16 @@ async def create_stats_using_aggregator(
     for resource_class in artifact_info.resource_classes:
         collection_name = f"art_{artifact_name}_class_{resource_class}"
 
-        pipeline: list[dict[str, Any]] = [{"$count": "count"}]
+        # Files that were declared but not submitted stay in the artifact as
+        # resources, yet belong to no dataset, so they are not counted as files.
+        # A file without the slot, from an older submission, is counted.
+        selection: list[dict[str, Any]] = (
+            [{"$match": {"content.included_in_submission": {"$ne": False}}}]
+            if resource_class.endswith("File")
+            else []
+        )
+
+        pipeline: list[dict[str, Any]] = [*selection, {"$count": "count"}]
         result = await db_aggregator.aggregate(
             collection_name=collection_name, pipeline=pipeline
         )
@@ -73,7 +82,10 @@ async def create_stats_using_aggregator(
         if not stat_slot:
             continue
 
-        pipeline = [{"$group": {"_id": f"$content.{stat_slot}", "count": {"$sum": 1}}}]
+        pipeline = [
+            *selection,
+            {"$group": {"_id": f"$content.{stat_slot}", "count": {"$sum": 1}}},
+        ]
         result = await db_aggregator.aggregate(
             collection_name=collection_name, pipeline=pipeline
         )

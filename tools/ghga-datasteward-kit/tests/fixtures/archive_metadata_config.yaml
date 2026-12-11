@@ -199,6 +199,8 @@ workflow_config:
         samples:
           path: "Dataset<(dataset)SampleFile(sample)>Sample"
           multivalued: true
+  split_excluded_files:
+    split_instructions: []
   merge_dataset_file_lists:
     merge_instructions:
       - class_name: Dataset

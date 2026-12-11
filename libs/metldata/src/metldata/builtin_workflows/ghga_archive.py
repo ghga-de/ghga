@@ -31,6 +31,9 @@ from metldata.builtin_transformations.merge_slots import SLOT_MERGING_TRANSFORMA
 from metldata.builtin_transformations.normalize_model import (
     NORMALIZATION_TRANSFORMATION,
 )
+from metldata.builtin_transformations.split_references import (
+    REFERENCE_SPLITTING_TRANSFORMATION,
+)
 from metldata.transform.base import WorkflowDefinition, WorkflowStep
 
 GHGA_ARCHIVE_WORKFLOW = WorkflowDefinition(
@@ -65,13 +68,22 @@ GHGA_ARCHIVE_WORKFLOW = WorkflowDefinition(
             transformation_definition=REFERENCE_INFERENCE_TRANSFORMATION,
             input="add_accessions",
         ),
+        "split_excluded_files": WorkflowStep(
+            description=(
+                "Move files that are not included in the submission out of the dataset's"
+                + " file lists into sibling slots. The file resources and the references"
+                + " inferred through them are kept."
+            ),
+            transformation_definition=REFERENCE_SPLITTING_TRANSFORMATION,
+            input="infer_multiway_references",
+        ),
         "merge_dataset_file_lists": WorkflowStep(
             description=(
                 "Generate a slot in that dataset that combines all files of different"
                 + " type into a single list."
             ),
             transformation_definition=SLOT_MERGING_TRANSFORMATION,
-            input="infer_multiway_references",
+            input="split_excluded_files",
         ),
         "remove_restricted_metadata": WorkflowStep(
             description=(

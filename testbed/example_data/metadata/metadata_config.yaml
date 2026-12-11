@@ -35,6 +35,10 @@ workflow_config:
               - individual_supporting_files.individual.samples
               - analysis_method_supporting_files.analysis_method.analyses.research_data_files.experiments.sample
               - process_data_files.analysis.research_data_files.experiments.sample
+              - research_data_files_excluded.experiments.sample
+              - individual_supporting_files_excluded.individual.samples
+              - analysis_method_supporting_files_excluded.analysis_method.analyses.research_data_files.experiments.sample
+              - process_data_files_excluded.analysis.research_data_files.experiments.sample
             function: Count
             visit_only_once:
               - Sample
@@ -44,6 +48,10 @@ workflow_config:
               - analysis_method_supporting_files.analysis_method.analyses.research_data_files.experiments.sample.individual.sex
               - process_data_files.analysis.research_data_files.experiments.sample.individual.sex
               - research_data_files.experiments.sample.individual.sex
+              - individual_supporting_files_excluded.individual.sex
+              - analysis_method_supporting_files_excluded.analysis_method.analyses.research_data_files.experiments.sample.individual.sex
+              - process_data_files_excluded.analysis.research_data_files.experiments.sample.individual.sex
+              - research_data_files_excluded.experiments.sample.individual.sex
             function: StringElementCount
             visit_only_once:
               - Individual
@@ -53,6 +61,10 @@ workflow_config:
               - individual_supporting_files.individual.samples.biospecimen_tissue_term
               - analysis_method_supporting_files.analysis_method.analyses.research_data_files.experiments.sample.biospecimen_tissue_term
               - process_data_files.analysis.research_data_files.experiments.sample.biospecimen_tissue_term
+              - research_data_files_excluded.experiments.sample.biospecimen_tissue_term
+              - individual_supporting_files_excluded.individual.samples.biospecimen_tissue_term
+              - analysis_method_supporting_files_excluded.analysis_method.analyses.research_data_files.experiments.sample.biospecimen_tissue_term
+              - process_data_files_excluded.analysis.research_data_files.experiments.sample.biospecimen_tissue_term
             function: StringElementCount
             visit_only_once:
               - Sample
@@ -62,6 +74,10 @@ workflow_config:
               - research_data_files.experiments.sample.individual.phenotypic_features_terms
               - analysis_method_supporting_files.analysis_method.analyses.research_data_files.experiments.sample.individual.phenotypic_features_terms
               - process_data_files.analysis.research_data_files.experiments.sample.individual.phenotypic_features_terms
+              - individual_supporting_files_excluded.individual.phenotypic_features_terms
+              - research_data_files_excluded.experiments.sample.individual.phenotypic_features_terms
+              - analysis_method_supporting_files_excluded.analysis_method.analyses.research_data_files.experiments.sample.individual.phenotypic_features_terms
+              - process_data_files_excluded.analysis.research_data_files.experiments.sample.individual.phenotypic_features_terms
             function: StringElementCount
             visit_only_once:
               - Individual
@@ -88,6 +104,11 @@ workflow_config:
               - analysis_method_supporting_files.analysis_method.analyses.research_data_files.experiments
               - process_data_files.analysis.research_data_files.experiments
               - experiment_method_supporting_files.experiment_method.experiments
+              - research_data_files_excluded.experiments
+              - individual_supporting_files_excluded.individual.samples.experiments
+              - analysis_method_supporting_files_excluded.analysis_method.analyses.research_data_files.experiments
+              - process_data_files_excluded.analysis.research_data_files.experiments
+              - experiment_method_supporting_files_excluded.experiment_method.experiments
             function: Count
             visit_only_once:
               - Experiment
@@ -98,6 +119,11 @@ workflow_config:
               - research_data_files.experiments.experiment_method.instrument_model
               - process_data_files.analysis.research_data_files.experiments.experiment_method.instrument_model
               - analysis_method_supporting_files.analysis_method.analyses.research_data_files.experiments.experiment_method.instrument_model
+              - experiment_method_supporting_files_excluded.experiment_method.instrument_model
+              - individual_supporting_files_excluded.individual.samples.experiments.experiment_method.instrument_model
+              - research_data_files_excluded.experiments.experiment_method.instrument_model
+              - process_data_files_excluded.analysis.research_data_files.experiments.experiment_method.instrument_model
+              - analysis_method_supporting_files_excluded.analysis_method.analyses.research_data_files.experiments.experiment_method.instrument_model
             function: StringElementCount
             visit_only_once:
               - Experiment
@@ -253,6 +279,35 @@ workflow_config:
         research_data_file_experiment_methods:
           path: "Dataset<(dataset)ResearchDataFile(experiments)>Experiment(experiment_method)>ExperimentMethod"
           multivalued: True
+  # Slot names must not end in `_files`: the data portal and the test bed treat every
+  # `*_files` slot of a dataset as a list of its files.
+  split_excluded_files:
+    split_instructions:
+      - class_name: Dataset
+        source_slot: research_data_files
+        target_slot: research_data_files_excluded
+        condition: {included_in_submission: false}
+        target_description: Research data files declared for the dataset but not included in the submission.
+      - class_name: Dataset
+        source_slot: process_data_files
+        target_slot: process_data_files_excluded
+        condition: {included_in_submission: false}
+        target_description: Processed data files declared for the dataset but not included in the submission.
+      - class_name: Dataset
+        source_slot: experiment_method_supporting_files
+        target_slot: experiment_method_supporting_files_excluded
+        condition: {included_in_submission: false}
+        target_description: Experiment method supporting files declared for the dataset but not included in the submission.
+      - class_name: Dataset
+        source_slot: analysis_method_supporting_files
+        target_slot: analysis_method_supporting_files_excluded
+        condition: {included_in_submission: false}
+        target_description: Analysis method supporting files declared for the dataset but not included in the submission.
+      - class_name: Dataset
+        source_slot: individual_supporting_files
+        target_slot: individual_supporting_files_excluded
+        condition: {included_in_submission: false}
+        target_description: Individual supporting files declared for the dataset but not included in the submission.
   merge_dataset_file_lists:
     merge_instructions:
       - class_name: Dataset

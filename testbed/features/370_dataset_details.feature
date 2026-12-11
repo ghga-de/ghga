@@ -12,6 +12,11 @@ Feature: 27 Dataset Details
     Then the response status code is "200"
     And I get the details of "EGADATASET000B" dataset
 
+  Scenario: A file excluded from the submission is not part of dataset B
+    When I request the details of "EGADATASET000B" dataset
+    Then the response status code is "200"
+    And the file "RESEARCH_DATA_FILE_10" is listed as excluded from the submission
+
   Scenario: View associated sample resource for dataset B
     When I request an associated sample resource for "EGADATASET000B" dataset
     Then the response status code is "200"
