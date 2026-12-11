@@ -20,7 +20,7 @@ import asyncio
 from contextlib import suppress
 from datetime import timedelta
 from typing import Any
-from uuid import UUID, uuid4
+from uuid import UUID, uuid4, uuid5
 
 import pytest
 
@@ -533,6 +533,7 @@ async def test_get_addresses(mocks: ContactEmailRegistryWithMocks):
         "old@example.org",
     ]
     for address in addresses:
+        assert address.id == uuid5(ID_OF_JOHN_DOE, address.email)
         assert address.verified_at == dates[address.email]
         assert address.valid_until == address.verified_at + timedelta(days=100)
 
@@ -597,8 +598,11 @@ async def test_logs_neither_addresses_nor_codes(
         await mocks.registry.get_verification_date(
             "other@example.org", auth_context=JOHN
         )
+    await mocks.registry.remove_address(
+        uuid5(ID_OF_JOHN_DOE, CONTACT_EMAIL), auth_context=JOHN
+    )
 
-    assert len(caplog.records) >= 5
+    assert len(caplog.records) >= 6
     logged = " ".join(
         f"{record.getMessage()} {vars(record)}" for record in caplog.records
     )
@@ -612,3 +616,114 @@ async def test_unknown_user_has_no_addresses(mocks: ContactEmailRegistryWithMock
     assert (
         await mocks.registry.get_addresses(auth_context=auth_context_for(uuid4())) == []
     )
+
+
+async def verify(
+    mocks: ContactEmailRegistryWithMocks, email: str = CONTACT_EMAIL
+) -> UUID:
+    """Verify an address of John with a code and return its ID."""
+    code = await send_code(mocks, email)
+    verified = await mocks.registry.confirm_code(email, code, auth_context=JOHN)
+    return verified.id
+
+
+async def test_remove_address(mocks: ContactEmailRegistryWithMocks):
+    """A removed address is no longer listed, nor verified, and needs a new code."""
+    registry = mocks.registry
+    contact_email_id = await verify(mocks)
+    other_id = await verify(mocks, "other@example.org")
+
+    await registry.remove_address(contact_email_id, auth_context=JOHN)
+
+    addresses = await registry.get_addresses(auth_context=JOHN)
+    assert [address.id for address in addresses] == [other_id]
+    with pytest.raises(registry.ContactEmailNotVerifiedError):
+        await registry.get_verification_date(CONTACT_EMAIL, auth_context=JOHN)
+
+    # removing it again finds nothing
+    with pytest.raises(registry.ContactEmailNotFoundError):
+        await registry.remove_address(contact_email_id, auth_context=JOHN)
+    await send_code(mocks)
+
+
+async def test_remove_address_with_its_pending_code(
+    mocks: ContactEmailRegistryWithMocks,
+):
+    """Removing an address voids a code sent to it after its verification expired."""
+    registry = mocks.registry
+    await mocks.verified_email_dao.insert(
+        verified_contact_email(
+            ID_OF_JOHN_DOE, CONTACT_EMAIL, now_utc_ms_prec() - timedelta(days=200)
+        )
+    )
+    code = await send_code(mocks)
+    contact_email_id = uuid5(ID_OF_JOHN_DOE, CONTACT_EMAIL)
+
+    await registry.remove_address(contact_email_id, auth_context=JOHN)
+
+    assert await registry.get_addresses(auth_context=JOHN) == []
+    with pytest.raises(registry.ContactEmailNoCodeError):
+        await registry.confirm_code(CONTACT_EMAIL, code, auth_context=JOHN)
+
+
+async def test_remove_an_address_removed_concurrently(
+    mocks: ContactEmailRegistryWithMocks, monkeypatch: pytest.MonkeyPatch
+):
+    """An address that a concurrent request removes after it was found counts
+    as removed, so that both requests succeed.
+    """
+    registry = mocks.registry
+    contact_email_id = await verify(mocks)
+    dao = mocks.verified_email_dao
+    delete = dao.delete
+
+    async def delete_twice(id_: Any) -> None:
+        await delete(id_)  # the concurrent request
+        await delete(id_)
+
+    monkeypatch.setattr(dao, "delete", delete_twice)
+
+    await registry.remove_address(contact_email_id, auth_context=JOHN)
+
+    assert await registry.get_addresses(auth_context=JOHN) == []
+
+
+async def test_remove_a_pending_code_alone(mocks: ContactEmailRegistryWithMocks):
+    """An address that only has a pending code can be removed too."""
+    registry = mocks.registry
+    code = await send_code(mocks)
+
+    await registry.remove_address(
+        uuid5(ID_OF_JOHN_DOE, CONTACT_EMAIL), auth_context=JOHN
+    )
+
+    with pytest.raises(registry.ContactEmailNoCodeError):
+        await registry.confirm_code(CONTACT_EMAIL, code, auth_context=JOHN)
+
+
+async def test_remove_the_address_of_somebody_else(
+    mocks: ContactEmailRegistryWithMocks,
+):
+    """Another user's ID is treated as unknown, and nothing of it is removed."""
+    registry = mocks.registry
+    contact_email_id = await verify(mocks)
+    code = await send_code(mocks, "jane@example.org", JANE)
+    jane_code_id = uuid5(ID_OF_JANE_ROE, "jane@example.org")
+
+    # the error is the same as for an unknown ID, so that IDs cannot be probed
+    with pytest.raises(registry.ContactEmailNotFoundError):
+        await registry.remove_address(contact_email_id, auth_context=JANE)
+    with pytest.raises(registry.ContactEmailNotFoundError):
+        await registry.remove_address(jane_code_id, auth_context=JOHN)
+
+    assert [
+        address.id for address in await registry.get_addresses(auth_context=JOHN)
+    ] == [contact_email_id]
+    await registry.confirm_code("jane@example.org", code, auth_context=JANE)
+
+
+async def test_remove_an_unknown_address(mocks: ContactEmailRegistryWithMocks):
+    """An ID that the user never had raises the same error."""
+    registry = mocks.registry
+    with pytest.raises(registry.ContactEmailNotFoundError):
+        await registry.remove_address(uuid4(), auth_context=JOHN)

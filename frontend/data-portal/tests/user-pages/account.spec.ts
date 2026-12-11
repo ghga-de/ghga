@@ -44,7 +44,7 @@ test('show account page when logged in', async ({ loggedInPage }) => {
 
   await expect(main.getByRole('heading', { level: 2, name: 'Email' })).toBeVisible();
   await expect(main).toContainText(
-    'We will communicate with you via this email address: doe@home.org',
+    'We will contact you about your account at this email address: doe@home.org',
   );
 
   await expect(
@@ -68,4 +68,29 @@ test('show account page when logged in', async ({ loggedInPage }) => {
   await expect(main).toContainText(
     /For the dataset GHGAD12345678901235 from .* to .*\./,
   );
+});
+
+test('removes a verified contact email', async ({ loggedInPage }) => {
+  const page = loggedInPage;
+  await page.goto('/account');
+  await expectTitle(page, 'User Account');
+
+  const main = page.locator('main');
+  const list = main.getByRole('list', { name: 'Additional verified contact emails' });
+  await expect(list.getByRole('listitem')).toHaveCount(2);
+  await expect(list).toContainText(/j\.jdoe@home\.org\s*Verified until/);
+  await expect(list).toContainText(/john\.doe@old-uni\.de\s*Verification expired on/);
+
+  await main.getByRole('button', { name: 'Remove john.doe@old-uni.de' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Remove contact email' });
+  await expect(dialog).toContainText('Requests you have already made');
+  await dialog.getByRole('button', { name: 'Remove' }).click();
+  await expect(dialog).toBeHidden();
+
+  await expect(page.getByText('The contact email has been removed.')).toBeVisible();
+  await expect(list.getByRole('listitem')).toHaveCount(1);
+  await expect(list).not.toContainText('john.doe@old-uni.de');
+  await expect(
+    main.getByRole('heading', { name: 'Additional verified contact emails' }),
+  ).toBeFocused();
 });

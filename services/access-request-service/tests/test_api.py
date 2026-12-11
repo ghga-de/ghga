@@ -131,6 +131,7 @@ def test_dataset_fixture(config, mongodb: MongoDbFixture):
 # John Doe's LS Login e-mail address is john@home.org (see AUTH_CLAIMS_DOE),
 # and he verified me@john-doe.name, the contact e-mail of his requests, a while ago
 CONTACT_EMAIL_VERIFIED_AT = DATE_NOW - timedelta(days=100)
+CONTACT_EMAIL_ID = uuid5(UUID(ID_OF_JOHN_DOE), CREATION_DATA["email"])
 
 
 @pytest.fixture(name="use_verified_contact_email", autouse=True)
@@ -140,7 +141,7 @@ def verified_contact_email_fixture(config, mongodb: MongoDbFixture):
     email = CREATION_DATA["email"]
     mongodb.client[config.db_name]["contactEmails"].insert_one(
         {
-            "_id": uuid5(user_id, email),
+            "_id": CONTACT_EMAIL_ID,
             "user_id": user_id,
             "email": email,
             "verified_at": CONTACT_EMAIL_VERIFIED_AT,
@@ -1735,6 +1736,7 @@ async def test_verify_contact_email_and_use_it(
     assert response.status_code == 201
     verified = response.json()
     assert verified["email"] == "jane.doe@example.org"
+    assert verified["id"] == str(uuid5(UUID(ID_OF_JOHN_DOE), verified["email"]))
     assert_same_datetime(verified["verified_at"], isoformat(now_utc_ms_prec()))
     assert iso2timestamp(verified["valid_until"]) - iso2timestamp(
         verified["verified_at"]
@@ -1753,6 +1755,7 @@ async def test_verify_contact_email_and_use_it(
     assert response.json() == [
         verified,
         {
+            "id": str(CONTACT_EMAIL_ID),
             "email": CREATION_DATA["email"],
             "verified_at": isoformat(CONTACT_EMAIL_VERIFIED_AT),
             "valid_until": isoformat(CONTACT_EMAIL_VERIFIED_AT + ONE_YEAR),
@@ -1786,6 +1789,7 @@ async def test_list_includes_expired_addresses(
     assert response.status_code == 200
     assert response.json() == [
         {
+            "id": str(CONTACT_EMAIL_ID),
             "email": CREATION_DATA["email"],
             "verified_at": isoformat(expired_at),
             "valid_until": isoformat(expired_at + ONE_YEAR),
@@ -1889,6 +1893,70 @@ async def test_contact_email_endpoints_need_authentication(rest: RestFixture):
         "/contact-emails", json={"email": "a@b.org", "code": "AB23CD"}
     )
     assert response.status_code == 401
+    response = await client.delete(f"/contact-emails/{CONTACT_EMAIL_ID}")
+    assert response.status_code == 401
+
+
+async def test_remove_contact_email(
+    rest: RestFixture,
+    auth_headers_doe: dict[str, str],
+    auth_headers_steward: dict[str, str],
+    mongodb: MongoDbFixture,
+):
+    """A user removes an own address by its ID, with the code pending for it,
+    while requests made with the address keep it; another user's ID is not found.
+    """
+    client = rest.rest_client
+    db = mongodb.client[rest.config.db_name]
+    response = await client.post(
+        "/access-requests", json=CREATION_DATA, headers=auth_headers_doe
+    )
+    assert response.status_code == 201
+    access_request_id = response.json()
+    # the verification has expired, and a new code is pending
+    db["contactEmails"].update_one(
+        {"_id": CONTACT_EMAIL_ID},
+        {"$set": {"verified_at": DATE_NOW - timedelta(days=500)}},
+    )
+    await _send_code(rest, auth_headers_doe, CREATION_DATA["email"])
+    assert db["contactEmailCodes"].count_documents({"_id": CONTACT_EMAIL_ID}) == 1
+
+    # neither an ID of another user nor one that does not exist is found
+    for contact_email_id, headers in (
+        (CONTACT_EMAIL_ID, auth_headers_steward),
+        (uuid4(), auth_headers_doe),
+    ):
+        response = await client.delete(
+            f"/contact-emails/{contact_email_id}", headers=headers
+        )
+        assert response.status_code == 404
+        assert response.json()["detail"] == "The contact e-mail address was not found"
+    assert db["contactEmails"].count_documents({"_id": CONTACT_EMAIL_ID}) == 1
+
+    response = await client.delete(
+        f"/contact-emails/{CONTACT_EMAIL_ID}", headers=auth_headers_doe
+    )
+    assert response.status_code == 204
+    assert db["contactEmails"].count_documents({}) == 0
+    assert db["contactEmailCodes"].count_documents({}) == 0
+    response = await client.get("/contact-emails", headers=auth_headers_doe)
+    assert response.json() == []
+    response = await client.delete(
+        f"/contact-emails/{CONTACT_EMAIL_ID}", headers=auth_headers_doe
+    )
+    assert response.status_code == 404
+
+    response = await client.get(
+        f"/access-requests/{access_request_id}", headers=auth_headers_doe
+    )
+    request = response.json()
+    assert request["email"] == CREATION_DATA["email"]
+    assert request["contact_email_verified_at"] == isoformat(CONTACT_EMAIL_VERIFIED_AT)
+
+    response = await client.delete(
+        "/contact-emails/not-an-id", headers=auth_headers_doe
+    )
+    assert response.status_code == 422
 
 
 async def test_contact_email_collections_have_indexes(

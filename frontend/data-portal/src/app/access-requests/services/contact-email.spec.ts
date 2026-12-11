@@ -18,12 +18,14 @@ import { ContactEmailService } from './contact-email';
 const URL = 'http://mock.dev/ars/contact-emails';
 
 const VERIFIED: ContactEmail = {
+  id: 'a1b2c3d4-0000-5000-8000-000000000001',
   email: 'john@uni.de',
   verified_at: '2026-12-01T10:00:00Z',
   valid_until: '2027-12-01T10:00:00Z',
 };
 
 const EXPIRED: ContactEmail = {
+  id: 'a1b2c3d4-0000-5000-8000-000000000002',
   email: 'john@old-uni.de',
   verified_at: '2025-10-01T10:00:00Z',
   valid_until: '2026-10-01T10:00:00Z',
@@ -126,5 +128,39 @@ describe('ContactEmailService', () => {
     httpMock.expectOne(URL).flush(null, { status: 403, statusText: 'Forbidden' });
     expect(failed).toBe(true);
     expect(service.contactEmails.value()).toEqual([EXPIRED]);
+  });
+
+  it('removes an address by its ID and drops it from the list', async () => {
+    await load([VERIFIED, EXPIRED]);
+    let done = false;
+    service.remove(VERIFIED.id).subscribe({ complete: () => (done = true) });
+    const req = httpMock.expectOne(`${URL}/${VERIFIED.id}`);
+    expect(req.request.method).toBe('DELETE');
+    expect(req.request.body).toBeNull();
+    req.flush(null, { status: 204, statusText: 'No Content' });
+    expect(done).toBe(true);
+    expect(service.contactEmails.value()).toEqual([EXPIRED]);
+  });
+
+  it('drops an address from the list that is already gone', async () => {
+    await load([VERIFIED, EXPIRED]);
+    let done = false;
+    service.remove(EXPIRED.id).subscribe({ complete: () => (done = true) });
+    httpMock
+      .expectOne(`${URL}/${EXPIRED.id}`)
+      .flush(null, { status: 404, statusText: 'Not Found' });
+    expect(done).toBe(true);
+    expect(service.contactEmails.value()).toEqual([VERIFIED]);
+  });
+
+  it('keeps an address in the list that could not be removed', async () => {
+    await load([VERIFIED]);
+    let failed = false;
+    service.remove(VERIFIED.id).subscribe({ error: () => (failed = true) });
+    httpMock
+      .expectOne(`${URL}/${VERIFIED.id}`)
+      .flush(null, { status: 500, statusText: 'Error' });
+    expect(failed).toBe(true);
+    expect(service.contactEmails.value()).toEqual([VERIFIED]);
   });
 });

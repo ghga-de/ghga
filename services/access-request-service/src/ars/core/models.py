@@ -400,6 +400,11 @@ class ContactEmailCodeData(ContactEmailData):
 class ContactEmail(BaseDto):
     """A contact e-mail address that the requester has verified."""
 
+    id: UUID = Field(
+        default=...,
+        description="ID of the verified address, used to remove it"
+        " without putting the address in a URL",
+    )
     email: EmailStr = Field(
         default=..., description="The verified e-mail address, in lower case"
     )

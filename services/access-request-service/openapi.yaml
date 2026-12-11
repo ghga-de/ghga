@@ -597,6 +597,12 @@ components:
           format: email
           title: Email
           type: string
+        id:
+          description: ID of the verified address, used to remove it without putting
+            the address in a URL
+          format: uuid
+          title: Id
+          type: string
         valid_until:
           description: When the verification expires or has expired; after that, the
             address must be verified again
@@ -609,6 +615,7 @@ components:
           title: Verified At
           type: string
       required:
+      - id
       - email
       - verified_at
       - valid_until
@@ -1187,6 +1194,39 @@ paths:
       security:
       - HTTPBearer: []
       summary: Send a verification code to a contact e-mail address
+      tags:
+      - ContactEmails
+  /contact-emails/{contact_email_id}:
+    delete:
+      description: Endpoint used to remove a verified contact e-mail address of the
+        authenticated user, together with a pending code for it. Access requests made
+        with the address keep it. The address is given by its ID, so that it does
+        not appear in URLs.
+      operationId: remove_contact_email
+      parameters:
+      - description: The ID of the contact e-mail address to remove
+        in: path
+        name: contact_email_id
+        required: true
+        schema:
+          description: The ID of the contact e-mail address to remove
+          format: uuid
+          title: Contact Email Id
+          type: string
+      responses:
+        '204':
+          description: The address has been removed.
+        '401':
+          description: Not authenticated.
+        '403':
+          description: Not authorized to remove contact e-mail addresses.
+        '404':
+          description: The user has no contact e-mail address with this ID.
+        '422':
+          description: Validation error in submitted data.
+      security:
+      - HTTPBearer: []
+      summary: Remove a verified contact e-mail address
       tags:
       - ContactEmails
   /health:
