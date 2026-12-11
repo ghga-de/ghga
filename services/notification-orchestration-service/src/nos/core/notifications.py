@@ -79,33 +79,65 @@ You should be contacted by one of our Data Stewards within the next three workin
 """,
 )
 
-EMAIL_LINE = "Email address of the user: {email}"
+EMAIL_LINE = "Email address of the user: {email} ({status})"
 
-CONTACT_EMAIL_LINE = "Contact email for this request: {contact_email}"
+CONTACT_EMAIL_LINE = "Contact email for this request: {contact_email} ({status})"
 
 LS_LOGIN_EMAIL_LINE = "LS Login email address of the user: {ls_login_email}"
 
-# One sentence per line, since the plain-text body is not reflowed by every mail client
-DIFFERENT_EMAILS_NOTE = (
-    "The requester entered the contact email for this request.\n"
-    "It should belong to the institution the request is made for,"
-    " but it has not been verified.\n"
-    "The LS Login email belongs to the requester's account,"
-    " but can be a private address or one from another institution."
-)
+# The status of a contact email, as the admin UI of the portal shows it
+LS_LOGIN_EMAIL_STATUS = "LS Login email"
+VERIFIED_STATUS = "verified on {day}"
+NOT_VERIFIED_STATUS = "not verified"
 
 
-def requester_emails(*, contact_email: str | None, ls_login_email: str) -> str:
+def is_ls_login_email(*, contact_email: str | None, ls_login_email: str) -> bool:
+    """Tell whether the contact email of a request is the LS Login email.
+
+    Requests published before the contact email was part of the event have none,
+    and their requester gets the emails at the LS Login email.
+    """
+    return not contact_email or contact_email.lower() == ls_login_email.lower()
+
+
+def contact_email_status(
+    *,
+    contact_email: str | None,
+    ls_login_email: str,
+    verified_at: datetime | None,
+) -> str:
+    """Describe how the contact email of a request was verified.
+
+    The LS Login email needs no verification. A different contact email without a
+    verification date belongs to a request made before contact emails were verified.
+    """
+    if is_ls_login_email(contact_email=contact_email, ls_login_email=ls_login_email):
+        return LS_LOGIN_EMAIL_STATUS
+    if verified_at:
+        return VERIFIED_STATUS.format(day=local_day(verified_at))
+    return NOT_VERIFIED_STATUS
+
+
+def requester_emails(
+    *,
+    contact_email: str | None,
+    ls_login_email: str,
+    verified_at: datetime | None,
+) -> str:
     """Describe the emails of a requester for the data steward notification.
 
-    The two emails are told apart only when they differ. Requests published before
-    the contact email was part of the event have only the LS Login email.
+    The two emails are told apart only when they differ.
     """
-    if not contact_email or contact_email.lower() == ls_login_email.lower():
-        return EMAIL_LINE.format(email=contact_email or ls_login_email)
-    contact_line = CONTACT_EMAIL_LINE.format(contact_email=contact_email)
+    status = contact_email_status(
+        contact_email=contact_email,
+        ls_login_email=ls_login_email,
+        verified_at=verified_at,
+    )
+    if is_ls_login_email(contact_email=contact_email, ls_login_email=ls_login_email):
+        return EMAIL_LINE.format(email=ls_login_email, status=status)
+    contact_line = CONTACT_EMAIL_LINE.format(contact_email=contact_email, status=status)
     ls_login_line = LS_LOGIN_EMAIL_LINE.format(ls_login_email=ls_login_email)
-    return f"{contact_line}\n{ls_login_line}\n\n{DIFFERENT_EMAILS_NOTE}"
+    return f"{contact_line}\n{ls_login_line}"
 
 
 ACCESS_REQUEST_CREATED_TO_DS = Notification(
@@ -291,6 +323,7 @@ def form_answers(  # noqa: PLR0913
     full_user_name: str,
     email: str,
     ls_login_id: str | None = None,
+    email_status: str | None = None,
     requester_heading: str = "You",
 ) -> str:
     """List the answers to the access request form in plain text, section by section.
@@ -299,6 +332,7 @@ def form_answers(  # noqa: PLR0913
     the access period are not part of the form object but are answers in the form.
     The LS Login ID is not an answer; it is shown when NOS knows it, and users stored
     before the user event carried it have none.
+    The `email_status`, if given, follows the email in parentheses.
     The first section is headed `requester_heading`: "You" as in the form, or another
     heading where the email is not addressed to the requester alone.
     """
@@ -314,7 +348,7 @@ def form_answers(  # noqa: PLR0913
             [
                 ("Name", full_user_name),
                 ("LS Login ID", ls_login_id),
-                ("Email", email),
+                ("Email", f"{email} ({email_status})" if email_status else email),
                 (
                     "IVA ID",
                     str(access_request.iva_id) if access_request.iva_id else None,
@@ -526,6 +560,21 @@ IVA_SEND_CODE_TRANSMISSION = Notification(
     "IVA Verification Code",
     """
 Your verification code is: {code}
+""",
+)
+
+# A fixed text without content from the user, since it goes to an address that the
+# user typed and that may belong to someone else
+CONTACT_EMAIL_CODE_TO_USER = Notification(
+    "GHGA contact email verification code",
+    """
+Your verification code is: {code}
+
+Please enter this code in the access request form of the GHGA Data Portal to confirm that you receive emails at this address.
+The code can be used once and expires after a short time; you can request a new code in the form.
+
+If you did not request this code, you can ignore this email: the address will not be used unless the code is entered.
+If you have any questions, please contact the GHGA Helpdesk: {helpdesk_email}
 """,
 )
 

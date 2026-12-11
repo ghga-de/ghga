@@ -1451,9 +1451,17 @@
         "kids": [
           {
             "e": { "tp": "contact-email-codes", "ty": "contact_email_code", "k": "plain" },
-            "s": "—",
-            "a": "carries the code to the address; the notification service does not send it yet",
-            "term": true
+            "s": "NOS",
+            "a": "puts the code into a fixed text for the address",
+            "cond": "a failed event is dropped here, not sent to the DLQ, so that the code is not stored there; NS still sends a failed email to the DLQ",
+            "kids": [
+              {
+                "e": { "tp": "notifications", "ty": "email_notification", "k": "plain" },
+                "s": "NS",
+                "a": "sends the code email",
+                "term": true
+              }
+            ]
           }
         ]
       }
@@ -1606,7 +1614,7 @@
     ["ivas", "plain", "iva_state_changed · iva_send_code", "AUTH", "NOS"],
     ["auth", "plain", "second_factor_recreated", "AUTH", "NOS"],
     ["access-requests", "outbox", "upserted · deleted", "ARS", "NOS"],
-    ["contact-email-codes", "plain", "contact_email_code", "ARS", null],
+    ["contact-email-codes", "plain", "contact_email_code", "ARS", "NOS"],
     ["notifications", "plain", "email_notification · sms_notification", "NOS, ARS (sms_notification)", "NS"],
     ["dlq", "plain", "(the original event's type)", "every DLQ-enabled service", "DLQS"],
     ["retry-&lt;service&gt;", "plain", "(the original event's type)", "DLQS", "that one service"]

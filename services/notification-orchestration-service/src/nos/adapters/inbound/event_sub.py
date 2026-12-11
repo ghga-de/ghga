@@ -25,6 +25,7 @@ from ghga_event_schemas import pydantic_ as event_schemas
 from ghga_event_schemas.configs import UserEventsConfig
 from ghga_event_schemas.configs.stateful import AccessRequestEventsConfig
 from ghga_event_schemas.configs.stateless import (
+    ContactEmailCodeEventsConfig,
     IvaChangeEventsConfig,
     SecondFactorRecreatedEventsConfig,
 )
@@ -38,7 +39,9 @@ from nos.ports.outbound.dao import EventIdDaoPort, ResourceNotFoundError
 
 
 class EventSubTranslatorConfig(
-    IvaChangeEventsConfig, SecondFactorRecreatedEventsConfig
+    IvaChangeEventsConfig,
+    SecondFactorRecreatedEventsConfig,
+    ContactEmailCodeEventsConfig,
 ):
     """Config for the event subscriber"""
 
@@ -56,11 +59,16 @@ class EventSubTranslator(EventSubscriberProtocol):
         orchestrator: OrchestratorPort,
         event_id_dao: EventIdDaoPort,
     ):
-        self.topics_of_interest = [config.iva_state_changed_topic, config.auth_topic]
+        self.topics_of_interest = [
+            config.iva_state_changed_topic,
+            config.auth_topic,
+            config.contact_email_code_topic,
+        ]
         self.types_of_interest = [
             config.iva_state_changed_type,
             config.second_factor_recreated_type,
             config.iva_send_code_type,
+            config.contact_email_code_type,
         ]
         self._config = config
         self._orchestrator = orchestrator
@@ -108,6 +116,36 @@ class EventSubTranslator(EventSubscriberProtocol):
                     validated_payload.type,
                 )
 
+    async def _send_contact_email_code(
+        self, payload: JsonObject, event_id: UUID4
+    ) -> None:
+        """Send the verification code for a contact email, or drop the event.
+
+        A failed event is dropped instead of raised: it would reach the dead letter
+        queue, which stores the plain code and the address until someone resolves
+        it, while the code expires soon. The user can request a new one.
+        The log names only the error class, since a validation error quotes the
+        payload.
+        The event ID is not recorded, since a failed lookup or insert would raise; a
+        redelivered event only sends the same code again.
+        """
+        try:
+            validated_payload = get_validated_payload(
+                payload, event_schemas.ContactEmailCode
+            )
+            await self._orchestrator.send_contact_email_code(
+                user_id=validated_payload.user_id,
+                email=validated_payload.email,
+                code=validated_payload.code,
+            )
+        except Exception as err:
+            # an error, since the user waits for a code that never comes
+            log.error(
+                "Dropped contact email code event %s after %s.",
+                event_id,
+                type(err).__name__,
+            )
+
     async def _consume_validated(
         self,
         *,
@@ -118,6 +156,9 @@ class EventSubTranslator(EventSubscriberProtocol):
         event_id: UUID4,
     ) -> None:
         """Consumes an event"""
+        if type_ == self._config.contact_email_code_type:
+            await self._send_contact_email_code(payload=payload, event_id=event_id)
+            return
         if await self._have_we_seen_this_event(event_id=event_id):
             log.debug(
                 "Event ID %s has already been processed, skipping further handling.",

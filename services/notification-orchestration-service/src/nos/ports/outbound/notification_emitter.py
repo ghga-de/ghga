@@ -18,6 +18,8 @@
 
 from abc import ABC, abstractmethod
 
+from pydantic import UUID4
+
 from nos.core.notifications import Notification
 
 __all__ = ["NotificationEmitterPort"]
@@ -45,6 +47,8 @@ class NotificationEmitterPort(ABC):
         ...
 
     @abstractmethod
-    async def sms_notify(self, *, phone: str, notification: Notification) -> None:
-        """Send notification to the specified phone number."""
+    async def sms_notify(
+        self, *, user_id: UUID4, phone: str, notification: Notification
+    ) -> None:
+        """Send notification to the specified phone number of the given user."""
         ...

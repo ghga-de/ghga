@@ -138,6 +138,16 @@ _topics:
     kafkaUser:
       operations:
       - Read
+  contactEmailCodeEvents:
+    topic:
+      name: contact_email_code_topic
+      value: contact-email-codes
+    types:
+    - name: contact_email_code_type
+      value: contact_email_code
+    kafkaUser:
+      operations:
+      - Read
   ivaStateChangeEvent:
     topic:
       name: iva_state_changed_topic
