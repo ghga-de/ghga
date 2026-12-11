@@ -94,6 +94,8 @@ export interface AccessRequest {
  * A contact email that the user has verified with a code
  */
 export interface ContactEmail {
+  /** The ID of the address, which removes it without putting it in the URL */
+  id: string;
   /** The address, in lower case */
   email: string;
   verified_at: string;

@@ -4,12 +4,12 @@
  * @license Apache-2.0
  */
 
-import { HttpClient, httpResource } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse, httpResource } from '@angular/common/http';
 import { inject, Service, signal } from '@angular/core';
 import { ConfigService } from '@app/shared/services/config';
 import { volatileCacheContext } from '@app/shared/utils/http-cache';
 import { CacheBucket, HttpCacheManager } from '@ngneat/cashew';
-import { Observable, tap } from 'rxjs';
+import { catchError, Observable, of, tap, throwError } from 'rxjs';
 import { ContactEmail } from '../models/access-requests';
 import { normalizeEmail } from '../utils/contact-email';
 
@@ -73,6 +73,35 @@ export class ContactEmailService {
     return this.#http
       .post<ContactEmail>(this.#url, { email: email.trim(), code: code.trim() })
       .pipe(tap((verified) => this.#addLocally(verified)));
+  }
+
+  /**
+   * Remove a verified address, with a code pending for it, and drop it from the list.
+   * A 404 counts as removed: the address is gone, whether removed elsewhere
+   * meanwhile or purged after its verification expired.
+   * @param id - the ID of the verified address
+   * @returns an observable that completes when the address has been removed
+   */
+  remove(id: string): Observable<void> {
+    return this.#http.delete<void>(`${this.#url}/${encodeURIComponent(id)}`).pipe(
+      catchError((err: unknown) =>
+        err instanceof HttpErrorResponse && err.status === 404
+          ? of(undefined)
+          : throwError(() => err),
+      ),
+      tap(() => this.#removeLocally(id)),
+    );
+  }
+
+  /**
+   * Drop an address from the list
+   * @param id - the ID of the removed address
+   */
+  #removeLocally(id: string): void {
+    if (this.contactEmails.error()) return;
+    this.contactEmails.value.update((entries) =>
+      entries.filter((entry) => entry.id !== id),
+    );
   }
 
   /**

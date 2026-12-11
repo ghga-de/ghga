@@ -150,6 +150,7 @@ class ContactEmailRegistry(ContactEmailRegistryPort):
     def _to_contact_email(self, verified: VerifiedContactEmail) -> ContactEmail:
         """Convert the record of a verified address for the user."""
         return ContactEmail(
+            id=verified.id,
             email=verified.email,
             verified_at=verified.verified_at,
             valid_until=self._valid_until(verified.verified_at),
@@ -378,6 +379,55 @@ class ContactEmailRegistry(ContactEmailRegistryPort):
             filter_={"user_id": user_id}, sort=["-verified_at", "email"]
         ).to_list()
         return [self._to_contact_email(record) for record in records]
+
+    async def remove_address(
+        self, contact_email_id: UUID, *, auth_context: AuthContext
+    ) -> None:
+        """Remove the verified address with the given ID, and its pending code.
+
+        Requests made with the address keep it.
+
+        Raises:
+        - `ContactEmailAuthorizationError` if the user is not authorized.
+        - `ContactEmailNotFoundError` if the user has neither a verified address
+          nor a pending code with this ID.
+        """
+        user_id = self._get_user_id(auth_context)
+        extra = {"user_id": user_id}
+        # the pending code goes first, so that it cannot verify the address again;
+        # a confirmation that has already used it still can, as the user's own act
+        removed_code = await self._delete_own(
+            self._pending_code_dao, contact_email_id, user_id
+        )
+        removed_address = await self._delete_own(
+            self._verified_email_dao, contact_email_id, user_id
+        )
+        if not (removed_code or removed_address):
+            not_found_error = self.ContactEmailNotFoundError()
+            log.info(not_found_error, extra=extra)
+            raise not_found_error
+        log.info("Contact e-mail address removed", extra=extra)
+
+    @staticmethod
+    async def _delete_own(
+        dao: PendingContactEmailCodeDaoPort | VerifiedContactEmailDaoPort,
+        record_id: UUID,
+        user_id: UUID,
+    ) -> bool:
+        """Delete the record with the given ID if it belongs to the user.
+
+        Returns whether the user had such a record. A record that a concurrent
+        request deleted counts as the user's.
+        """
+        try:
+            record = await dao.get_by_id(record_id)
+        except ResourceNotFoundError:
+            return False
+        if record.user_id != user_id:
+            return False
+        with suppress(ResourceNotFoundError):
+            await dao.delete(record_id)
+        return True
 
     async def get_verification_date(
         self, email: str, *, auth_context: AuthContext

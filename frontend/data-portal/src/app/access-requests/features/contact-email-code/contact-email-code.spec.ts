@@ -20,7 +20,12 @@ import { ContactEmailCode } from './contact-email-code';
 const EMAIL = 'john@uni-example.de';
 const HINT =
   'No email within a few minutes? Request a new code. Only the latest code is valid.';
-const VERIFIED = { email: EMAIL, verified_at: 'now', valid_until: 'later' };
+const VERIFIED = {
+  id: 'a1b2c3d4-0000-5000-8000-000000000001',
+  email: EMAIL,
+  verified_at: 'now',
+  valid_until: 'later',
+};
 
 const contactEmails = {
   sendCode: vitest.fn<(email: string) => Observable<void>>(),

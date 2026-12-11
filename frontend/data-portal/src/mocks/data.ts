@@ -1148,11 +1148,13 @@ const daysFromNow = (days: number) => new Date(Date.now() + days * DAY).toISOStr
 /** The contact emails that the user doe@test.dev has verified, one of them expired */
 export const contactEmails = [
   {
+    id: '4c3f2b0e-9a8d-5e6f-b1c2-d3e4f5a6b7c8',
     email: 'j.jdoe@home.org',
     verified_at: daysFromNow(-100),
     valid_until: daysFromNow(265),
   },
   {
+    id: '7d1e0f2a-3b4c-5d6e-8f90-a1b2c3d4e5f6',
     email: 'john.doe@old-uni.de',
     verified_at: daysFromNow(-400),
     valid_until: daysFromNow(-35),
@@ -1161,6 +1163,7 @@ export const contactEmails = [
 
 /** The address that the mocked access request service verifies with the code ABC123 */
 export const newContactEmail = {
+  id: '2a9b8c7d-6e5f-5a4b-9c3d-2e1f0a9b8c7d',
   email: 'john.doe@uni-example.de',
   verified_at: daysFromNow(0),
   valid_until: daysFromNow(365),
