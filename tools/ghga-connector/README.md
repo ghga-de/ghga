@@ -26,6 +26,9 @@ The private key is used for file encryption in the upload path and decryption of
 Additionally, the decrypt command needs the private key to decrypt the downloaded file.
 If the private key is protected by a passphrase, the Connector prompts for it interactively (up to three attempts).
 The passphrase cannot be supplied via configuration.
+The Connector reads the key pair from `~/.c4gh/key.pub` and `~/.c4gh/key`, i.e. the default output path used by `crypt4gh-keygen`.
+To use a non-default key path, you have two options.
+You can set the `C4GH_PUBLIC_KEY` and `C4GH_SECRET_KEY` env vars, or you can use the `--my-public-key-path` and `--my-private-key-path` CLI options.
 
 ## Installation
 
