@@ -199,6 +199,18 @@ describe('ContactEmailCode', () => {
     expect(emitted).toHaveBeenCalledWith(VERIFIED);
   });
 
+  it('accepts the verified address with its domain in Unicode', async () => {
+    await setup();
+    rendered.fixture.componentRef.setInput('email', 'Doe@xn--bcher-kva.de');
+    await rendered.fixture.whenStable();
+    const verified = { ...VERIFIED, email: 'doe@bücher.de' };
+    contactEmails.verify.mockReturnValue(of(verified));
+    const emitted = vitest.fn();
+    rendered.fixture.componentInstance.verified.subscribe(emitted);
+    await user.type(await sendCode(), 'ABC234');
+    expect(emitted).toHaveBeenCalledWith(verified);
+  });
+
   it('says so if another address than the one entered was verified', async () => {
     await setup();
     const emitted = vitest.fn();

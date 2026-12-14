@@ -4,13 +4,42 @@
  * @license Apache-2.0
  */
 
-import { contactEmailState, isPrivateEmail, normalizeEmail } from './contact-email';
+import {
+  contactEmailState,
+  isPrivateEmail,
+  normalizeEmail,
+  toAsciiEmail,
+} from './contact-email';
 
 describe('normalizeEmail', () => {
   it('trims the address and puts it in lower case', () => {
     expect(normalizeEmail('  John.Doe@Uni-Example.DE ')).toBe(
       'john.doe@uni-example.de',
     );
+  });
+
+  it('puts an internationalized domain in ASCII', () => {
+    expect(normalizeEmail('Doe@Bücher.de')).toBe('doe@xn--bcher-kva.de');
+    expect(normalizeEmail('doe@xn--bcher-kva.de')).toBe('doe@xn--bcher-kva.de');
+  });
+});
+
+describe('toAsciiEmail', () => {
+  it('converts only the domain, and only if it is not ASCII', () => {
+    expect(toAsciiEmail(' Doe@Bücher.de ')).toBe('Doe@xn--bcher-kva.de');
+    expect(toAsciiEmail('Jörg@Uni.de')).toBe('Jörg@Uni.de');
+  });
+
+  it('leaves an address alone that is no valid address', () => {
+    for (const address of [
+      'doe',
+      'doe@123',
+      'doe@b.de/x',
+      'doe@bü.de/x',
+      'doe@b ü.de',
+    ]) {
+      expect(toAsciiEmail(address)).toBe(address);
+    }
   });
 });
 

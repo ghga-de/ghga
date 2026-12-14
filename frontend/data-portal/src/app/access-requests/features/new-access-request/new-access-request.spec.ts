@@ -831,6 +831,17 @@ describe('NewAccessRequest', () => {
       expect(codeEntry()).toBeNull();
     });
 
+    it('suggests and accepts an address with a Unicode domain in ASCII', async () => {
+      // the access request service gives an internationalized domain in Unicode
+      contactEmailList.set([{ ...VERIFIED_EMAIL, email: 'doe@bücher.de' }]);
+      await setup();
+      await user.clear(emailField());
+      await user.click(await screen.findByRole('option', { name: /bcher/ }));
+      expect(emailField()).toHaveValue('doe@xn--bcher-kva.de');
+      expect(screen.getByText(/Verified on 2 March 2026\./)).toBeVisible();
+      expect(codeEntry()).toBeNull();
+    });
+
     it('needs no code for a known address typed in another letter case', async () => {
       await setup();
       await enterEmail('Doe@Home.org');

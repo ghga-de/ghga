@@ -57,6 +57,7 @@ import {
 import {
   isPrivateEmail,
   normalizeEmail,
+  toAsciiEmail,
 } from '@app/access-requests/utils/contact-email';
 import { AuthService } from '@app/auth/services/auth';
 import { IvaStatePipe } from '@app/ivas/pipes/iva-state-pipe';
@@ -593,15 +594,18 @@ export class NewAccessRequest implements OnInit, HasPendingEdits {
 
   /** The LS Login email and the verified addresses that have not expired */
   #usableEmails = computed<ContactEmailSuggestion[]>(() => {
+    // in ASCII, which the email check of the form accepts
     const login = this.#auth.email();
-    const usable: ContactEmailSuggestion[] = login ? [{ email: login }] : [];
+    const usable: ContactEmailSuggestion[] = login
+      ? [{ email: toAsciiEmail(login) }]
+      : [];
     const now = Date.now();
     for (const { email, valid_until } of this.#verifiedEmails()) {
       if (
         Date.parse(valid_until) > now &&
         normalizeEmail(email) !== normalizeEmail(login ?? '')
       ) {
-        usable.push({ email, validUntil: valid_until });
+        usable.push({ email: toAsciiEmail(email), validUntil: valid_until });
       }
     }
     return usable;

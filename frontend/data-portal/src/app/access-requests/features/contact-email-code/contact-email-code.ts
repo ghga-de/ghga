@@ -361,7 +361,7 @@ export class ContactEmailCode {
     // on success, the address becomes verified and the form removes this component
     this.#request('verify', this.#contactEmails.verify(email, code), {
       next: (verified) => {
-        // the service returns the address it was given, in lower case
+        // the service returns the address in lower case, with the domain in Unicode
         if (normalizeEmail(verified.email) === normalizeEmail(email)) {
           this.verified.emit(verified);
         } else {

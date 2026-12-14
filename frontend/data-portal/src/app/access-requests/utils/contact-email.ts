@@ -6,13 +6,39 @@
 
 import { AccessRequest } from '../models/access-requests';
 
+/** Characters that a URL would treat as more than a host name */
+const NOT_IN_HOST = /[\s/\\?#%:@[\]]/;
+
+/**
+ * Get an email address with its domain in ASCII. The access request service
+ * gives an internationalized domain in Unicode, which the email check of the
+ * forms rejects, so addresses are compared and offered in ASCII.
+ * @param email - the address as entered or as the service gave it
+ * @returns the address trimmed, with an internationalized domain in Punycode
+ */
+export function toAsciiEmail(email: string): string {
+  const address = email.trim();
+  const at = address.lastIndexOf('@');
+  const domain = address.slice(at + 1);
+  // only a domain with non-ASCII letters is converted, since a URL would also
+  // turn digits into an IP address or drop what follows a slash
+  if (at < 0 || /^[\x00-\x7f]*$/.test(domain) || NOT_IN_HOST.test(domain)) {
+    return address;
+  }
+  try {
+    return `${address.slice(0, at)}@${new URL(`http://${domain}`).hostname}`;
+  } catch {
+    return address;
+  }
+}
+
 /**
  * Get an email address in the form in which the access request service compares it
  * @param email - the address as entered
- * @returns the address trimmed and in lower case
+ * @returns the address trimmed, with its domain in ASCII, and in lower case
  */
 export function normalizeEmail(email: string): string {
-  return email.trim().toLowerCase();
+  return toAsciiEmail(email).toLowerCase();
 }
 
 /**
