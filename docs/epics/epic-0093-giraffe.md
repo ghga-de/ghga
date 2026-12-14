@@ -306,9 +306,9 @@ The dataset PID contains the study PID, so its root already makes it unique ever
 
 Minting a new block — a root block within a year, a dataset block within a lineage — proceeds as:
 
-1. Draw a random sequence and check it against the bucket, up to 100 attempts.
+1. Draw a random block and check it against the bucket, up to 100 attempts.
    The attempt count is a constant, not a config field.
-2. If all 100 attempts collide, gather the sequences still unused in that bucket and pick one at random.
+2. If all 100 attempts collide, gather the blocks still unused in that bucket and pick one at random.
 3. Raise an error only if that list is empty.
 
 `AccessionStore` (`accession_store.py`) will be restructured by year, keyed by `YY`, so "is this root block free this year" is a lookup in that year's bucket rather than a linear scan over every accession ever minted.
