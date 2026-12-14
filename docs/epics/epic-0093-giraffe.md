@@ -414,6 +414,8 @@ The case check 3 exists for is a file becoming subject to *additional* DACs — 
 
 Note that the "reused file must belong to my own lineage" rule is deliberately **not** implemented anywhere.
 A merge's ancestry spans several roots and legacy accessions, so there is no single lineage to validate against, which is why the judgement moves offline into these warnings.
+The ancestry isn't enforced either: warnings 1 and 2 ask for confirmation but never refuse.
+`replace-study` can link a study to its predecessors after submission, so at submit time its ancestry may be incomplete.
 
 **Where these rules live.**
 They are metldata's, not dskit's: each one reads the submission store, walks the ancestry or knows the GHGA metadata model, which is what metldata's accessioning path already does for version continuation and the dataset block match.
