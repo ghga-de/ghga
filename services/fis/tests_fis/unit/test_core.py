@@ -19,7 +19,7 @@ import logging
 from asyncio import sleep
 from collections.abc import Mapping
 from datetime import timedelta
-from typing import Any
+from typing import Any, get_args
 from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
@@ -30,6 +30,7 @@ from fis.core import models
 from fis.ports.inbound.interrogation import InterrogationHandlerPort
 from fis.ports.outbound.dao import ResourceNotFoundError
 from fis.ports.outbound.secrets import SecretsClientPort
+from ghga_event_schemas import pydantic_ as event_schemas
 from hexkit.protocols.dao import PreconditionFailedError
 from hexkit.utils import now_utc_ms_prec
 from tests_fis.fixtures.config import LEASE_DURATION
@@ -69,39 +70,142 @@ async def get_ledger(rig: JointRig) -> list[models.ObjectLedgerRecord]:
     return [record async for record in rig.object_ledger_dao.find_all(filter_={})]
 
 
-async def test_get_removable_object_ids(
+async def store_object(
+    rig: JointRig, *, file_id: UUID, storage_alias: str = HUB1, deleted: bool = False
+) -> UUID:
+    """Record an object of the file in the ledger and return its ID"""
+    record = models.ObjectLedgerRecord(
+        object_id=uuid4(),
+        file_id=file_id,
+        storage_alias=storage_alias,
+        file_upload_deleted=deleted,
+    )
+    await rig.object_ledger_dao.insert(record)
+    return record.object_id
+
+
+def record_find_all_calls(
+    monkeypatch: pytest.MonkeyPatch, dao: Any
+) -> list[Mapping[str, Any]]:
+    """Record the filter of each `find_all` call on the DAO"""
+    filters: list[Mapping[str, Any]] = []
+    original_find_all = dao.find_all
+
+    def find_all(*, filter_: Mapping[str, Any], **kwargs):
+        filters.append(filter_)
+        return original_find_all(filter_=filter_, **kwargs)
+
+    monkeypatch.setattr(dao, "find_all", find_all)
+    return filters
+
+
+@pytest.mark.parametrize("state", get_args(event_schemas.FileUploadState))
+async def test_get_removable_object_ids_by_state(rig: JointRig, state: str):
+    """Test that a recorded object is removable only once its file is cancelled or
+    archived.
+    """
+    # Store a file in the given state with one recorded object
+    file = create_file_under_interrogation(HUB1)
+    file.state = state
+    await rig.file_dao.insert(file)
+    object_id = await store_object(rig, file_id=file.id)
+
+    # Ask about the object
+    removable_object_ids = await rig.interrogation_handler.get_removable_object_ids(
+        storage_alias=HUB1, object_ids=[object_id]
+    )
+
+    # Only a cancelled or archived file lets go of its object
+    expected = [object_id] if state in ("cancelled", "archived") else []
+    assert removable_object_ids == expected
+
+
+async def test_get_removable_object_ids_kept_objects(
     rig: JointRig, caplog: pytest.LogCaptureFixture
 ):
-    """Test that `.get_removable_object_ids()` returns only the objects of files
-    marked removable, and logs unknown objects in a single warning (not one per
-    file).
+    """Test that `.get_removable_object_ids()` returns objects of deleted files, and
+    keeps objects without a record, recorded for another storage alias, or whose file
+    is missing without being marked deleted. Each kind of kept object gets one
+    warning.
     """
-    # Store one file marked removable and one that isn't
-    removable_file = create_file_under_interrogation(HUB1)
-    removable_file.can_remove = True
-    kept_file = create_file_under_interrogation(HUB1)
-    await rig.file_dao.insert(removable_file)
-    await rig.file_dao.insert(kept_file)
+    # Store an interrogated file with one object recorded for each storage alias
+    file = create_file_under_interrogation(HUB1)
+    file.state = "interrogated"
+    await rig.file_dao.insert(file)
+    object_of_hub1 = await store_object(rig, file_id=file.id)
+    object_of_hub2 = await store_object(rig, file_id=file.id, storage_alias=HUB2)
 
-    # Ask about both files' objects and two objects that match no file
+    # Record objects of files that are gone, one marked deleted and one not
+    deleted_object = await store_object(rig, file_id=uuid4(), deleted=True)
+    objects_without_file = [await store_object(rig, file_id=uuid4())]
     unknown_object_ids = [uuid4(), uuid4()]
+
+    # Ask about all of them for the first storage alias
     caplog.clear()
     caplog.set_level("WARNING")
     removable_object_ids = await rig.interrogation_handler.get_removable_object_ids(
         storage_alias=HUB1,
-        object_ids=[removable_file.object_id, kept_file.object_id, *unknown_object_ids],
+        object_ids=[
+            object_of_hub1,
+            object_of_hub2,
+            deleted_object,
+            *objects_without_file,
+            *unknown_object_ids,
+        ],
     )
 
-    # Only the object of the file marked removable comes back
-    assert removable_object_ids == [removable_file.object_id]
+    # Only the object of the deleted file comes back
+    assert removable_object_ids == [deleted_object]
 
-    # The unknown objects are named in one warning
+    # Objects without a file are named in one warning, unknown ones in another
     warnings = [
         record for record in caplog.records if record.levelno == logging.WARNING
     ]
-    assert len(warnings) == 1
-    assert "Did not find a record of 2 object(s)" in warnings[0].getMessage()
-    assert warnings[0].__dict__["unknown_object_ids"] == unknown_object_ids
+    assert len(warnings) == 2
+    assert "Found 1 object(s)" in warnings[0].getMessage()
+    assert warnings[0].__dict__["object_ids_without_file"] == objects_without_file
+    assert "Did not find a record of 3 object(s)" in warnings[1].getMessage()
+    assert warnings[1].__dict__["unknown_object_ids"] == [
+        object_of_hub2,
+        *unknown_object_ids,
+    ]
+
+
+@pytest.mark.parametrize("object_count, batch_count", [(1, 1), (2, 1), (3, 2), (5, 3)])
+async def test_get_removable_object_ids_query_count(
+    rig: JointRig,
+    monkeypatch: pytest.MonkeyPatch,
+    object_count: int,
+    batch_count: int,
+):
+    """Test that `.get_removable_object_ids()` reads the ledger and the files once
+    each per batch of object IDs, and keeps the order of the IDs across batches.
+    """
+    # Use batches of two object IDs
+    monkeypatch.setattr("fis.core.interrogation.REMOVABILITY_BATCH_SIZE", 2)
+
+    # Store a file per object, alternating between cancelled and interrogated files
+    object_ids: list[UUID] = []
+    for index in range(object_count):
+        file = create_file_under_interrogation(HUB1)
+        file.state = "cancelled" if index % 2 == 0 else "interrogated"
+        await rig.file_dao.insert(file)
+        object_ids.append(await store_object(rig, file_id=file.id))
+
+    # Record the queries on both collections
+    ledger_queries = record_find_all_calls(monkeypatch, rig.object_ledger_dao)
+    file_queries = record_find_all_calls(monkeypatch, rig.file_dao)
+
+    # Ask about all objects
+    removable_object_ids = await rig.interrogation_handler.get_removable_object_ids(
+        storage_alias=HUB1, object_ids=object_ids
+    )
+
+    # The objects of the cancelled files come back, after one query per collection
+    #  and batch
+    assert removable_object_ids == object_ids[::2]
+    assert len(ledger_queries) == batch_count
+    assert len(file_queries) == batch_count
 
 
 async def test_report_handling_successful(rig: JointRig):

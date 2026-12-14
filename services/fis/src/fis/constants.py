@@ -27,4 +27,6 @@ OBJECT_LEDGER_COLLECTION = "objectLedger"
 UPLOAD_BOX_PRIORITY_COLLECTION = "uploadBoxPriority"
 BOX_PRIORITY_EVENT_KEY = "global"
 MAX_FILES_PER_REQUEST = 5
+# Object IDs per ledger query when checking which objects are removable
+REMOVABILITY_BATCH_SIZE = 1000
 CLAIM_CANDIDATE_COUNT = 5

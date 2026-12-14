@@ -21,6 +21,7 @@ import logging
 import random
 from contextlib import suppress
 from datetime import timedelta
+from itertools import batched
 from typing import cast
 from uuid import uuid4
 
@@ -30,6 +31,7 @@ from fis.config import Config
 from fis.constants import (
     CLAIM_CANDIDATE_COUNT,
     MAX_FILES_PER_REQUEST,
+    REMOVABILITY_BATCH_SIZE,
 )
 from fis.core import models
 from fis.ports.inbound.interrogation import InterrogationHandlerPort
@@ -45,8 +47,6 @@ from fis.ports.outbound.secrets import SecretsClientPort
 from ghga_event_schemas import pydantic_ as event_schemas
 from ghga_service_commons.utils.utc_dates import UTCDatetime
 from hexkit.protocols.dao import (
-    MultipleHitsFoundError,
-    NoHitsFoundError,
     PreconditionFailedError,
     ResourceAlreadyExistsError,
     ResourceNotFoundError,
@@ -59,6 +59,9 @@ log = logging.getLogger(__name__)
 
 # DHFS sets these afresh on every submission, so they don't tell reports apart.
 _TIMING_FIELDS = {"interrogated_at", "wall_time_seconds", "stage_seconds"}
+
+# A file in one of these states gets no more success reports or claims
+_REMOVABLE_FILE_STATES = {"cancelled", "archived"}
 
 
 class InterrogationHandler(InterrogationHandlerPort):
@@ -93,34 +96,49 @@ class InterrogationHandler(InterrogationHandlerPort):
         """Return the given object IDs that can be removed from the interrogation
         bucket of the Data Hub named by `storage_alias`.
 
-        Object IDs that don't correspond to FileUploads in the database are not
-        considered removable. This prevents timing issues where objects are deleted
-        in the gap between when DHFS creates the re-encrypted object and when FIS
-        finishes processing the InterrogationReport. It also guards against accidental
-        database issues that could cause FIS not to recognize legitimate files.
+        An object is removable once its file is cancelled, archived or deleted: its
+        object ledger record for the storage alias has `file_upload_deleted`, or its
+        file's state is 'cancelled' or 'archived'. Before that, a success report for
+        the object may still be in flight.
 
-        Raises:
-        - RuntimeError if more than one file has the same object ID.
+        An object without a record, or whose file document is missing while its record
+        lacks `file_upload_deleted`, is not removable. So an empty or restored
+        database can't make objects removable.
+
+        Works through the IDs in batches of `REMOVABILITY_BATCH_SIZE`, reading the
+        ledger and the files with one query each per batch, so memory use doesn't grow
+        with the number of IDs.
         """
         removable_object_ids: list[UUID4] = []
         unknown_object_ids: list[UUID4] = []
-        for object_id in object_ids:
-            try:
-                file = await self._file_dao.find_one(filter_={"object_id": object_id})
-            except NoHitsFoundError:
-                # Collected for the warning below
-                log.debug(
-                    "Did not find a record of a file with object ID %s.", object_id
-                )
-                unknown_object_ids.append(object_id)
-            except MultipleHitsFoundError as err:
-                # This should never happen, and if it does then we need eyes on it.
-                msg = f"Found multiple files with the same object_id of {object_id}."
-                log.critical(msg, extra={"object_id": object_id})
-                raise RuntimeError(msg) from err
-            else:
-                if file.can_remove:
+        object_ids_without_file: list[UUID4] = []
+        for batch in batched(object_ids, REMOVABILITY_BATCH_SIZE, strict=False):
+            records, file_states = await self._get_records_and_file_states(
+                storage_alias=storage_alias, object_ids=batch
+            )
+            for object_id in batch:
+                record = records.get(object_id)
+                if record is None:
+                    unknown_object_ids.append(object_id)
+                elif record.file_upload_deleted:
                     removable_object_ids.append(object_id)
+                elif record.file_id not in file_states:
+                    object_ids_without_file.append(object_id)
+                elif file_states[record.file_id] in _REMOVABLE_FILE_STATES:
+                    removable_object_ids.append(object_id)
+
+        if object_ids_without_file:
+            log.warning(
+                "Found %i object(s) in the interrogation bucket of %s whose file is"
+                + " neither in the database nor marked deleted, so they are not"
+                + " removable.",
+                len(object_ids_without_file),
+                storage_alias,
+                extra={
+                    "storage_alias": storage_alias,
+                    "object_ids_without_file": object_ids_without_file,
+                },
+            )
 
         if unknown_object_ids:
             log.warning(
@@ -134,6 +152,37 @@ class InterrogationHandler(InterrogationHandlerPort):
                 },
             )
         return removable_object_ids
+
+    async def _get_records_and_file_states(
+        self, *, storage_alias: str, object_ids: tuple[UUID4, ...]
+    ) -> tuple[dict[UUID4, models.ObjectLedgerRecord], dict[UUID4, str]]:
+        """Return the ledger records of the object IDs for the storage alias, and the
+        states of their files that still have a FileUpload, each keyed by ID.
+        """
+        records = {
+            record.object_id: record
+            async for record in self._object_ledger_dao.find_all(
+                filter_={
+                    "object_id": {"$in": list(object_ids)},
+                    "storage_alias": storage_alias,
+                }
+            )
+        }
+
+        # The state is only needed for files whose FileUpload still exists
+        file_ids = [
+            record.file_id
+            for record in records.values()
+            if not record.file_upload_deleted
+        ]
+        if not file_ids:
+            return records, {}
+
+        file_states = {
+            file.id: file.state
+            async for file in self._file_dao.find_all(filter_={"id": {"$in": file_ids}})
+        }
+        return records, file_states
 
     async def handle_interrogation_report(
         self, *, report: models.InterrogationReportWithSecret

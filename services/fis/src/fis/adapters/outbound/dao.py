@@ -42,7 +42,6 @@ async def get_file_dao(*, dao_factory: DaoFactoryProtocol) -> FileDao:
         dto_model=FileUnderInterrogation,
         id_field="id",
         indexes=[
-            MongoDbIndex(fields="object_id"),
             # Serves the $match of the waiting files
             MongoDbIndex(fields={"storage_alias": 1, "state": 1, "interrogated": 1}),
             # Lets the interrogated file gauge count from the index instead of the

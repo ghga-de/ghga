@@ -536,22 +536,26 @@ async def test_get_removable_files(
     """Test the POST /storages/{storage_alias}/uploads/can_remove endpoint"""
     url = f"/storages/{HUB1}/uploads/can_remove"
 
-    # Create test files with different can_remove states
+    # Store an archived file and an interrogated one, each with a recorded object
     file_removable = create_file_under_interrogation(HUB1)
-    file_removable.can_remove = True
-
+    file_removable.state = "archived"
     file_not_removable = create_file_under_interrogation(HUB1)
-    file_not_removable.can_remove = False
+    file_not_removable.state = "interrogated"
+    object_ids_by_file = {}
+    for file in (file_removable, file_not_removable):
+        await rig.file_dao.insert(file)
+        record = models.ObjectLedgerRecord(
+            object_id=uuid4(), file_id=file.id, storage_alias=HUB1
+        )
+        await rig.object_ledger_dao.insert(record)
+        object_ids_by_file[file.id] = record.object_id
 
-    # Insert files into DAO
-    await rig.file_dao.insert(file_removable)
-    await rig.file_dao.insert(file_not_removable)
-
-    # Create a UUID for a file that doesn't exist
-    non_existent_id = uuid4()
-
-    # Test data: list of file IDs to check
-    file_ids = [file_removable.object_id, file_not_removable.object_id, non_existent_id]
+    # Ask about both objects and one FIS has no record of
+    file_ids = [
+        object_ids_by_file[file_removable.id],
+        object_ids_by_file[file_not_removable.id],
+        uuid4(),
+    ]
 
     # Assert no auth returns a 401
     response = await rest_client.post(url, json=[str(id) for id in file_ids])
@@ -580,8 +584,8 @@ async def test_get_removable_files(
     )
     assert response.status_code == 200
 
-    # Only the removable file comes back, not the unknown object
-    assert response.json() == [str(file_removable.object_id)]
+    # Only the object of the archived file comes back, not the unknown object
+    assert response.json() == [str(object_ids_by_file[file_removable.id])]
 
     # Test with empty list
     response = await rest_client.post(url, json=[], headers=correct_headers)

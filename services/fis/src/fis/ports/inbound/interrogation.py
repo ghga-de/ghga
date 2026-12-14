@@ -100,14 +100,9 @@ class InterrogationHandlerPort(ABC):
         """Return the given object IDs that can be removed from the interrogation
         bucket of the Data Hub named by `storage_alias`.
 
-        Object IDs that don't correspond to FileUploads in the database are not
-        considered removable. This prevents timing issues where objects are deleted
-        in the gap between when DHFS creates the re-encrypted object and when FIS
-        finishes processing the InterrogationReport. It also guards against accidental
-        database issues that could cause FIS not to recognize legitimate files.
-
-        Raises:
-        - RuntimeError if more than one file has the same object ID.
+        An object is removable once its file is cancelled, archived or deleted. An
+        object without a record in the object ledger, or whose file document is
+        missing while its record lacks `file_upload_deleted`, is not removable.
         """
 
     @abstractmethod

@@ -414,7 +414,8 @@ async def get_removable_files(
     """Returns a subset of the provided object ID list containing the IDs of all S3
     objects which may be now removed from the interrogation bucket.
 
-    Object IDs that don't match any FileUploads in the database are not removable.
+    An object is removable once its file is cancelled, archived or deleted. Object IDs
+    are not removable if FIS doesn't know about them.
     """
     check_and_log_user_agent_header(
         request=request,
