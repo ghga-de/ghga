@@ -208,6 +208,97 @@ async def test_get_removable_object_ids_query_count(
     assert len(file_queries) == batch_count
 
 
+@pytest.mark.parametrize("ending", ["cancelled", "archived", "deleted"])
+async def test_object_superseded_during_success_report(rig: JointRig, ending: str):
+    """Test that a claim made while a success report is being handled doesn't make
+    the reported object removable, though the claim supersedes it, and that the end
+    of the file makes every recorded object removable.
+    """
+    handler = rig.interrogation_handler
+
+    # Store a waiting file and claim it, which issues the object to be reported
+    file = create_file_under_interrogation(HUB1)
+    await rig.file_dao.insert(file)
+    claimed_file = await handler.claim_file(storage_alias=HUB1, claimant_id=uuid4())
+    assert claimed_file
+    reported_object_id = claimed_file.reencrypted_object_id
+
+    # Let the lease run out, so the file can be claimed again
+    stored_file = await rig.file_dao.get_by_id(file.id)
+    stored_file.leased_until = now_utc_ms_prec() - timedelta(seconds=1)
+    await rig.file_dao.update(stored_file)
+
+    # Make the secret deposit claim the file again and ask which objects are
+    #  removable, as a request served while the report is being handled would
+    during_report: dict[str, Any] = {}
+
+    async def deposit_secret(*, secret: object) -> str:
+        reclaimed_file = await handler.claim_file(
+            storage_alias=HUB1, claimant_id=uuid4()
+        )
+        during_report["claimed_file"] = reclaimed_file
+        if reclaimed_file:
+            during_report["removable"] = await handler.get_removable_object_ids(
+                storage_alias=HUB1,
+                object_ids=[reported_object_id, reclaimed_file.reencrypted_object_id],
+            )
+        return "secret-id"
+
+    rig.secrets_client.deposit_secret.side_effect = deposit_secret
+
+    # Submit the success report for the first object
+    report = models.InterrogationReportWithSecret(
+        file_id=file.id,
+        storage_alias=HUB1,
+        bucket_id="interrogation1",
+        object_id=reported_object_id,
+        interrogated_at=now_utc_ms_prec(),
+        passed=True,
+        secret=b"secret",
+        encrypted_parts_md5=["abc"],
+        encrypted_parts_sha256=["sha"],
+        encrypted_size=1234,
+    )
+    await handler.handle_interrogation_report(report=report)
+
+    # The claim during the report superseded the reported object, yet neither
+    #  object was removable then
+    reclaimed_file = during_report["claimed_file"]
+    assert reclaimed_file
+    superseding_object_id = reclaimed_file.reencrypted_object_id
+    assert superseding_object_id != reported_object_id
+    assert during_report["removable"] == []
+
+    # The report was accepted, and still neither object is removable
+    stored_file = await rig.file_dao.get_by_id(file.id)
+    assert stored_file.state == "interrogated"
+    assert stored_file.object_id == reported_object_id
+    object_ids = [reported_object_id, superseding_object_id]
+    assert (
+        await handler.get_removable_object_ids(
+            storage_alias=HUB1, object_ids=object_ids
+        )
+        == []
+    )
+
+    # End the file as UCS would, with the reported object ID in the event
+    if ending == "deleted":
+        await handler.delete_file(file_id=file.id)
+    else:
+        ended_file = stored_file.model_copy(
+            update={"state": ending, "state_updated": now_utc_ms_prec()}
+        )
+        await handler.process_file_upload(file=ended_file)
+
+    # Both objects are removable now
+    assert (
+        await handler.get_removable_object_ids(
+            storage_alias=HUB1, object_ids=object_ids
+        )
+        == object_ids
+    )
+
+
 async def test_report_handling_successful(rig: JointRig):
     """Test the `.handle_interrogation_report()` method happy path"""
     file = create_file_under_interrogation(HUB1)
