@@ -498,16 +498,11 @@ async def test_do_rm_failures_do_not_stop_the_batch(capsys):
 @pytest.mark.asyncio
 async def test_do_rm_stale_box_stats_warn_once(capsys):
     """Files deleted with stale box stats count as deleted, with one warning."""
-
-    class StaleStatsClient(FakeUploadClient):
-        async def delete_file(self, *, file_id, file_alias):
-            await super().delete_file(file_id=file_id, file_alias=file_alias)
-            if file_alias != "c.bam":
-                raise BoxStatsUnavailableError(file_alias=file_alias)
-
     names = ("a.bam", "b.bam", "c.bam")
-    client = StaleStatsClient([_make_info(name) for name in names])
-    shell = ConfirmingShell(upload_client=client, answer=True)
+    errors: dict[str, Exception] = {
+        name: BoxStatsUnavailableError(file_alias=name) for name in names[:2]
+    }
+    shell, _ = _rm_shell(*map(_make_info, names), errors=errors)
 
     await shell._do_rm(["*.bam"])
 
