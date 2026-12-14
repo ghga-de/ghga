@@ -568,6 +568,7 @@ flows:
     - event: {topic: ivas, type: iva_send_code, class: plain}
       service: NOS
       action: sends the code over the IVA's own channel
+      condition: a failed event is dropped here, not sent to the DLQ, so that the code is not stored there
       children:
       - event: {topic: notifications, type: sms_notification, class: plain}
         service: NS

@@ -1301,6 +1301,7 @@
             "e": { "tp": "ivas", "ty": "iva_send_code", "k": "plain" },
             "s": "NOS",
             "a": "sends the code over the IVA's own channel",
+            "cond": "a failed event is dropped here, not sent to the DLQ, so that the code is not stored there",
             "kids": [
               {
                 "e": { "tp": "notifications", "ty": "sms_notification", "k": "plain" },
