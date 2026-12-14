@@ -596,10 +596,11 @@ cluster:
 # a reload, not a rebuild.
 # `just up mono` installs against the mono image instead of the per-member ones.
 # metldata does not start without an artifact model, so this installs the one
-# `just testbed-artifacts` generates, as `testbed-up` does.
+# `just testbed-artifacts` generates, as `testbed-up` does. It regenerates the model on
+# every run, first: the overlay is not tracked by git and would otherwise survive a
+# change to the metadata model, and a generation error then shows before the cluster.
 # Bring up (or update) the whole demo on kind and wait until it actually serves.
-up profile="": (demo-load profile)
-    @[ -f deploy/charts/ghga-demo/values-artifacts.yaml ] || just testbed-artifacts
+up profile="": testbed-artifacts (demo-load profile)
     @scripts/just/install-demo.sh "$1" -f deploy/charts/ghga-demo/values-artifacts.yaml
     @echo "gateway: http://localhost/  (portal at /, issuer at /ghga)"
 
@@ -637,8 +638,7 @@ testbed-artifacts:
 
 # `just testbed-up mono` adds the mono-image overlay, as `just up mono` does.
 # Deploy/refresh the demo with the testbed profile (sms, test OP, artifact model).
-testbed-up profile="": (demo-load profile)
-    @[ -f deploy/charts/ghga-demo/values-artifacts.yaml ] || just testbed-artifacts
+testbed-up profile="": testbed-artifacts (demo-load profile)
     @docker manifest inspect ghga/test-oidc-provider:2.2.0 > /dev/null 2>&1 || true
     @scripts/just/install-demo.sh "$1" \
       -f deploy/charts/ghga-demo/values-artifacts.yaml \
