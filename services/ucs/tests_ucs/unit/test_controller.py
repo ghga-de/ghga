@@ -16,7 +16,7 @@
 """Tests for the UploadController class"""
 
 import logging
-from asyncio import sleep
+from asyncio import gather, sleep, wait_for
 from collections.abc import Iterator
 from contextlib import contextmanager, nullcontext
 from datetime import timedelta
@@ -34,7 +34,11 @@ from ghga_event_schemas.pydantic_ import (
     InterrogationSuccess,
 )
 from ghga_service_commons.utils.utc_dates import UTCDatetime
-from hexkit.protocols.dao import ResourceNotFoundError, UniqueConstraintViolationError
+from hexkit.protocols.dao import (
+    PreconditionFailedError,
+    ResourceNotFoundError,
+    UniqueConstraintViolationError,
+)
 from hexkit.protocols.objstorage import ObjectStorageProtocol
 from hexkit.utils import now_utc_ms_prec
 from tests_ucs.fixtures.joint import JointRig
@@ -403,6 +407,88 @@ async def test_completion_recomputes_box_stats_from_truth(rig: JointRig):
 
     # Finally, verify that the FileUpload is unchanged (mostly a sanity check)
     assert await rig.file_upload_dao.get_by_id(file_id) == completed_upload
+
+
+async def test_concurrent_box_stats_refreshes_do_not_race(rig: JointRig):
+    """Test that refreshes of one box wait for each other instead of racing.
+
+    Each refresh yields while it calculates, so if they ran side by side, all but the
+    first would lose the version check and wait out the retry interval.
+    """
+    box_id = await rig.create_default_box()
+    for index in range(5):
+        file_upload = make_file_upload(state="inbox")
+        file_upload.box_id = box_id
+        file_upload.alias = f"file_{index}"
+        await rig.file_upload_dao.insert(file_upload)
+
+    aggregator = rig.controller._box_stats_aggregator
+    compute_box_stats = aggregator.compute_box_stats
+
+    async def compute_after_yielding(*, box_id: UUID4) -> tuple[int, int]:
+        await sleep(MIN_SLEEP)
+        return await compute_box_stats(box_id=box_id)
+
+    lost_races = 0
+    update_box = rig.file_upload_box_dao.update
+
+    async def count_lost_races(dto, **kwargs) -> None:
+        nonlocal lost_races
+        try:
+            await update_box(dto, **kwargs)
+        except PreconditionFailedError:
+            lost_races += 1
+            raise
+
+    with (
+        patch.object(aggregator, "compute_box_stats", compute_after_yielding),
+        patch.object(rig.file_upload_box_dao, "update", count_lost_races),
+    ):
+        refreshes = (rig.controller._update_box_stats(box_id=box_id) for _ in range(5))
+        await wait_for(gather(*refreshes), timeout=5)
+
+    assert lost_races == 0
+    box = await rig.file_upload_box_dao.get_by_id(box_id)
+    assert (box.file_count, box.size) == (5, 5 * DECRYPTED_SIZE)
+
+
+async def test_failed_box_stats_refresh_releases_the_lock(rig: JointRig):
+    """Test that a refresh that fails lets the next refresh of the box run.
+
+    The second refresh waits for the lock while the first one fails, so it would
+    hang if the failure kept the lock.
+    """
+    box_id = await rig.create_default_box()
+    file_upload = make_file_upload(state="inbox")
+    file_upload.box_id = box_id
+    await rig.file_upload_dao.insert(file_upload)
+
+    aggregator = rig.controller._box_stats_aggregator
+    compute_box_stats = aggregator.compute_box_stats
+    calls = 0
+
+    async def fail_first_call(*, box_id: UUID4) -> tuple[int, int]:
+        nonlocal calls
+        calls += 1
+        await sleep(MIN_SLEEP)  # lets the second refresh queue for the lock
+        if calls == 1:
+            raise RuntimeError("database unavailable")
+        return await compute_box_stats(box_id=box_id)
+
+    with patch.object(aggregator, "compute_box_stats", fail_first_call):
+        first, second = await wait_for(
+            gather(
+                rig.controller._update_box_stats(box_id=box_id),
+                rig.controller._update_box_stats(box_id=box_id),
+                return_exceptions=True,
+            ),
+            timeout=5,
+        )
+
+    assert isinstance(first, UploadControllerPort.BoxStatsCalcError)
+    assert second is None
+    box = await rig.file_upload_box_dao.get_by_id(box_id)
+    assert (box.file_count, box.size) == (1, DECRYPTED_SIZE)
 
 
 async def test_lock_recomputes_box_stats(rig: JointRig):

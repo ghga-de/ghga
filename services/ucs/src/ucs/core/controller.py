@@ -15,8 +15,10 @@
 
 """Implements the UploadController class to manage file uploads"""
 
+import asyncio
 import contextlib
 import logging
+import weakref
 from collections.abc import Collection
 from datetime import timedelta
 from math import ceil
@@ -83,6 +85,10 @@ class UploadController(UploadControllerPort):
         self._upload_activity_dao = upload_activity_dao
         self._box_stats_aggregator = box_stats_aggregator
         self._s3_client = s3_client
+        # A box's lock lives only while a refresh holds or awaits it.
+        self._box_stats_locks: weakref.WeakValueDictionary[UUID4, asyncio.Lock] = (
+            weakref.WeakValueDictionary()
+        )
 
     async def create_file_upload_box(
         self, *, storage_alias: str, max_size: int
@@ -237,14 +243,28 @@ class UploadController(UploadControllerPort):
 
         This helps mitigate potential state inconsistency arising from a hard crash.
 
-        Potential race conditions are mitigated by a basic retry mechanism that waits
-        a brief interval before re-fetching the box and re-calculating the stats, then
-        attempting the update again.
+        Refreshes of one box wait for each other in this process, so changes that
+        arrive together, such as a batch of deletes, do not lose the version check to
+        each other and wait out its retry interval. Writes from other processes are
+        still caught by the version check: the retry mechanism waits a brief interval
+        before re-fetching the box and re-calculating the stats, then attempts the
+        update again.
 
         Raises:
         - `BoxNotFoundError` if the box no longer exists.
         - `BoxStatsCalcError` if there's a problem calculating box size and file count,
           or if the database can't be updated due to a race condition.
+        """
+        lock = self._box_stats_locks.get(box_id)
+        if lock is None:
+            lock = self._box_stats_locks[box_id] = asyncio.Lock()
+        async with lock:
+            await self._refresh_box_stats(box_id=box_id)
+
+    async def _refresh_box_stats(self, *, box_id: UUID4) -> None:
+        """Recalculate the box stats and write them if they changed.
+
+        Called by `_update_box_stats()`, which documents the behavior and errors.
         """
         async for attempt in race_condition_retries(
             description=f"update stats for box {box_id}",
