@@ -90,13 +90,6 @@ async def upload_client(
     The WPAT user input is patched, and the Upload API health
     check is also patched to always return True.
     """
-    box_ids_mock = AsyncMock()
-    box_ids_mock.return_value = (TEST_RDUB_ID, TEST_FUB_ID)
-    monkeypatch.setattr(
-        "ghga_connector.core.work_package.WorkPackageClient.get_package_box_ids",
-        box_ids_mock,
-    )
-
     # Mock the health endpoint
     monkeypatch.setattr(
         "ghga_connector.core.uploading.api_calls.is_service_healthy", lambda s: True

@@ -15,6 +15,7 @@
 
 """Unit tests for Work Package operations"""
 
+from asyncio import gather
 from uuid import uuid4
 
 import crypt4gh.keys
@@ -93,7 +94,7 @@ async def test_get_package_box_ids_fetched_once(
     work_package_api: WorkPackageApiMock,
     monkeypatch,
 ):
-    """The box IDs are fetched once per client, as a work package's boxes never change."""
+    """The box IDs are fetched once per client, also by calls made at the same time."""
     private_key = SecretBytes(crypt4gh.keys.get_private_key(PRIVATE_KEY_FILE, ""))
     monkeypatch.setattr(
         "ghga_connector.core.work_package.get_work_package_token",
@@ -115,7 +116,11 @@ async def test_get_package_box_ids_fetched_once(
             my_public_key=b"",  # doesn't matter for this test
         )
 
-        assert await work_package_client.get_package_box_ids() == (rdub_id, fub_id)
-        assert await work_package_client.get_package_box_ids() == (rdub_id, fub_id)
+        together = await gather(
+            work_package_client.get_package_box_ids(),
+            work_package_client.get_package_box_ids(),
+        )
+        later = await work_package_client.get_package_box_ids()
 
+    assert [*together, later] == [(rdub_id, fub_id)] * 3
     assert len(work_package_api.requests) == 1

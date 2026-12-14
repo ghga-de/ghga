@@ -61,9 +61,9 @@ class WorkPackageClient:
             data=encrypted_token, key=my_private_key.get_secret_value()
         )
 
-        self._package_box_ids: tuple[UUID4, UUID4] | None = None
-
-        # Per-instance cache so each instance (and its event loop) gets its own cache.
+        # Per-instance caches so each instance (and its event loop) gets its own cache.
+        # A work package's boxes never change, so their IDs are fetched once.
+        self.get_package_box_ids = alru_cache(maxsize=1)(self._get_package_box_ids)
         self.get_upload_wot = alru_cache(
             maxsize=UPLOAD_WOT_CACHE_SIZE, typed=True, ttl=UPLOAD_WOT_CACHE_TIME
         )(self._get_upload_wot)
@@ -126,24 +126,22 @@ class WorkPackageClient:
         work_package = await self._get_work_package()
         return work_package["files"]
 
-    async def get_package_box_ids(self) -> tuple[UUID4, UUID4]:
+    async def _get_package_box_ids(self) -> tuple[UUID4, UUID4]:
         """Call Work Package API and retrieve the ResearchDataUploadBox and FileUploadBox IDs.
 
-        Returns a 2-tuple containing the RDUB ID and FUB ID, in that order. A work
-        package's boxes never change, so the IDs are fetched once per client; calls
-        made before the first answer arrives each fetch them.
+        Returns a 2-tuple containing the RDUB ID and FUB ID, in that order.
+
+        Results from this method are cached per instance: call it as
+        `get_package_box_ids()`.
 
         Raises:
             NoWorkPackageAccessError: If a 403 is received.
             InvalidWorkPackageResponseError: If any other non-200 error code is received.
         """
-        if self._package_box_ids is None:
-            work_package = await self._get_work_package()
-            self._package_box_ids = (
-                UUID(work_package["research_data_upload_box_id"]),
-                UUID(work_package["file_upload_box_id"]),
-            )
-        return self._package_box_ids
+        work_package = await self._get_work_package()
+        rdub_id = UUID(work_package["research_data_upload_box_id"])
+        fub_id = UUID(work_package["file_upload_box_id"])
+        return rdub_id, fub_id
 
     async def get_download_wot(self, *, file_id: str) -> str:
         """Get a work order token from the Work Package API enabling download of a single file"""

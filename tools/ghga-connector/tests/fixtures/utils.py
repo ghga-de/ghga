@@ -72,11 +72,14 @@ def make_mock_uploader(
 @pytest.fixture()
 def patch_work_package_functions(monkeypatch):
     """Patches work package functions for up and download as well as input"""
-    box_ids_mock = AsyncMock()
-    box_ids_mock.return_value = (TEST_RDUB_ID, TEST_FUB_ID)
+
+    # A function rather than an AsyncMock, which the alru_cache around it can't wrap
+    async def get_package_box_ids(self) -> tuple[UUID, UUID]:
+        return TEST_RDUB_ID, TEST_FUB_ID
+
     monkeypatch.setattr(
-        "ghga_connector.core.work_package.WorkPackageClient.get_package_box_ids",
-        box_ids_mock,
+        "ghga_connector.core.work_package.WorkPackageClient._get_package_box_ids",
+        get_package_box_ids,
     )
     monkeypatch.setattr(
         "ghga_connector.core.work_package.get_work_package_token",
