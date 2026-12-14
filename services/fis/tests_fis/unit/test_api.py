@@ -489,6 +489,71 @@ async def test_release_file(
     assert await rig.file_dao.get_by_id(other_hub_file.id) == other_hub_file
 
 
+async def test_endpoints_after_file_deletion(
+    rest_client: AsyncTestClient, rig: JointRig, jwt_factory: JWTTestFactory
+):
+    """Test that a report, renewal or release for a file that UCS deleted after it
+    was claimed gets a 404 and doesn't change the object ledger.
+    """
+    headers = {**jwt_factory.auth_header(HUB1), "User-Agent": TEST_USER_AGENT}
+    claimant_id = uuid4()
+    body = {"claimant_id": str(claimant_id)}
+
+    # Store a waiting file and claim it, which issues an object
+    file = create_file_under_interrogation(HUB1)
+    await rig.file_dao.insert(file)
+    claimed_file = await rig.interrogation_handler.claim_file(
+        storage_alias=HUB1, claimant_id=claimant_id
+    )
+    assert claimed_file
+    object_id = claimed_file.reencrypted_object_id
+
+    # Delete the file as the deletion event from UCS would
+    await rig.interrogation_handler.delete_file(file_id=file.id)
+    ledger = [record async for record in rig.object_ledger_dao.find_all(filter_={})]
+    assert ledger == [
+        models.ObjectLedgerRecord(
+            object_id=object_id,
+            file_id=file.id,
+            storage_alias=HUB1,
+            file_upload_deleted=True,
+        )
+    ]
+
+    # Submit a success report for the claimed object
+    report = {
+        "file_id": str(file.id),
+        "storage_alias": HUB1,
+        "bucket_id": "interrogation1",
+        "object_id": str(object_id),
+        "interrogated_at": now_utc_ms_prec().isoformat(),
+        "passed": True,
+        "secret": "c2VjcmV0X2RhdGFfaGVyZQ==",
+        "encrypted_parts_md5": ["abc123"],
+        "encrypted_parts_sha256": ["sha256_1"],
+        "encrypted_size": 1234,
+    }
+    response = await rest_client.post(
+        f"/storages/{HUB1}/interrogation-reports", json=report, headers=headers
+    )
+    assert response.status_code == 404
+
+    # Renew and release the lease
+    for action in ["renew", "release"]:
+        response = await rest_client.post(
+            f"/rpc/storages/{HUB1}/uploads/{file.id}/{action}",
+            json=body,
+            headers=headers,
+        )
+        assert response.status_code == 404
+
+    # The secret wasn't deposited, and the ledger didn't change
+    rig.secrets_client.deposit_secret.assert_not_called()
+    assert [
+        record async for record in rig.object_ledger_dao.find_all(filter_={})
+    ] == ledger
+
+
 @pytest.mark.parametrize(
     "action, handler_method",
     [("renew", "renew_lease"), ("release", "release_file")],
