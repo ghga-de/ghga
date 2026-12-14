@@ -596,14 +596,24 @@ async def test_get_files_not_yet_interrogated(rig: JointRig):
 
 @pytest.mark.parametrize("report_is_present", [True, False])
 async def test_delete_file(rig: JointRig, report_is_present: bool):
-    """Test the `.delete_file()` method"""
+    """Test that `.delete_file()` marks the file's ledger records before deleting the
+    file and its report, and that a redelivered deletion does the same again.
+    """
     file = create_file_under_interrogation(HUB1)
-
-    # Deleting a file that doesn't exist should not raise an error
-    await rig.interrogation_handler.delete_file(file_id=file.id)
-
-    # Insert the file and an interrogation report, then delete
     await rig.file_dao.insert(file)
+
+    # Record two objects of the file and one of another file
+    records_of_file = [
+        models.ObjectLedgerRecord(
+            object_id=uuid4(), file_id=file.id, storage_alias=HUB1
+        )
+        for _ in range(2)
+    ]
+    record_of_other_file = models.ObjectLedgerRecord(
+        object_id=uuid4(), file_id=uuid4(), storage_alias=HUB1
+    )
+    for record in [*records_of_file, record_of_other_file]:
+        await rig.object_ledger_dao.insert(record)
 
     if report_is_present:
         report = models.InterrogationReport(
@@ -623,6 +633,20 @@ async def test_delete_file(rig: JointRig, report_is_present: bool):
     if report_is_present:
         with pytest.raises(ResourceNotFoundError):
             await rig.interrogation_report_dao.get_by_id(file.id)
+
+    # Verify only the records of the deleted file are marked
+    expected_ledger = {
+        record.object_id: record.model_copy(update={"file_upload_deleted": True})
+        for record in records_of_file
+    }
+    expected_ledger[record_of_other_file.object_id] = record_of_other_file
+    ledger = {record.object_id: record for record in await get_ledger(rig)}
+    assert ledger == expected_ledger
+
+    # Redeliver the deletion, which must not raise or change the ledger
+    await rig.interrogation_handler.delete_file(file_id=file.id)
+    ledger = {record.object_id: record for record in await get_ledger(rig)}
+    assert ledger == expected_ledger
 
 
 async def test_report_handling_duplicate(rig: JointRig):

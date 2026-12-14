@@ -871,8 +871,14 @@ class InterrogationHandler(InterrogationHandlerPort):
         deletion in UCS. The usual cause for this is the replacement of a failed or
         cancelled FileUpload with a new instance for the same file alias.
 
+        The file's object ledger records are marked before the file document goes,
+        since they can't name the file's state after that. A redelivered event marks
+        and deletes again.
+
         If no matching entry is found, it is assumed that the entry was already deleted.
         """
+        await self._mark_file_upload_deleted(file_id=file_id)
+
         with suppress(ResourceNotFoundError):
             await self._interrogation_report_dao.delete(file_id)
             log.info("Interrogation report deleted for file ID %s.", file_id)
@@ -882,6 +888,25 @@ class InterrogationHandler(InterrogationHandlerPort):
             log.info("Local copy deleted for file ID %s.", file_id)
         except ResourceNotFoundError:
             log.info("Did not find file with ID %s; presumed already deleted.", file_id)
+
+    async def _mark_file_upload_deleted(self, *, file_id: UUID4) -> None:
+        """Set `file_upload_deleted` on every object ledger record of the file."""
+        unmarked_records = [
+            record.model_copy(update={"file_upload_deleted": True})
+            async for record in self._object_ledger_dao.find_all(
+                filter_={"file_id": file_id, "file_upload_deleted": False}
+            )
+        ]
+        if not unmarked_records:
+            return
+
+        await self._object_ledger_dao.update_many(unmarked_records)
+        log.info(
+            "Marked %i object ledger record(s) of file %s as deleted.",
+            len(unmarked_records),
+            file_id,
+            extra={"file_id": file_id},
+        )
 
     async def store_upload_box_priority(
         self, *, priority: models.UploadBoxPriority
