@@ -185,8 +185,9 @@ def configure_logging(*, config: LoggingConfig, logger: Logger | None = None):
     logger as well. Will also log the complete configuration of the service with
     secret values hidden, if it's passed to this function and inherits from LoggingConfig.
 
-    Configuring the root logger below INFO keeps the loggers in `DATA_LOGGERS` at
-    INFO, since at DEBUG they log the data they send.
+    Configuring the root logger below INFO raises the loggers in `DATA_LOGGERS` to
+    INFO, since at DEBUG they log the data they send. A level set higher beforehand
+    is kept.
     """
     formatter = (
         Formatter(config.log_format)
@@ -200,16 +201,16 @@ def configure_logging(*, config: LoggingConfig, logger: Logger | None = None):
 
     if not logger:
         logger = getLogger()
-        configures_root = True
-    else:
-        configures_root = False
 
     logger.setLevel(config.log_level)
     logger.addHandler(handler)
 
-    if configures_root and logger.getEffectiveLevel() < INFO:
+    if logger is getLogger() and logger.getEffectiveLevel() < INFO:
         for name in DATA_LOGGERS:
-            getLogger(name).setLevel(INFO)
+            data_logger = getLogger(name)
+            # Only raise the level: WARNING, say, must not become INFO
+            if data_logger.getEffectiveLevel() < INFO:
+                data_logger.setLevel(INFO)
 
     logger.info(
         "Logging configured, complete configuration in details",
