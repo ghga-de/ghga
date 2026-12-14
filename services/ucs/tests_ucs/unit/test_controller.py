@@ -16,7 +16,7 @@
 """Tests for the UploadController class"""
 
 import logging
-from asyncio import gather, sleep, wait_for
+from asyncio import Event, create_task, gather, sleep, wait_for
 from collections.abc import Iterator
 from contextlib import contextmanager, nullcontext
 from datetime import timedelta
@@ -489,6 +489,45 @@ async def test_failed_box_stats_refresh_releases_the_lock(rig: JointRig):
     assert second is None
     box = await rig.file_upload_box_dao.get_by_id(box_id)
     assert (box.file_count, box.size) == (1, DECRYPTED_SIZE)
+
+
+async def test_box_stats_refresh_goes_on_past_a_stalled_one(
+    rig: JointRig, monkeypatch: pytest.MonkeyPatch
+):
+    """Test that a refresh waits only briefly for a refresh that stalls holding the lock.
+
+    It then refreshes without the lock, and the stalled refresh, once it goes on,
+    loses the version check and finds the stats already written.
+    """
+    monkeypatch.setattr("ucs.core.controller.BOX_STATS_LOCK_TIMEOUT", 0.01)
+    box_id = await rig.create_default_box()
+    file_upload = make_file_upload(state="inbox")
+    file_upload.box_id = box_id
+    await rig.file_upload_dao.insert(file_upload)
+
+    aggregator = rig.controller._box_stats_aggregator
+    compute_box_stats = aggregator.compute_box_stats
+    stalled, resume = Event(), Event()
+
+    async def stall_first_call(*, box_id: UUID4) -> tuple[int, int]:
+        if not stalled.is_set():
+            stalled.set()
+            await resume.wait()
+        return await compute_box_stats(box_id=box_id)
+
+    with patch.object(aggregator, "compute_box_stats", stall_first_call):
+        first = create_task(rig.controller._update_box_stats(box_id=box_id))
+        await stalled.wait()
+
+        await wait_for(rig.controller._update_box_stats(box_id=box_id), timeout=5)
+        box = await rig.file_upload_box_dao.get_by_id(box_id)
+        assert (box.file_count, box.size) == (1, DECRYPTED_SIZE)
+        assert not first.done()
+
+        resume.set()
+        await wait_for(first, timeout=5)
+
+    assert await rig.file_upload_box_dao.get_by_id(box_id) == box
 
 
 async def test_lock_recomputes_box_stats(rig: JointRig):

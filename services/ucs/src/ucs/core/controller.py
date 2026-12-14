@@ -19,7 +19,7 @@ import asyncio
 import contextlib
 import logging
 import weakref
-from collections.abc import Collection
+from collections.abc import AsyncIterator, Collection
 from datetime import timedelta
 from math import ceil
 from typing import Any
@@ -44,7 +44,12 @@ from hexkit.protocols.dao import (
 )
 from hexkit.utils import now_utc_ms_prec
 from ucs.config import Config
-from ucs.constants import MAX_PART_COUNT, MAX_PART_SIZE, MIN_PART_SIZE
+from ucs.constants import (
+    BOX_STATS_LOCK_TIMEOUT,
+    MAX_PART_COUNT,
+    MAX_PART_SIZE,
+    MIN_PART_SIZE,
+)
 from ucs.core.models import (
     BoxRequeueResult,
     FileUpload,
@@ -66,6 +71,30 @@ from ucs.ports.outbound.storage import S3ClientPort
 log = logging.getLogger(__name__)
 
 
+@contextlib.asynccontextmanager
+async def _held_if_free_soon(
+    lock: asyncio.Lock, *, box_id: UUID4
+) -> AsyncIterator[None]:
+    """Hold `lock` if it comes free within `BOX_STATS_LOCK_TIMEOUT` seconds.
+
+    Otherwise go on without it. A wait that times out does not take the lock.
+    """
+    try:
+        async with asyncio.timeout(BOX_STATS_LOCK_TIMEOUT):
+            await lock.acquire()
+    except TimeoutError:
+        log.warning(
+            "Refreshing the stats of box %s without its lock, which is still held.",
+            box_id,
+        )
+        yield
+        return
+    try:
+        yield
+    finally:
+        lock.release()
+
+
 class UploadController(UploadControllerPort):
     """A class for managing file uploads"""
 
@@ -85,7 +114,7 @@ class UploadController(UploadControllerPort):
         self._upload_activity_dao = upload_activity_dao
         self._box_stats_aggregator = box_stats_aggregator
         self._s3_client = s3_client
-        # A box's lock lives only while a refresh holds or awaits it.
+        # A box's lock lives only while a refresh of that box runs.
         self._box_stats_locks: weakref.WeakValueDictionary[UUID4, asyncio.Lock] = (
             weakref.WeakValueDictionary()
         )
@@ -248,54 +277,56 @@ class UploadController(UploadControllerPort):
         each other and wait out its retry interval. Writes from other processes are
         still caught by the version check: the retry mechanism waits a brief interval
         before re-fetching the box and re-calculating the stats, then attempts the
-        update again.
+        update again. The lock is held for one attempt at a time, so that wait does
+        not hold up the other refreshes. An attempt waits at most
+        `BOX_STATS_LOCK_TIMEOUT` seconds for the lock and then goes on without it, so
+        a refresh that stalls, e.g. on the database, does not stall the others; the
+        version check still guards that write.
 
         Raises:
         - `BoxNotFoundError` if the box no longer exists.
         - `BoxStatsCalcError` if there's a problem calculating box size and file count,
           or if the database can't be updated due to a race condition.
         """
-        lock = self._box_stats_locks.get(box_id)
-        if lock is None:
-            lock = self._box_stats_locks[box_id] = asyncio.Lock()
-        async with lock:
-            await self._refresh_box_stats(box_id=box_id)
-
-    async def _refresh_box_stats(self, *, box_id: UUID4) -> None:
-        """Recalculate the box stats and write them if they changed.
-
-        Called by `_update_box_stats()`, which documents the behavior and errors.
-        """
+        lock = self._box_stats_locks.setdefault(box_id, asyncio.Lock())
         async for attempt in race_condition_retries(
             description=f"update stats for box {box_id}",
             error_on_failure=lambda: self.BoxStatsCalcError(box_id=box_id),
             logger=log,
         ):
             with attempt:
-                box = await self._get_box(box_id=box_id, require_unlocked=False)
-                file_count, total_size = await self._calc_box_stats(box_id=box_id)
+                async with _held_if_free_soon(lock, box_id=box_id):
+                    await self._refresh_box_stats(box_id=box_id)
 
-                # Since every update triggers an event, only update if data differs
-                if file_count == box.file_count and total_size == box.size:
-                    return
+    async def _refresh_box_stats(self, *, box_id: UUID4) -> None:
+        """Recalculate the box stats once and write them if they changed.
 
-                updated_box = box.model_copy(
-                    update={
-                        "version": box.version + 1,
-                        "file_count": file_count,
-                        "size": total_size,
-                    }
-                )
+        Called by `_update_box_stats()`, which documents the behavior and errors.
+        """
+        box = await self._get_box(box_id=box_id, require_unlocked=False)
+        file_count, total_size = await self._calc_box_stats(box_id=box_id)
 
-                # Try to update the box stats
-                await self._file_upload_box_dao.update(
-                    updated_box,
-                    precondition={
-                        "version": box.version,
-                        "file_count": box.file_count,
-                        "size": box.size,
-                    },
-                )
+        # Since every update triggers an event, only update if data differs
+        if file_count == box.file_count and total_size == box.size:
+            return
+
+        updated_box = box.model_copy(
+            update={
+                "version": box.version + 1,
+                "file_count": file_count,
+                "size": total_size,
+            }
+        )
+
+        # Try to update the box stats
+        await self._file_upload_box_dao.update(
+            updated_box,
+            precondition={
+                "version": box.version,
+                "file_count": box.file_count,
+                "size": box.size,
+            },
+        )
 
     async def update_box_max_size(
         self, *, box_id: UUID4, version: int, max_size: int
