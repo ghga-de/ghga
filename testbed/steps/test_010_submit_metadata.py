@@ -159,7 +159,7 @@ def submit_metadata(fixtures: JointFixture):
     submission_store = config.submission_store
     # one submission per study, since a submission holds exactly one study
     for metadata_json_path in config.submission_metadata_paths:
-        if metadata_json_path == config.reserved_metadata_path:
+        if metadata_json_path.resolve() == config.reserved_metadata_path.resolve():
             continue
         known_ids = {path.stem for path in submission_store.glob("*.json")}
         with chdir(config.submission_registry):

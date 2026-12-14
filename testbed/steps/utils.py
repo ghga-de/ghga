@@ -80,7 +80,8 @@ def run_dskit(
     terminal = pty.openpty() if answer is not None else ()
     try:
         if terminal:
-            os.write(terminal[0], f"{answer}\n".encode())
+            # Ctrl-D after the answer ends input, so a further question fails at once
+            os.write(terminal[0], f"{answer}\n\x04".encode())
         completed = subprocess.run(  # nosec B607, B603
             ["ghga-datasteward-kit", *args],
             stdin=terminal[1] if terminal else None,
