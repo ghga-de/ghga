@@ -15,6 +15,8 @@
 
 """Unit tests for Work Package operations"""
 
+from uuid import uuid4
+
 import crypt4gh.keys
 import pytest
 from pydantic import SecretBytes
@@ -85,3 +87,35 @@ async def test_get_work_package_file_info(
         else:
             with pytest.raises(expected_error):
                 await work_package_client.get_package_files()
+
+
+async def test_get_package_box_ids_fetched_once(
+    work_package_api: WorkPackageApiMock,
+    monkeypatch,
+):
+    """The box IDs are fetched once per client, as a work package's boxes never change."""
+    private_key = SecretBytes(crypt4gh.keys.get_private_key(PRIVATE_KEY_FILE, ""))
+    monkeypatch.setattr(
+        "ghga_connector.core.work_package.get_work_package_token",
+        mock_work_package_token,
+    )
+    rdub_id, fub_id = uuid4(), uuid4()
+    work_package_api.on_get_work_package = respond(
+        200,
+        json={
+            "research_data_upload_box_id": str(rdub_id),
+            "file_upload_box_id": str(fub_id),
+        },
+    )
+
+    async with async_client(purpose="upload") as client:
+        work_package_client = WorkPackageClient(
+            client=client,
+            my_private_key=private_key,
+            my_public_key=b"",  # doesn't matter for this test
+        )
+
+        assert await work_package_client.get_package_box_ids() == (rdub_id, fub_id)
+        assert await work_package_client.get_package_box_ids() == (rdub_id, fub_id)
+
+    assert len(work_package_api.requests) == 1

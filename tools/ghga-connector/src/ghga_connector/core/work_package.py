@@ -61,6 +61,8 @@ class WorkPackageClient:
             data=encrypted_token, key=my_private_key.get_secret_value()
         )
 
+        self._package_box_ids: tuple[UUID4, UUID4] | None = None
+
         # Per-instance cache so each instance (and its event loop) gets its own cache.
         self.get_upload_wot = alru_cache(
             maxsize=UPLOAD_WOT_CACHE_SIZE, typed=True, ttl=UPLOAD_WOT_CACHE_TIME
@@ -127,16 +129,21 @@ class WorkPackageClient:
     async def get_package_box_ids(self) -> tuple[UUID4, UUID4]:
         """Call Work Package API and retrieve the ResearchDataUploadBox and FileUploadBox IDs.
 
-        Returns a 2-tuple containing the RDUB ID and FUB ID, in that order.
+        Returns a 2-tuple containing the RDUB ID and FUB ID, in that order. A work
+        package's boxes never change, so the IDs are fetched once per client; calls
+        made before the first answer arrives each fetch them.
 
         Raises:
             NoWorkPackageAccessError: If a 403 is received.
             InvalidWorkPackageResponseError: If any other non-200 error code is received.
         """
-        work_package = await self._get_work_package()
-        rdub_id = UUID(work_package["research_data_upload_box_id"])
-        fub_id = UUID(work_package["file_upload_box_id"])
-        return rdub_id, fub_id
+        if self._package_box_ids is None:
+            work_package = await self._get_work_package()
+            self._package_box_ids = (
+                UUID(work_package["research_data_upload_box_id"]),
+                UUID(work_package["file_upload_box_id"]),
+            )
+        return self._package_box_ids
 
     async def get_download_wot(self, *, file_id: str) -> str:
         """Get a work order token from the Work Package API enabling download of a single file"""
