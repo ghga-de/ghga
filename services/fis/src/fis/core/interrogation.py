@@ -22,6 +22,7 @@ import random
 from contextlib import suppress
 from datetime import timedelta
 from typing import cast
+from uuid import uuid4
 
 from pydantic import UUID4, SecretBytes
 
@@ -35,6 +36,7 @@ from fis.ports.inbound.interrogation import InterrogationHandlerPort
 from fis.ports.outbound.dao import (
     FileDao,
     InterrogationReportDao,
+    ObjectLedgerDao,
     UploadBoxPriorityDao,
 )
 from fis.ports.outbound.event_pub import EventPubTranslatorPort
@@ -70,6 +72,7 @@ class InterrogationHandler(InterrogationHandlerPort):
         config: Config,
         file_dao: FileDao,
         interrogation_report_dao: InterrogationReportDao,
+        object_ledger_dao: ObjectLedgerDao,
         upload_box_priority_dao: UploadBoxPriorityDao,
         interrogation_queue: InterrogationQueuePort,
         event_publisher: EventPubTranslatorPort,
@@ -78,6 +81,7 @@ class InterrogationHandler(InterrogationHandlerPort):
         self._config = config
         self._file_dao = file_dao
         self._interrogation_report_dao = interrogation_report_dao
+        self._object_ledger_dao = object_ledger_dao
         self._upload_box_priority_dao = upload_box_priority_dao
         self._interrogation_queue = interrogation_queue
         self._publisher = event_publisher
@@ -138,7 +142,9 @@ class InterrogationHandler(InterrogationHandlerPort):
 
         If the report relays a success, then deposit the secret with EKSS and publish
         an InterrogationSuccess event. Also updates the file in the database with the
-        new object ID, bucket ID, and encrypted_size.
+        new object ID, bucket ID, and encrypted_size. If the object ledger has no
+        record of the object ID yet, as when a DHFS instance drew the ID itself, add
+        one first.
 
         If the report relays a failure, publish an InterrogationFailure event.
 
@@ -266,7 +272,8 @@ class InterrogationHandler(InterrogationHandlerPort):
     ) -> None:
         """Handle a successful interrogation report.
 
-        Stores the report in the database and updates the FileUnderInterrogation state,
+        Records the object ID in the object ledger unless it is there already, stores
+        the report in the database and updates the FileUnderInterrogation state,
         deposits the file encryption secret with EKSS, and publishes an
         InterrogationSuccess event. If some error occurs while updating the database,
         the secret is deleted from EKSS.
@@ -280,6 +287,23 @@ class InterrogationHandler(InterrogationHandlerPort):
         encrypted_size = cast(int, report.encrypted_size)
         encrypted_parts_md5 = cast(list[str], report.encrypted_parts_md5)
         encrypted_parts_sha256 = cast(list[str], report.encrypted_parts_sha256)
+
+        # Record the object before anything else. A DHFS that predates issued object
+        #  IDs draws its own, and a record left by a failed report does no harm.
+        with suppress(ResourceAlreadyExistsError):
+            await self._object_ledger_dao.insert(
+                models.ObjectLedgerRecord(
+                    object_id=object_id,
+                    file_id=file.id,
+                    storage_alias=file.storage_alias,
+                )
+            )
+            log.info(
+                "Recorded object %s of file %s, which FIS didn't issue.",
+                object_id,
+                file.id,
+                extra={"file_id": file.id, "object_id": object_id},
+            )
 
         # Deposit the secret with the EKSS
         try:
@@ -540,8 +564,12 @@ class InterrogationHandler(InterrogationHandlerPort):
 
     async def claim_file(
         self, *, storage_alias: str, claimant_id: UUID4
-    ) -> models.BaseFileInformation | None:
-        """Lease the next waiting file of a Data Hub to the caller.
+    ) -> models.ClaimedFile | None:
+        """Lease the next waiting file of a Data Hub to the caller, with a new object
+        ID to write the re-encrypted file under.
+
+        The object ID goes into the object ledger before the lease is written, so FIS
+        has a record of every object a DHFS instance may write.
 
         Files are claimed in this order:
         1. By box priority. All files of the top box go first, then the next box's,
@@ -593,6 +621,17 @@ class InterrogationHandler(InterrogationHandlerPort):
                         "times_claimed": file.times_claimed + 1,
                     }
                 )
+
+                # Record the object ID first. If the lease write loses the race, then
+                #  the record takes up a bit of space but otherwise doesn't hurt anything
+                object_id = uuid4()
+                await self._object_ledger_dao.insert(
+                    models.ObjectLedgerRecord(
+                        object_id=object_id,
+                        file_id=file.id,
+                        storage_alias=file.storage_alias,
+                    )
+                )
                 await self._update_unless_changed(
                     updated_file=claimed_file, read_file=file
                 )
@@ -602,6 +641,7 @@ class InterrogationHandler(InterrogationHandlerPort):
                     "storage_alias": storage_alias,
                     "claimant_id": claimant_id,
                     "times_claimed": claimed_file.times_claimed,
+                    "reencrypted_object_id": object_id,
                 }
                 log.info(
                     "Claimed file %s for claimant %s.",
@@ -619,7 +659,9 @@ class InterrogationHandler(InterrogationHandlerPort):
                         claimed_file.times_claimed,
                         extra=log_extra,
                     )
-                return models.BaseFileInformation(**claimed_file.model_dump())
+                return models.ClaimedFile(
+                    **claimed_file.model_dump(), reencrypted_object_id=object_id
+                )
 
         # Not reached, since the loop raises this after the last try, but mypy can't tell
         raise self.FileClaimError(storage_alias=storage_alias)

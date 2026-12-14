@@ -273,9 +273,14 @@ async def test_claim_upload(
     with caplog.at_level(logging.INFO, logger=ROUTES_LOGGER):
         response = await rest_client.post(url, json=body, headers=correct_headers)
     assert response.status_code == 200
+    claimed_file = models.ClaimedFile(**response.json())
     expected_file = models.BaseFileInformation(**file.model_dump())
-    assert models.BaseFileInformation(**response.json()) == expected_file
+    assert models.BaseFileInformation(**claimed_file.model_dump()) == expected_file
     assert (await rig.file_dao.get_by_id(file.id)).leased_by == claimant_id
+
+    # Verify that the response carries the object ID that the ledger recorded
+    object_id = claimed_file.reencrypted_object_id
+    assert (await rig.object_ledger_dao.get_by_id(object_id)).file_id == file.id
     assert "claim_upload endpoint" in caplog.text
     assert HUB1 in caplog.text
 
