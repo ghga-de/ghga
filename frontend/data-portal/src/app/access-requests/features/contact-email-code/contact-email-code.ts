@@ -91,7 +91,8 @@ function errorMessage(
 /**
  * Sends a code to a contact email that is neither the LS Login email nor verified,
  * and verifies the address with the code that the user enters.
- * A new address starts over: the code sent to the previous one is not offered.
+ * A new address starts over, but an address that a code was sent to before
+ * offers the field for that code again, so that no other code is needed.
  */
 @Component({
   selector: 'app-contact-email-code',
@@ -158,8 +159,8 @@ export class ContactEmailCode {
   #refusedCode = signal('');
 
   /**
-   * Whether a code sent to the address has been verified at least once, after
-   * which a corrected code is verified only on request
+   * Whether a code sent to the address has been checked at least once, after
+   * which a corrected code is checked only on request
    */
   #verifyTried = signal(false);
 
@@ -200,20 +201,26 @@ export class ContactEmailCode {
     this.#destroyRef.onDestroy(() => clearInterval(this.#ticker));
   }
 
-  /** Start over when the address changes */
+  /**
+   * Start over when the address changes, offering the field for a code sent to
+   * the new address before, with the wait that began when it was sent
+   */
   #reset = effect(() => {
-    this.email();
+    const email = this.email();
     untracked(() => {
+      const sentAt = this.#contactEmails.codeSentAt(email);
       this.#requestCount++;
-      this.codeSent.set(false);
+      this.codeSent.set(sentAt !== undefined);
       this.busy.set(undefined);
-      this.info.set('');
+      this.info.set(
+        sentAt === undefined ? '' : `We have sent a code to ${email.trim()}.`,
+      );
       this.sendError.set('');
       this.#refusedCode.set('');
       this.#verifyTried.set(false);
       this.#model.set({ code: '' });
-      // no code is on its way to the new address
       this.#endResendWait();
+      if (sentAt !== undefined) this.#startResendWait(sentAt);
     });
   });
 
@@ -242,11 +249,16 @@ export class ContactEmailCode {
   /**
    * Let another code be requested only after a while. The time left is computed
    * from the clock, since browsers slow down the timers of background tabs.
+   * @param sentAt - when the last code was sent, in milliseconds since the epoch
    */
-  #startResendWait(): void {
+  #startResendWait(sentAt = Date.now()): void {
     clearInterval(this.#ticker);
     this.#now.set(Date.now());
-    this.#resendAt.set(this.#now() + RESEND_WAIT_SECONDS * 1000);
+    this.#resendAt.set(sentAt + RESEND_WAIT_SECONDS * 1000);
+    if (!this.resendWait()) {
+      this.#endResendWait();
+      return;
+    }
     this.#ticker = setInterval(() => {
       this.#now.set(Date.now());
       if (!this.resendWait()) this.#endResendWait();
@@ -343,13 +355,14 @@ export class ContactEmailCode {
   protected verify(event?: Event): void {
     event?.preventDefault();
     if (!this.canVerify()) return;
+    const email = this.email();
     const code = this.#model().code;
     this.#verifyTried.set(true);
     // on success, the address becomes verified and the form removes this component
-    this.#request('verify', this.#contactEmails.verify(this.email(), code), {
+    this.#request('verify', this.#contactEmails.verify(email, code), {
       next: (verified) => {
         // the service returns the address it was given, in lower case
-        if (normalizeEmail(verified.email) === normalizeEmail(this.email())) {
+        if (normalizeEmail(verified.email) === normalizeEmail(email)) {
           this.verified.emit(verified);
         } else {
           this.#showError(this.verifyError, VERIFY_FAILED);
@@ -360,6 +373,7 @@ export class ContactEmailCode {
           this.#refusedCode.set(code);
         }
         if (err instanceof HttpErrorResponse && CODE_VOIDED.has(err.status)) {
+          this.#contactEmails.forgetCode(email);
           this.#endResendWait();
         }
         this.#showError(

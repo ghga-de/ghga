@@ -31,6 +31,13 @@ export class ContactEmailService {
   #load = signal(false);
 
   /**
+   * When a code was last sent to an address, by normalized address, in
+   * milliseconds since the epoch, so that the user who goes back to an address
+   * can enter the code already sent instead of using up another
+   */
+  #codesSent = new Map<string, number>();
+
+  /**
    * The verified contact emails of the user, the most recently verified first,
    * including those whose verification has expired
    */
@@ -60,7 +67,27 @@ export class ContactEmailService {
    * @returns an observable that completes when the code has been accepted
    */
   sendCode(email: string): Observable<void> {
-    return this.#http.post<void>(`${this.#url}/codes`, { email: email.trim() });
+    return this.#http
+      .post<void>(`${this.#url}/codes`, { email: email.trim() })
+      .pipe(tap(() => this.#codesSent.set(normalizeEmail(email), Date.now())));
+  }
+
+  /**
+   * Tell when the latest code was sent to an address in this session, if one
+   * was sent and is not known to be void
+   * @param email - the address as entered
+   * @returns the time it was sent, in milliseconds since the epoch, or undefined
+   */
+  codeSentAt(email: string): number | undefined {
+    return this.#codesSent.get(normalizeEmail(email));
+  }
+
+  /**
+   * Forget the code sent to an address, since it can no longer succeed
+   * @param email - the address as entered
+   */
+  forgetCode(email: string): void {
+    this.#codesSent.delete(normalizeEmail(email));
   }
 
   /**
@@ -72,7 +99,12 @@ export class ContactEmailService {
   verify(email: string, code: string): Observable<ContactEmail> {
     return this.#http
       .post<ContactEmail>(this.#url, { email: email.trim(), code: code.trim() })
-      .pipe(tap((verified) => this.#addLocally(verified)));
+      .pipe(
+        tap((verified) => {
+          this.forgetCode(email);
+          this.#addLocally(verified);
+        }),
+      );
   }
 
   /**

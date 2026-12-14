@@ -26,6 +26,8 @@ const contactEmails = {
   sendCode: vitest.fn<(email: string) => Observable<void>>(),
   verify: vitest.fn<(email: string, code: string) => Observable<unknown>>(),
   load: vitest.fn(),
+  codeSentAt: vitest.fn<(email: string) => number | undefined>(),
+  forgetCode: vitest.fn<(email: string) => void>(),
 };
 
 /**
@@ -53,6 +55,8 @@ describe('ContactEmailCode', () => {
     contactEmails.sendCode.mockReset().mockReturnValue(of(undefined));
     contactEmails.verify.mockReset().mockReturnValue(of(VERIFIED));
     contactEmails.load.mockReset();
+    contactEmails.codeSentAt.mockReset();
+    contactEmails.forgetCode.mockReset();
     rendered = await render(ContactEmailCode, {
       inputs: { email: EMAIL, expiredOn },
       providers: [{ provide: ContactEmailService, useValue: contactEmails }],
@@ -486,6 +490,69 @@ describe('ContactEmailCode', () => {
     expect(screen.getByRole('status')).toHaveTextContent('');
     await sendCode();
     expect(contactEmails.sendCode).toHaveBeenLastCalledWith('john@other-uni.de');
+  });
+
+  it('offers the field for the code sent to an address before', async () => {
+    useFakeClock();
+    const sentAt = Date.now();
+    await setup();
+    await sendCode();
+    await wait(20_000);
+    contactEmails.codeSentAt.mockImplementation((email) =>
+      email === EMAIL ? sentAt : undefined,
+    );
+    rendered.fixture.componentRef.setInput('email', 'john@other-uni.de');
+    await rendered.fixture.whenStable();
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(isDisabled(screen.getByRole('button', { name: 'Send a code' }))).toBe(false);
+    rendered.fixture.componentRef.setInput('email', EMAIL);
+    await rendered.fixture.whenStable();
+    expect(screen.getByRole('textbox', { name: 'Code from the email' })).toHaveValue(
+      '',
+    );
+    expect(screen.getByRole('status')).toHaveTextContent(
+      `We have sent a code to ${EMAIL}.`,
+    );
+    // the wait for a new code goes on from when the code was sent
+    const button = screen.getByRole('button', { name: 'Request a new code (0:40)' });
+    expect(isDisabled(button)).toBe(true);
+    await wait(40_000);
+    expect(button).toHaveAccessibleName('Request a new code');
+    expect(isDisabled(button)).toBe(false);
+    expect(contactEmails.sendCode).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets a new code be requested at once for an address sent to long ago', async () => {
+    useFakeClock();
+    contactEmails.codeSentAt.mockReturnValue(Date.now() - 120_000);
+    user = userEvent.setup();
+    rendered = await render(ContactEmailCode, {
+      inputs: { email: EMAIL },
+      providers: [{ provide: ContactEmailService, useValue: contactEmails }],
+    });
+    expect(screen.getByRole('textbox', { name: 'Code from the email' })).toBeVisible();
+    const button = screen.getByRole('button', { name: 'Request a new code' });
+    expect(isDisabled(button)).toBe(false);
+    expect(vitest.getTimerCount()).toBe(0);
+    contactEmails.codeSentAt.mockReset();
+  });
+
+  it('forgets the code sent when it is void', async () => {
+    await setup();
+    contactEmails.verify.mockReturnValue(failWith(410));
+    const field = await sendCode();
+    await user.type(field, 'ABC234');
+    expect(await screen.findByRole('alert')).toBeVisible();
+    expect(contactEmails.forgetCode).toHaveBeenCalledWith(EMAIL);
+  });
+
+  it('keeps the code sent when it is wrong', async () => {
+    await setup();
+    contactEmails.verify.mockReturnValue(failWith(403));
+    const field = await sendCode();
+    await user.type(field, 'ABC234');
+    expect(await screen.findByRole('alert')).toBeVisible();
+    expect(contactEmails.forgetCode).not.toHaveBeenCalled();
   });
 
   it('ignores the answer for an address that has been changed meanwhile', async () => {

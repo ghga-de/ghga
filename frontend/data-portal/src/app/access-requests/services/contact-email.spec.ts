@@ -86,6 +86,39 @@ describe('ContactEmailService', () => {
     expect(done).toBe(true);
   });
 
+  it('remembers when a code was sent to an address, in any letter case', () => {
+    expect(service.codeSentAt('john@uni.de')).toBeUndefined();
+    const before = Date.now();
+    service.sendCode(' John@Uni.de ').subscribe();
+    httpMock
+      .expectOne(`${URL}/codes`)
+      .flush(null, { status: 204, statusText: 'No Content' });
+    const sentAt = service.codeSentAt('john@uni.de');
+    expect(sentAt).toBeGreaterThanOrEqual(before);
+    expect(sentAt).toBeLessThanOrEqual(Date.now());
+    expect(service.codeSentAt('john@other-uni.de')).toBeUndefined();
+    service.forgetCode('JOHN@uni.de');
+    expect(service.codeSentAt('john@uni.de')).toBeUndefined();
+  });
+
+  it('does not remember a code that could not be sent', () => {
+    service.sendCode('john@uni.de').subscribe({ error: () => undefined });
+    httpMock
+      .expectOne(`${URL}/codes`)
+      .flush(null, { status: 429, statusText: 'Too Many' });
+    expect(service.codeSentAt('john@uni.de')).toBeUndefined();
+  });
+
+  it('forgets the code sent to an address once it is verified', () => {
+    service.sendCode('john@uni.de').subscribe();
+    httpMock
+      .expectOne(`${URL}/codes`)
+      .flush(null, { status: 204, statusText: 'No Content' });
+    service.verify('john@uni.de', 'ABC234').subscribe();
+    httpMock.expectOne(URL).flush(VERIFIED, { status: 201, statusText: 'Created' });
+    expect(service.codeSentAt('john@uni.de')).toBeUndefined();
+  });
+
   it('verifies an address with the trimmed code and puts it first', async () => {
     await load([EXPIRED]);
     const renewed = { ...EXPIRED, valid_until: '2027-12-11T10:00:00Z' };

@@ -102,6 +102,8 @@ const contactEmailService = {
   load: vitest.fn(),
   sendCode: vitest.fn(() => of(undefined)),
   verify: vitest.fn(),
+  codeSentAt: vitest.fn(() => undefined),
+  forgetCode: vitest.fn(),
   contactEmails: {
     value: contactEmailList,
     status: contactEmailStatus,
