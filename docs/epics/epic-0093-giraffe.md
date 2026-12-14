@@ -44,7 +44,7 @@ It's minted with a new root and registered in the accession store under its year
 `Lineage`: All studies sharing one root, `R.1` … `R.n`.
 It can be read from the PIDs alone and never branches, in either direction.
 Going back from `R.n`, there is exactly one earlier version in the lineage, `R.(n-1)`, even if that study merged several predecessors.
-A flat accession has no lineage.
+A legacy accession has no lineage.
 
 `Dataset PID`: The identifier of a dataset, `{study_pid}.DS.ZZZ`, for example `GHGA.26.K7Q.2.DS.M4X`.
 
@@ -53,7 +53,6 @@ It only means something together with its root.
 
 `Legacy accession`: An identifier minted under the current flat scheme (`GHGAS`/`GHGAD`/`GHGAF` + random digits).
 Not parseable into a root and a version.
-Also called a flat accession; the two terms are used interchangeably.
 
 `Superseded study`: A study for which a successor has been declared.
 Its datasets leave the search index but stay reachable by URL/PID.
@@ -64,11 +63,11 @@ Single-valued, so it terminates at a unique newest study.
 `Merge`: One successor declared as the replacement of more than one predecessor.
 
 `Predecessor`: A study named directly in `supersedes`, via `--replaces` or later `replace-study`.
-It can have any root or be a flat accession.
+It can have any root or be a legacy accession.
 
 `Continued predecessor`: The one predecessor whose root the new study takes.
 
-`Ancestry`: All predecessors, followed back transitively across roots and flat accessions.
+`Ancestry`: All predecessors, followed back transitively across roots and legacy accessions.
 Going forward it never branches, because a study is superseded at most once.
 Going back it branches at every merge, once for each predecessor.
 
