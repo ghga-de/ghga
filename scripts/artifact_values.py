@@ -3,7 +3,7 @@
 Run from testbed/example_data/metadata (see `just testbed-artifacts`); reads
 artifact_models/artifact_infos.json, blanks the bulky json_schema bodies the
 same way the legacy create_metldata_yaml.sh did, and writes the overlay
-consumed by `just testbed-up`.
+consumed by `just up` and `just testbed-up`.
 """
 
 import json

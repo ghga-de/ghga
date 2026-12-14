@@ -450,7 +450,12 @@ MONO_HEADER = """\
 # the single image built by `just demo-images-mono` instead of its own. Layer it AFTER
 # values-local.yaml (which supplies tag: local):
 #
-#   just up mono          # or: helm upgrade ... -f values-local.yaml -f values-mono.yaml
+#   just up mono
+#
+# or, by hand (metldata does not start without values-artifacts.yaml):
+#
+#   helm upgrade --install ghga deploy/charts/ghga-demo \\
+#     -f values-local.yaml -f values-artifacts.yaml -f values-mono.yaml
 #
 # One entry per umbrella dependency, keyed by ALIAS where the chart is instantiated more
 # than once — an aliased instance takes its values under the alias, not the chart name.
