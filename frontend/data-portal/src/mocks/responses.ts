@@ -264,6 +264,9 @@ export const responses: { [endpoint: string]: ResponseValue } = {
   // Verify a contact email with a wrong code
   'POST /api/ars/contact-emails': 403,
 
+  // Remove a verified contact email
+  'DELETE /api/ars/contact-emails/*': 204,
+
   /**
    * ROR API, which the browser queries directly
    */

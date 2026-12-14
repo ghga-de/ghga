@@ -18,6 +18,7 @@
 
 import logging
 from typing import Annotated
+from uuid import UUID
 
 from fastapi import APIRouter, Path, Query, Response
 from fastapi.exceptions import HTTPException
@@ -485,6 +486,52 @@ async def verify_contact_email(
         raise HTTPException(
             status_code=500, detail="The contact e-mail address could not be verified."
         ) from exc
+
+
+@router.delete(
+    "/contact-emails/{contact_email_id}",
+    operation_id="remove_contact_email",
+    tags=["ContactEmails"],
+    summary="Remove a verified contact e-mail address",
+    description="Endpoint used to remove a verified contact e-mail address of the"
+    " authenticated user, together with a pending code for it. Access requests"
+    " made with the address keep it. The address is given by its ID, so that it"
+    " does not appear in URLs.",
+    responses={
+        204: {"description": "The address has been removed."},
+        401: {"description": "Not authenticated."},
+        403: {"description": "Not authorized to remove contact e-mail addresses."},
+        404: {"description": "The user has no contact e-mail address with this ID."},
+        422: {"description": "Validation error in submitted data."},
+    },
+    status_code=204,
+)
+async def remove_contact_email(
+    *,
+    contact_email_id: Annotated[
+        UUID,
+        Path(
+            ...,
+            alias="contact_email_id",
+            description="The ID of the contact e-mail address to remove",
+        ),
+    ],
+    contact_emails: dummies.ContactEmailRegistryDummy,
+    auth_context: UserAuthContext,
+) -> Response:
+    """Remove a verified contact e-mail address"""
+    try:
+        await contact_emails.remove_address(contact_email_id, auth_context=auth_context)
+    except contact_emails.ContactEmailAuthorizationError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except contact_emails.ContactEmailNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except Exception as exc:
+        log_unexpected_error("Could not remove a contact e-mail address", exc)
+        raise HTTPException(
+            status_code=500, detail="The contact e-mail address could not be removed."
+        ) from exc
+    return Response(status_code=204)
 
 
 @router.get(
