@@ -49,6 +49,7 @@ from ghga_connector.exceptions import (
     ConnectionFailedError,
     FileNotInBoxError,
     RequestFailedError,
+    extract_reason,
 )
 
 log = logging.getLogger(__name__)
@@ -407,40 +408,30 @@ class UboxShell:
         # as large as the connection pool keeps them finishing at a steady rate.
         in_flight = asyncio.Semaphore(get_config().max_concurrent_uploads)
         errors = await asyncio.gather(*(self._delete(f, in_flight) for f in files))
-
-        # Grouped by reason, an error that hits the whole box, such as a locked
-        # box, shows once rather than once per file.
-        failed: dict[str, list[str]] = {}
-        for file, error in zip(files, errors, strict=True):
-            if error is not None:
-                failed.setdefault(_failure_reason(error), []).append(file.alias)
-        for reason, aliases in failed.items():
-            CLIMessageDisplay.failure(
-                f"Could not delete {len(aliases)} file(s): {summarize_names(aliases)}"
-                + f"\n  {reason}"
-            )
+        _report_rm_errors(files, errors)
 
     async def _delete(
         self, target: UploadedFileInfo, in_flight: asyncio.Semaphore
     ) -> Exception | None:
         """Delete one file once ``in_flight`` admits it.
 
-        A success is reported right away. A failure is returned rather than raised,
+        A success is reported right away. An error is returned rather than raised,
         so the other deletes of a batch go on.
         """
+        error: Exception | None = None
         try:
             async with in_flight:
                 await self._upload_client.delete_file(
                     file_id=target.file_id, file_alias=target.alias
                 )
-        except BoxStatsUnavailableError:
-            # The file is deleted; only the box's size and file count did not
-            # refresh, and the next change to the box recalculates them.
-            pass
+        except BoxStatsUnavailableError as err:
+            # The Upload API deletes the file before it refreshes the box's stats:
+            # only the refresh failed.
+            error = err
         except Exception as err:
             return err
         CLIMessageDisplay.success(f"Deleted '{target.alias}' from the upload box.")
-        return None
+        return error
 
     async def _confirm(self, question: str) -> bool:
         """Ask a yes/no question; only 'y' or 'yes' counts as yes."""
@@ -489,10 +480,10 @@ def _resolve_rm_targets(args: list[str], uploads: list[UploadedFileInfo]) -> _Rm
     by_pattern = False
     for arg in args:
         named = by_alias.get(arg)
-        if named is not None and _is_cancelled(named):
-            already_deleted.append(arg)
-            continue
         if named is not None:
+            if _is_cancelled(named):
+                already_deleted.append(arg)
+                continue
             matches = [named]
         elif _is_pattern(arg):
             matches = [u for u in live if fnmatch.fnmatchcase(u.alias, arg)]
@@ -504,6 +495,35 @@ def _resolve_rm_targets(args: list[str], uploads: list[UploadedFileInfo]) -> _Rm
         for match in matches:
             files.setdefault(match.file_id, match)
     return _RmTargets(list(files.values()), unmatched, already_deleted, by_pattern)
+
+
+def _report_rm_errors(
+    files: list[UploadedFileInfo], errors: list[Exception | None]
+) -> None:
+    """Print the errors of the deletes of one ``rm`` command, after all have run.
+
+    Grouped by reason, an error that hits the whole box, such as a locked box, shows
+    once rather than once per file.
+    """
+    failed: dict[str, list[str]] = {}
+    stale_stats = False
+    for file, error in zip(files, errors, strict=True):
+        if isinstance(error, BoxStatsUnavailableError):
+            stale_stats = True
+        elif error is not None:
+            failed.setdefault(_failure_reason(error), []).append(file.alias)
+    for reason, aliases in failed.items():
+        CLIMessageDisplay.failure(
+            f"Could not delete {len(aliases)} file(s): {summarize_names(aliases)}"
+            + f"\n  {reason}"
+        )
+    if stale_stats:
+        # The box's size counts against its limit when a file upload starts.
+        CLIMessageDisplay.failure(
+            "The upload box's size and file count could not be updated after the"
+            " deletes, so they may still count deleted files. The next completed"
+            " upload or delete in the box corrects them."
+        )
 
 
 def _failure_reason(error: Exception) -> str:
@@ -520,7 +540,7 @@ def _failure_reason(error: Exception) -> str:
         case RequestFailedError():
             reason = f" Reason: {error.reason}" if error.reason else ""
             return f"A request to the server failed.{reason}"
-    return str(error) or type(error).__name__
+    return extract_reason(error)
 
 
 def _extract_alias(args: list[str]) -> tuple[str | None, list[str]]:

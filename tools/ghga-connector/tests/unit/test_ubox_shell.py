@@ -17,6 +17,7 @@
 
 import asyncio
 import re
+from collections.abc import Callable
 from pathlib import Path
 from unittest.mock import patch
 from uuid import uuid4
@@ -56,8 +57,13 @@ class FakeUploadClient(UploadClient):
     implemented; the upload path is patched out in the tests that need it.
     """
 
-    def __init__(self, uploads: list[UploadedFileInfo] | None = None):
+    def __init__(
+        self,
+        uploads: list[UploadedFileInfo] | None = None,
+        errors: dict[str, Exception] | None = None,
+    ):
         self.uploads = uploads if uploads is not None else []
+        self.errors = errors or {}
         self.deleted: list[tuple] = []
 
     async def get_box_uploads(self) -> list[UploadedFileInfo]:
@@ -65,7 +71,12 @@ class FakeUploadClient(UploadClient):
         return list(self.uploads)
 
     async def delete_file(self, *, file_id, file_alias) -> None:
-        """Record the deletion and drop the file from the box."""
+        """Record the deletion and drop the file from the box.
+
+        An alias in ``errors`` raises its error instead.
+        """
+        if file_alias in self.errors:
+            raise self.errors[file_alias]
         self.deleted.append((file_id, file_alias))
         self.uploads = [u for u in self.uploads if u.file_id != file_id]
 
@@ -266,9 +277,11 @@ class ConfirmingShell(UboxShell):
 
 
 def _rm_shell(
-    *infos: UploadedFileInfo, answer: bool = True
+    *infos: UploadedFileInfo,
+    answer: bool = True,
+    errors: dict[str, Exception] | None = None,
 ) -> tuple[ConfirmingShell, FakeUploadClient]:
-    client = FakeUploadClient(list(infos))
+    client = FakeUploadClient(list(infos), errors)
     return ConfirmingShell(upload_client=client, answer=answer), client
 
 
@@ -289,18 +302,6 @@ async def test_do_rm_success():
     assert shell.questions == []
     assert client.deleted == [(info.file_id, "a.bam")]
     assert client.uploads == [other]
-
-
-@pytest.mark.asyncio
-async def test_do_rm_unknown_alias(capsys):
-    """The rm command on a missing alias reports an error and deletes nothing."""
-    client = FakeUploadClient([_make_info("a.bam")])
-    shell = UboxShell(upload_client=client, my_private_key=SecretBytes(b""))
-
-    await shell._do_rm(["does-not-exist"])
-
-    assert client.deleted == []
-    assert "does-not-exist" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(
@@ -433,6 +434,7 @@ async def test_do_rm_reports_unmatched_and_deletes_the_rest(capsys):
 
     await shell._do_rm(["missing.bam", "a.bam", "*.vcf"])
 
+    assert shell.questions == []
     assert _deleted(client) == ["a.bam"]
     captured = capsys.readouterr()
     assert captured.err.splitlines() == [
@@ -471,18 +473,13 @@ async def test_do_rm_bounds_deletes_in_flight():
 @pytest.mark.asyncio
 async def test_do_rm_failures_do_not_stop_the_batch(capsys):
     """Failures leave the other deletes running and are listed once, by reason."""
-
-    class FailingClient(FakeUploadClient):
-        async def delete_file(self, *, file_id, file_alias):
-            if file_alias == "a.bam":
-                raise FileNotInBoxError(file_alias=file_alias)
-            if file_alias in ("b.bam", "d.bam"):
-                raise RuntimeError("box is locked")
-            await super().delete_file(file_id=file_id, file_alias=file_alias)
-
     names = ("a.bam", "b.bam", "c.bam", "d.bam")
-    client = FailingClient([_make_info(name) for name in names])
-    shell = ConfirmingShell(upload_client=client, answer=True)
+    errors: dict[str, Exception] = {
+        "a.bam": FileNotInBoxError(file_alias="a.bam"),
+        "b.bam": RuntimeError("box is locked"),
+        "d.bam": RuntimeError("box is locked"),
+    }
+    shell, client = _rm_shell(*map(_make_info, names), errors=errors)
 
     await shell._do_rm(["*.bam"])
 
@@ -499,47 +496,58 @@ async def test_do_rm_failures_do_not_stop_the_batch(capsys):
 
 
 @pytest.mark.asyncio
-async def test_do_rm_groups_request_failures_by_cause(capsys):
-    """Failed requests group by cause, although each message names its file's URL."""
-
-    class OfflineClient(FakeUploadClient):
-        async def delete_file(self, *, file_id, file_alias):
-            url = f"https://upload.example/uploads/{file_id}"
-            if file_alias == "c.bam":
-                raise RequestFailedError(url=url)
-            raise ConnectionFailedError(url=url, reason="Connection refused")
-
-    names = ("a.bam", "b.bam", "c.bam")
-    client = OfflineClient([_make_info(name) for name in names])
-    shell = ConfirmingShell(upload_client=client, answer=True)
-
-    await shell._do_rm(["*.bam"])
-
-    assert capsys.readouterr().err.splitlines() == [
-        "Could not delete 2 file(s): a.bam, b.bam",
-        "  Could not connect to the server. Reason: Connection refused",
-        "Could not delete 1 file(s): c.bam",
-        "  A request to the server failed.",
-    ]
-
-
-@pytest.mark.asyncio
-async def test_do_rm_stale_box_stats_count_as_deleted(capsys):
-    """A file the server deleted counts as deleted, even if the box stats lag."""
+async def test_do_rm_stale_box_stats_warn_once(capsys):
+    """Files deleted with stale box stats count as deleted, with one warning."""
 
     class StaleStatsClient(FakeUploadClient):
         async def delete_file(self, *, file_id, file_alias):
             await super().delete_file(file_id=file_id, file_alias=file_alias)
-            raise BoxStatsUnavailableError(file_alias=file_alias)
+            if file_alias != "c.bam":
+                raise BoxStatsUnavailableError(file_alias=file_alias)
 
-    client = StaleStatsClient([_make_info("a.bam")])
+    names = ("a.bam", "b.bam", "c.bam")
+    client = StaleStatsClient([_make_info(name) for name in names])
     shell = ConfirmingShell(upload_client=client, answer=True)
 
-    await shell._do_rm(["a.bam"])
+    await shell._do_rm(["*.bam"])
 
     captured = capsys.readouterr()
-    assert "Deleted 'a.bam' from the upload box." in captured.out
-    assert captured.err == ""
+    for name in names:
+        assert f"Deleted '{name}' from the upload box." in captured.out
+    assert captured.err.count("size and file count could not be updated") == 1
+    assert "Could not delete" not in captured.err
+
+
+@pytest.mark.parametrize(
+    ("make_error", "reason"),
+    [
+        (
+            lambda alias: FileNotInBoxError(file_alias=alias),
+            "Not found in the upload box.",
+        ),
+        (
+            lambda alias: ConnectionFailedError(
+                url=f"https://upload.example/{alias}", reason="Connection refused"
+            ),
+            "Could not connect to the server. Reason: Connection refused",
+        ),
+        (
+            lambda alias: RequestFailedError(url=f"https://upload.example/{alias}"),
+            "A request to the server failed.",
+        ),
+        (
+            lambda alias: RequestFailedError(
+                url=f"https://upload.example/{alias}", reason="timed out"
+            ),
+            "A request to the server failed. Reason: timed out",
+        ),
+        (lambda alias: RuntimeError(" box is locked "), "box is locked"),
+    ],
+)
+def test_failure_reason(make_error: Callable[[str], Exception], reason: str):
+    """Errors that name their file are worded the same for every file."""
+    assert ubox_shell._failure_reason(make_error("a.bam")) == reason
+    assert ubox_shell._failure_reason(make_error("b.bam")) == reason
 
 
 @pytest.mark.parametrize(
@@ -695,7 +703,7 @@ async def test_complete_rm_remote_aliases():
 
     assert sorted(await _complete(completer, "rm ")) == ["alpha.vcf", "beta.bam"]
     assert await _complete(completer, "rm al") == ["alpha.vcf"]
-    # rm takes a single alias, so a second argument is not completed.
+    # Only the first rm argument is completed, so the shell never proposes more files.
     assert await _complete(completer, "rm alpha.vcf ") == []
 
 
