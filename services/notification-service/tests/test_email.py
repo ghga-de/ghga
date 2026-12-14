@@ -453,7 +453,7 @@ async def test_timeout(port: int):
         ("jörg@müller.de", "jörg@xn--mller-kva.de"),
     ],
 )
-def test_ascii_domain(address: str, expected: str):
+async def test_ascii_domain(address: str, expected: str):
     """Only the domain is encoded, and only when it is not ASCII."""
     assert ascii_domain(address) == expected
 
