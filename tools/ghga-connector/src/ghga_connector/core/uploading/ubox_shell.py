@@ -25,7 +25,8 @@ import glob
 import logging
 import shlex
 import time
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Iterable, Iterator
+from typing import NamedTuple
 from uuid import UUID
 
 import typer
@@ -56,7 +57,8 @@ HELP_TEXT = """Available commands:
   rm ALIAS [ALIAS ...]        Delete files from the upload box. An ALIAS with
                               the wildcards *, ? or [...] deletes every file
                               that 'ls' shows and the pattern matches. Asks
-                              before deleting more than one file.
+                              before deleting more than one file, or any file
+                              a pattern matched.
   help                        Show this help text.
   exit | quit                 Leave the shell (Ctrl+D also works).
 """
@@ -186,6 +188,11 @@ _STATE_COLOR = {
 def _is_cancelled(upload: UploadedFileInfo) -> bool:
     """Return True if the upload is in the cancelled state (case-insensitive)."""
     return (upload.state or "").lower() == _CANCELLED_STATE
+
+
+def _visible_uploads(uploads: list[UploadedFileInfo]) -> list[UploadedFileInfo]:
+    """Return the uploads that 'ls' shows without --show-deleted."""
+    return [upload for upload in uploads if not _is_cancelled(upload)]
 
 
 def _display_state(state: str | None) -> str:
@@ -344,9 +351,7 @@ class UboxShell:
             CLIMessageDisplay.display("The upload box is empty.")
             return
 
-        visible = uploads
-        if not show_deleted:
-            visible = [upload for upload in uploads if not _is_cancelled(upload)]
+        visible = uploads if show_deleted else _visible_uploads(uploads)
         if not visible:
             CLIMessageDisplay.display(
                 "All files in the upload box are deleted. Use 'ls"
@@ -360,8 +365,9 @@ class UboxShell:
         """Handle the 'rm' command.
 
         Like a Unix ``rm``, an argument that matches nothing is reported and the
-        files the other arguments name are deleted anyway. More than one file is
-        deleted only after the user confirms the list.
+        files the other arguments name are deleted anyway. More than one file, or
+        any file a pattern matched, is deleted only after the user confirms the
+        list. Files that fail to delete are listed at the end, grouped by reason.
         """
         if not args:
             CLIMessageDisplay.failure("Usage: rm ALIAS [ALIAS ...]")
@@ -370,42 +376,70 @@ class UboxShell:
         # The DELETE endpoint is addressed by file ID, so the aliases have to be
         # resolved against the box listing first.
         uploads = await self._upload_client.get_box_uploads()
-        targets, unmatched = _resolve_rm_targets(args, uploads)
-        for arg in unmatched:
+        resolved = _resolve_rm_targets(args, uploads)
+        for arg in resolved.unmatched:
             if _is_pattern(arg):
                 CLIMessageDisplay.failure(f"No file in the upload box matches '{arg}'.")
             else:
                 CLIMessageDisplay.failure(str(FileNotInBoxError(file_alias=arg)))
+        for alias in resolved.already_deleted:
+            CLIMessageDisplay.display(f"'{alias}' is already deleted.")
 
-        if len(targets) > 1:
-            listing = "\n".join(f"  {target.alias}" for target in targets)
-            CLIMessageDisplay.display(f"This deletes {len(targets)} files:\n{listing}")
-            if not await self._confirm(f"Delete these {len(targets)} files?"):
+        files = resolved.files
+        # A pattern can match a file the user did not mean: 's[1].bam' matches
+        # 's1.bam' once 's[1].bam' itself is gone. So what a pattern matched is
+        # confirmed even when it is a single file.
+        if len(files) > 1 or resolved.by_pattern:
+            count = _count_files(len(files))
+            listing = _indented(file.alias for file in files)
+            CLIMessageDisplay.display(f"This deletes {count}:\n{listing}")
+            if not await self._confirm(f"Delete {count}?"):
                 CLIMessageDisplay.display("Nothing was deleted.")
                 return
 
-        # The client's transport paces the requests, so all deletes start at once.
+        # Each delete makes several requests, which the transport paces in arrival
+        # order. Started all at once, every delete would wait behind the first
+        # request of all others, and none would finish until near the end; a bound
+        # as large as the connection pool keeps them finishing at a steady rate.
+        in_flight = asyncio.Semaphore(get_config().max_concurrent_uploads)
         async with asyncio.TaskGroup() as task_group:
-            for target in targets:
-                task_group.create_task(self._delete(target))
+            tasks = [
+                task_group.create_task(self._delete(file, in_flight)) for file in files
+            ]
 
-    async def _delete(self, target: UploadedFileInfo) -> None:
-        """Delete one file and report the outcome.
+        # Grouped by reason, an error that hits the whole box, such as a locked
+        # box, shows once rather than once per file.
+        failed: dict[str, list[str]] = {}
+        for file, task in zip(files, tasks, strict=True):
+            if (reason := task.result()) is not None:
+                failed.setdefault(reason, []).append(file.alias)
+        for reason, aliases in failed.items():
+            count = _count_files(len(aliases))
+            CLIMessageDisplay.failure(
+                f"Could not delete {count}: {reason}\n{_indented(aliases)}"
+            )
 
-        A failure is reported rather than raised, so the task group goes on with the
-        other files of a batch.
+    async def _delete(
+        self, target: UploadedFileInfo, in_flight: asyncio.Semaphore
+    ) -> str | None:
+        """Delete one file once ``in_flight`` admits it.
+
+        A success is reported right away. A failure is returned as its reason
+        rather than raised, so the task group goes on with the other files of a
+        batch.
         """
         try:
-            await self._upload_client.delete_file(
-                file_id=target.file_id, file_alias=target.alias
-            )
-        except FileNotInBoxError as err:
-            # Gone between listing and deletion, e.g. through a concurrent rm.
-            CLIMessageDisplay.failure(str(err))
+            async with in_flight:
+                await self._upload_client.delete_file(
+                    file_id=target.file_id, file_alias=target.alias
+                )
+        except FileNotInBoxError:
+            # Its message names the alias, which the summary lists anyway.
+            return "Not found in the upload box."
         except Exception as err:
-            CLIMessageDisplay.failure(f"Could not delete '{target.alias}': {err}")
-        else:
-            CLIMessageDisplay.success(f"Deleted '{target.alias}' from the upload box.")
+            return str(err) or type(err).__name__
+        CLIMessageDisplay.success(f"Deleted '{target.alias}' from the upload box.")
+        return None
 
     async def _confirm(self, question: str) -> bool:
         """Ask a yes/no question; only 'y' or 'yes' counts as yes."""
@@ -423,39 +457,62 @@ def _is_pattern(arg: str) -> bool:
     return not _WILDCARD_CHARS.isdisjoint(arg)
 
 
-def _resolve_rm_targets(
-    args: list[str], uploads: list[UploadedFileInfo]
-) -> tuple[list[UploadedFileInfo], list[str]]:
+class _RmTargets(NamedTuple):
+    """What the arguments of one ``rm`` command name."""
+
+    files: list[UploadedFileInfo]
+    unmatched: list[str]
+    already_deleted: list[str]
+    by_pattern: bool
+
+
+def _resolve_rm_targets(args: list[str], uploads: list[UploadedFileInfo]) -> _RmTargets:
     """Resolve ``rm`` arguments to the uploads they name.
 
-    An argument equal to an alias names only that upload, deleted or not, so an
-    alias holding ``[`` can still be removed: as a pattern it would not match
-    itself. Any other argument with a wildcard is matched with ``fnmatchcase``
-    against the uploads that are not deleted, case-sensitively on every OS, as
-    aliases are; ``*`` matches ``/`` too.
+    An argument equal to an alias names only that upload, so an alias holding
+    ``[`` can still be removed: as a pattern it would not match itself. If that
+    upload is deleted already, the argument lands in ``already_deleted`` rather
+    than ``files``. Any other argument with a wildcard is matched with
+    ``fnmatchcase`` against the uploads that are not deleted, case-sensitively on
+    every OS, as aliases are; ``*`` matches ``/`` too.
 
-    Returns the uploads in the order they were first named, each once, and the
-    arguments that matched nothing.
+    ``files`` holds the uploads in the order they were first named, each once,
+    ``unmatched`` the arguments that named nothing, and ``by_pattern`` whether a
+    pattern matched any file.
     """
     by_alias = {upload.alias: upload for upload in uploads}
-    live = sorted(
-        (upload for upload in uploads if not _is_cancelled(upload)),
-        key=lambda upload: upload.alias,
-    )
-    targets: dict[UUID, UploadedFileInfo] = {}
+    live = sorted(_visible_uploads(uploads), key=lambda upload: upload.alias)
+    files: dict[UUID, UploadedFileInfo] = {}
     unmatched: list[str] = []
+    already_deleted: list[str] = []
+    by_pattern = False
     for arg in args:
-        if arg in by_alias:
-            matches = [by_alias[arg]]
+        named = by_alias.get(arg)
+        if named is not None and _is_cancelled(named):
+            already_deleted.append(arg)
+            continue
+        if named is not None:
+            matches = [named]
         elif _is_pattern(arg):
             matches = [u for u in live if fnmatch.fnmatchcase(u.alias, arg)]
+            by_pattern = by_pattern or bool(matches)
         else:
             matches = []
         if not matches:
             unmatched.append(arg)
         for match in matches:
-            targets.setdefault(match.file_id, match)
-    return list(targets.values()), unmatched
+            files.setdefault(match.file_id, match)
+    return _RmTargets(list(files.values()), unmatched, already_deleted, by_pattern)
+
+
+def _count_files(count: int) -> str:
+    """Return '1 file' or 'N files'."""
+    return "1 file" if count == 1 else f"{count} files"
+
+
+def _indented(aliases: Iterable[str]) -> str:
+    """Return the aliases one per line, indented to list them under a heading."""
+    return "\n".join(f"  {alias}" for alias in aliases)
 
 
 def _extract_alias(args: list[str]) -> tuple[str | None, list[str]]:
