@@ -40,7 +40,12 @@ from ghga_connector.core.uploading.ubox_shell import (
     _format_listing,
 )
 from ghga_connector.core.utils import human_readable_size
-from ghga_connector.exceptions import FileNotInBoxError
+from ghga_connector.exceptions import (
+    BoxStatsUnavailableError,
+    ConnectionFailedError,
+    FileNotInBoxError,
+    RequestFailedError,
+)
 from tests.fixtures.config import get_test_config
 
 
@@ -247,53 +252,6 @@ async def test_do_ls_rejects_unknown_flag(capsys):
     assert "usage" in capsys.readouterr().err.lower()
 
 
-@pytest.mark.asyncio
-async def test_do_rm_success():
-    """The rm command resolves an alias to its file ID and deletes it."""
-    info = _make_info("a.bam", decrypted_size=2048)
-    client = FakeUploadClient([info])
-    shell = UboxShell(upload_client=client, my_private_key=SecretBytes(b""))
-
-    await shell._do_rm(["a.bam"])
-
-    assert client.deleted == [(info.file_id, "a.bam")]
-    assert client.uploads == []
-
-
-@pytest.mark.asyncio
-async def test_do_rm_unknown_alias(capsys):
-    """The rm command on a missing alias reports an error and deletes nothing."""
-    client = FakeUploadClient([_make_info("a.bam")])
-    shell = UboxShell(upload_client=client, my_private_key=SecretBytes(b""))
-
-    await shell._do_rm(["does-not-exist"])
-
-    assert client.deleted == []
-    assert "does-not-exist" in capsys.readouterr().err
-
-
-@pytest.mark.asyncio
-async def test_do_rm_delete_404(capsys):
-    """A 404 from the DELETE call is reported as the file not existing."""
-
-    class VanishingClient(FakeUploadClient):
-        async def delete_file(self, *, file_id, file_alias):
-            # Simulate the file being removed between listing and deletion.
-            raise FileNotInBoxError(file_alias=file_alias)
-
-    client = VanishingClient([_make_info("a.bam")])
-    shell = UboxShell(upload_client=client, my_private_key=SecretBytes(b""))
-
-    await shell._do_rm(["a.bam"])
-
-    captured = capsys.readouterr()
-    assert (
-        captured.err
-        == "Could not delete 1 file: Not found in the upload box.\n  a.bam\n"
-    )
-    assert "deleted" not in captured.out.lower()
-
-
 class ConfirmingShell(UboxShell):
     """A shell that answers its confirmation prompt with a fixed answer."""
 
@@ -319,23 +277,51 @@ def _deleted(client: FakeUploadClient) -> list[str]:
     return sorted(alias for _, alias in client.deleted)
 
 
+@pytest.mark.asyncio
+async def test_do_rm_success():
+    """The rm command resolves an alias to its file ID and deletes it unasked."""
+    info = _make_info("a.bam", decrypted_size=2048)
+    other = _make_info("c.vcf")
+    shell, client = _rm_shell(info, other, answer=False)
+
+    await shell._do_rm(["a.bam"])
+
+    assert shell.questions == []
+    assert client.deleted == [(info.file_id, "a.bam")]
+    assert client.uploads == [other]
+
+
+@pytest.mark.asyncio
+async def test_do_rm_unknown_alias(capsys):
+    """The rm command on a missing alias reports an error and deletes nothing."""
+    client = FakeUploadClient([_make_info("a.bam")])
+    shell = UboxShell(upload_client=client, my_private_key=SecretBytes(b""))
+
+    await shell._do_rm(["does-not-exist"])
+
+    assert client.deleted == []
+    assert "does-not-exist" in capsys.readouterr().err
+
+
 @pytest.mark.parametrize(
-    ("args", "targets", "unmatched"),
+    ("args", "targets", "unmatched", "by_pattern"),
     [
-        (["a.bam", "c.vcf"], ["a.bam", "c.vcf"], []),
-        (["*.bam"], ["a.bam", "b.bam"], []),
-        (["?.vcf"], ["c.vcf"], []),
-        (["[ab].bam"], ["a.bam", "b.bam"], []),
-        (["[!a]*"], ["b.bam", "c.vcf"], []),
-        (["*"], ["a.bam", "b.bam", "c.vcf"], []),
+        (["a.bam", "c.vcf"], ["a.bam", "c.vcf"], [], False),
+        (["*.bam"], ["a.bam", "b.bam"], [], True),
+        (["?.vcf"], ["c.vcf"], [], True),
+        (["[ab].bam"], ["a.bam", "b.bam"], [], True),
+        (["[!a]*"], ["b.bam", "c.vcf"], [], True),
+        (["*"], ["a.bam", "b.bam", "c.vcf"], [], True),
         # Mixed: kept in the order named, each file once.
-        (["c.vcf", "*.bam", "a.bam"], ["c.vcf", "a.bam", "b.bam"], []),
+        (["c.vcf", "*.bam", "a.bam"], ["c.vcf", "a.bam", "b.bam"], [], True),
         # Matching is case-sensitive, like the aliases.
-        (["*.BAM", "c.vcf"], ["c.vcf"], ["*.BAM"]),
-        (["missing.bam", "a.bam", "*.txt"], ["a.bam"], ["missing.bam", "*.txt"]),
+        (["*.BAM", "c.vcf"], ["c.vcf"], ["*.BAM"], False),
+        (["missing.bam", "a.bam", "*.txt"], ["a.bam"], ["missing.bam", "*.txt"], False),
     ],
 )
-def test_resolve_rm_targets(args: list[str], targets: list[str], unmatched: list[str]):
+def test_resolve_rm_targets(
+    args: list[str], targets: list[str], unmatched: list[str], by_pattern: bool
+):
     """Aliases and patterns resolve to the files they name, in the order named."""
     uploads = [_make_info("b.bam"), _make_info("a.bam"), _make_info("c.vcf")]
 
@@ -343,6 +329,7 @@ def test_resolve_rm_targets(args: list[str], targets: list[str], unmatched: list
 
     assert [upload.alias for upload in resolved.files] == targets
     assert resolved.unmatched == unmatched
+    assert resolved.by_pattern is by_pattern
 
 
 def test_resolve_rm_targets_deleted_files():
@@ -372,17 +359,6 @@ def test_resolve_rm_targets_exact_alias_wins_over_pattern():
     assert not resolved.by_pattern
 
 
-@pytest.mark.parametrize(
-    ("args", "by_pattern"),
-    [(["a.bam"], False), (["*.bam"], True), (["a.bam", "*.txt"], False)],
-)
-def test_resolve_rm_targets_by_pattern(args: list[str], by_pattern: bool):
-    """by_pattern is set only when a pattern matched a file."""
-    uploads = [_make_info("a.bam"), _make_info("b.bam")]
-
-    assert ubox_shell._resolve_rm_targets(args, uploads).by_pattern is by_pattern
-
-
 @pytest.mark.asyncio
 async def test_do_rm_without_args(capsys):
     """The rm command without an argument prints its usage and deletes nothing."""
@@ -395,17 +371,6 @@ async def test_do_rm_without_args(capsys):
 
 
 @pytest.mark.asyncio
-async def test_do_rm_single_alias_needs_no_confirmation():
-    """Deleting one file by its exact alias asks nothing."""
-    shell, client = _rm_shell(_make_info("a.bam"), _make_info("c.vcf"), answer=False)
-
-    await shell._do_rm(["a.bam"])
-
-    assert shell.questions == []
-    assert _deleted(client) == ["a.bam"]
-
-
-@pytest.mark.asyncio
 async def test_do_rm_single_pattern_match_asks(capsys):
     """A pattern that matches a single file still asks before deleting it."""
     # 's[1].bam' is no alias here, so it is a pattern that matches 's1.bam'.
@@ -413,8 +378,8 @@ async def test_do_rm_single_pattern_match_asks(capsys):
 
     await shell._do_rm(["s[1].bam"])
 
-    assert shell.questions == ["Delete 1 file?"]
-    assert "This deletes 1 file:\n  s1.bam\n" in capsys.readouterr().out
+    assert shell.questions == ["Delete 1 file(s)?"]
+    assert "This deletes 1 file(s):\n  s1.bam\n" in capsys.readouterr().out
     assert client.deleted == []
 
 
@@ -443,19 +408,20 @@ async def test_do_rm_lists_files_and_deletes_after_confirmation(capsys):
 
     await shell._do_rm(["c.vcf", "*.bam"])
 
-    assert shell.questions == ["Delete 3 files?"]
+    assert shell.questions == ["Delete 3 file(s)?"]
     out = capsys.readouterr().out
-    assert "This deletes 3 files:\n  c.vcf\n  a.bam\n  b.bam\n" in out
+    assert "This deletes 3 file(s):\n  c.vcf\n  a.bam\n  b.bam\n" in out
     assert _deleted(client) == ["a.bam", "b.bam", "c.vcf"]
 
 
 @pytest.mark.asyncio
 async def test_do_rm_declined_deletes_nothing(capsys):
-    """Declining the confirmation leaves the box as it is."""
+    """Several exact aliases ask too, and declining leaves the box as it is."""
     shell, client = _rm_shell(_make_info("a.bam"), _make_info("b.bam"), answer=False)
 
-    await shell._do_rm(["*"])
+    await shell._do_rm(["a.bam", "b.bam"])
 
+    assert shell.questions == ["Delete 2 file(s)?"]
     assert client.deleted == []
     assert "Nothing was deleted." in capsys.readouterr().out
 
@@ -477,30 +443,8 @@ async def test_do_rm_reports_unmatched_and_deletes_the_rest(capsys):
 
 
 @pytest.mark.asyncio
-async def test_do_rm_deletes_concurrently():
-    """All deletes of a batch are in flight at the same time."""
-
-    class BarrierClient(FakeUploadClient):
-        def __init__(self, uploads: list[UploadedFileInfo]):
-            super().__init__(uploads)
-            self.barrier = asyncio.Barrier(len(uploads))
-
-        async def delete_file(self, *, file_id, file_alias):
-            # Sequential deletes would never get all parties to the barrier.
-            await self.barrier.wait()
-            await super().delete_file(file_id=file_id, file_alias=file_alias)
-
-    client = BarrierClient([_make_info(f"{i}.bam") for i in range(5)])
-    shell = ConfirmingShell(upload_client=client, answer=True)
-
-    await asyncio.wait_for(shell._do_rm(["*.bam"]), timeout=5)
-
-    assert len(client.deleted) == 5
-
-
-@pytest.mark.asyncio
 async def test_do_rm_bounds_deletes_in_flight():
-    """No more deletes are in flight than max_concurrent_uploads allows."""
+    """Deletes overlap, but no more are in flight than max_concurrent_uploads."""
 
     class CountingClient(FakeUploadClient):
         in_flight = peak = 0
@@ -545,13 +489,57 @@ async def test_do_rm_failures_do_not_stop_the_batch(capsys):
     assert _deleted(client) == ["c.bam"]
     captured = capsys.readouterr()
     assert captured.err.splitlines() == [
-        "Could not delete 1 file: Not found in the upload box.",
-        "  a.bam",
-        "Could not delete 2 files: box is locked",
-        "  b.bam",
-        "  d.bam",
+        "Could not delete 1 file(s): a.bam",
+        "  Not found in the upload box.",
+        "Could not delete 2 file(s): b.bam, d.bam",
+        "  box is locked",
     ]
     assert "Deleted 'c.bam'" in captured.out
+    assert "Deleted 'a.bam'" not in captured.out
+
+
+@pytest.mark.asyncio
+async def test_do_rm_groups_request_failures_by_cause(capsys):
+    """Failed requests group by cause, although each message names its file's URL."""
+
+    class OfflineClient(FakeUploadClient):
+        async def delete_file(self, *, file_id, file_alias):
+            url = f"https://upload.example/uploads/{file_id}"
+            if file_alias == "c.bam":
+                raise RequestFailedError(url=url)
+            raise ConnectionFailedError(url=url, reason="Connection refused")
+
+    names = ("a.bam", "b.bam", "c.bam")
+    client = OfflineClient([_make_info(name) for name in names])
+    shell = ConfirmingShell(upload_client=client, answer=True)
+
+    await shell._do_rm(["*.bam"])
+
+    assert capsys.readouterr().err.splitlines() == [
+        "Could not delete 2 file(s): a.bam, b.bam",
+        "  Could not connect to the server. Reason: Connection refused",
+        "Could not delete 1 file(s): c.bam",
+        "  A request to the server failed.",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_do_rm_stale_box_stats_count_as_deleted(capsys):
+    """A file the server deleted counts as deleted, even if the box stats lag."""
+
+    class StaleStatsClient(FakeUploadClient):
+        async def delete_file(self, *, file_id, file_alias):
+            await super().delete_file(file_id=file_id, file_alias=file_alias)
+            raise BoxStatsUnavailableError(file_alias=file_alias)
+
+    client = StaleStatsClient([_make_info("a.bam")])
+    shell = ConfirmingShell(upload_client=client, answer=True)
+
+    await shell._do_rm(["a.bam"])
+
+    captured = capsys.readouterr()
+    assert "Deleted 'a.bam' from the upload box." in captured.out
+    assert captured.err == ""
 
 
 @pytest.mark.parametrize(

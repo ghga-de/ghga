@@ -25,7 +25,7 @@ import glob
 import logging
 import shlex
 import time
-from collections.abc import AsyncIterator, Iterable, Iterator
+from collections.abc import AsyncIterator, Iterator
 from typing import NamedTuple
 from uuid import UUID
 
@@ -43,8 +43,13 @@ from ghga_connector.core.uploading.batch_processing import (
     upload_files_from_list,
 )
 from ghga_connector.core.uploading.structs import FileInfoForUpload, UploadedFileInfo
-from ghga_connector.core.utils import human_readable_size
-from ghga_connector.exceptions import FileNotInBoxError
+from ghga_connector.core.utils import human_readable_size, summarize_names
+from ghga_connector.exceptions import (
+    BoxStatsUnavailableError,
+    ConnectionFailedError,
+    FileNotInBoxError,
+    RequestFailedError,
+)
 
 log = logging.getLogger(__name__)
 
@@ -390,10 +395,9 @@ class UboxShell:
         # 's1.bam' once 's[1].bam' itself is gone. So what a pattern matched is
         # confirmed even when it is a single file.
         if len(files) > 1 or resolved.by_pattern:
-            count = _count_files(len(files))
-            listing = _indented(file.alias for file in files)
-            CLIMessageDisplay.display(f"This deletes {count}:\n{listing}")
-            if not await self._confirm(f"Delete {count}?"):
+            listing = "\n".join(f"  {file.alias}" for file in files)
+            CLIMessageDisplay.display(f"This deletes {len(files)} file(s):\n{listing}")
+            if not await self._confirm(f"Delete {len(files)} file(s)?"):
                 CLIMessageDisplay.display("Nothing was deleted.")
                 return
 
@@ -402,42 +406,39 @@ class UboxShell:
         # request of all others, and none would finish until near the end; a bound
         # as large as the connection pool keeps them finishing at a steady rate.
         in_flight = asyncio.Semaphore(get_config().max_concurrent_uploads)
-        async with asyncio.TaskGroup() as task_group:
-            tasks = [
-                task_group.create_task(self._delete(file, in_flight)) for file in files
-            ]
+        errors = await asyncio.gather(*(self._delete(f, in_flight) for f in files))
 
         # Grouped by reason, an error that hits the whole box, such as a locked
         # box, shows once rather than once per file.
         failed: dict[str, list[str]] = {}
-        for file, task in zip(files, tasks, strict=True):
-            if (reason := task.result()) is not None:
-                failed.setdefault(reason, []).append(file.alias)
+        for file, error in zip(files, errors, strict=True):
+            if error is not None:
+                failed.setdefault(_failure_reason(error), []).append(file.alias)
         for reason, aliases in failed.items():
-            count = _count_files(len(aliases))
             CLIMessageDisplay.failure(
-                f"Could not delete {count}: {reason}\n{_indented(aliases)}"
+                f"Could not delete {len(aliases)} file(s): {summarize_names(aliases)}"
+                + f"\n  {reason}"
             )
 
     async def _delete(
         self, target: UploadedFileInfo, in_flight: asyncio.Semaphore
-    ) -> str | None:
+    ) -> Exception | None:
         """Delete one file once ``in_flight`` admits it.
 
-        A success is reported right away. A failure is returned as its reason
-        rather than raised, so the task group goes on with the other files of a
-        batch.
+        A success is reported right away. A failure is returned rather than raised,
+        so the other deletes of a batch go on.
         """
         try:
             async with in_flight:
                 await self._upload_client.delete_file(
                     file_id=target.file_id, file_alias=target.alias
                 )
-        except FileNotInBoxError:
-            # Its message names the alias, which the summary lists anyway.
-            return "Not found in the upload box."
+        except BoxStatsUnavailableError:
+            # The file is deleted; only the box's size and file count did not
+            # refresh, and the next change to the box recalculates them.
+            pass
         except Exception as err:
-            return str(err) or type(err).__name__
+            return err
         CLIMessageDisplay.success(f"Deleted '{target.alias}' from the upload box.")
         return None
 
@@ -505,14 +506,21 @@ def _resolve_rm_targets(args: list[str], uploads: list[UploadedFileInfo]) -> _Rm
     return _RmTargets(list(files.values()), unmatched, already_deleted, by_pattern)
 
 
-def _count_files(count: int) -> str:
-    """Return '1 file' or 'N files'."""
-    return "1 file" if count == 1 else f"{count} files"
+def _failure_reason(error: Exception) -> str:
+    """Word why a delete failed the same way for every file the error hit.
 
-
-def _indented(aliases: Iterable[str]) -> str:
-    """Return the aliases one per line, indented to list them under a heading."""
-    return "\n".join(f"  {alias}" for alias in aliases)
+    Failures are grouped by this text, so it leaves out what differs per file: the
+    alias a not-found error names and the file's URL in a failed request.
+    """
+    match error:
+        case FileNotInBoxError():
+            return "Not found in the upload box."
+        case ConnectionFailedError():
+            return f"Could not connect to the server. Reason: {error.reason}"
+        case RequestFailedError():
+            reason = f" Reason: {error.reason}" if error.reason else ""
+            return f"A request to the server failed.{reason}"
+    return str(error) or type(error).__name__
 
 
 def _extract_alias(args: list[str]) -> tuple[str | None, list[str]]:
