@@ -205,6 +205,7 @@ def _sms_requests(fixtures: JointFixture) -> list[dict]:
 def wait_for_sms(recipient: str, phone: str, fixtures: JointFixture) -> dict:
     """Wait until the lox24 mock has received exactly one SMS for the number.
 
+    The SMS must come from GHGA as the sender.
     Returns the body of the request that the notification service sent to the mock.
     """
     slept: float = 0
@@ -220,7 +221,11 @@ def wait_for_sms(recipient: str, phone: str, fixtures: JointFixture) -> dict:
         time.sleep(SMS_INTERVAL)
         slept += SMS_INTERVAL
     assert len(requests) == 1, f"Expected one SMS for {recipient}, got {len(requests)}"
-    return json.loads(requests[0]["request"]["body"])
+    sms_body = json.loads(requests[0]["request"]["body"])
+    assert sms_body.get("sender_id") == EXPECTED_SMS_SENDER, (
+        f"SMS sender does not match expected: {sms_body}"
+    )
+    return sms_body
 
 
 def check_sms_received_at(full_name: str, phone: str, fixtures: JointFixture) -> str:
@@ -229,9 +234,6 @@ def check_sms_received_at(full_name: str, phone: str, fixtures: JointFixture) ->
     Returns the verification code from the SMS.
     """
     sms_body = wait_for_sms(full_name, phone, fixtures)
-    assert sms_body.get("sender_id") == EXPECTED_SMS_SENDER, (
-        f"SMS sender does not match expected: {sms_body}"
-    )
     assert re.search(EXPECTED_SMS_TEXT, sms_body.get("text", "")), (
         f"SMS body does not match expected pattern: {sms_body}"
     )

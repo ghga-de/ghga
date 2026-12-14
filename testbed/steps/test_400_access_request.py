@@ -196,7 +196,8 @@ def send_verification_sms(full_name: str, fixtures: JointFixture, requests) -> R
     )
     headers = fixtures.auth.headers(session=session)
     assert session
-    # generated like the IVA values of feature 110; ARS takes 4 to 16 letters or digits
+    # six uppercase letters or digits, like the IVA SMS code; ARS takes 4 to 16
+    # letters or digits
     code = "".join(random.choices(ascii_uppercase + digits, k=6))
     fixtures.state.set_state("DAC verification code", code)
     access_request_id = requests[0]["id"]
