@@ -293,7 +293,10 @@ It will be replaced or augmented by a lineage-aware accessioning path that, give
 The file-set match compares against every version of the lineage, `R.1` … `R.n`, not just the continued predecessor.
 Uniqueness within the lineage already reads every version's dataset blocks, so the extra cost is reading those versions' file sets.
 In return the invariant is clean: within a lineage, the same dataset block means the same file set.
-The metadata model rules out two datasets with the same file set in one study, so no two datasets of a study can claim the same dataset block.
+An empty file set never matches, so a dataset without files always gets a new dataset block.
+Within a study, a file may belong to one dataset only.
+Two file entities hold the same file when their `reused_accession` chains lead back to the same accession.
+metldata must check this before minting, since the loader's check in `load/validate.py` compares literal accessions and runs only after minting.
 
 The file-set match is scoped to the lineage, never to the ancestry, merge or not.
 The dataset PID contains the study PID, so its root already makes it unique everywhere, and the same dataset block under different roots means nothing.
@@ -315,14 +318,14 @@ Dataset block uniqueness and the file-set match read the stored metadata of ever
 
 #### Work to be performed
 
-- [ ] Validate the submission before minting — exactly one study, aliases unique across all entities of the study — naming the offending studies or entities and minting nothing on failure
+- [ ] Validate the submission before minting — exactly one study, aliases unique across all entities of the study, each file in one dataset of the study only, compared by `reused_accession` chain — naming the offending studies or entities and minting nothing on failure
 - [ ] Add the lifecycle accessioning path alongside `AccessionRegistry`, with the PID scheme constants above
 - [ ] Restructure `AccessionStore` into per-year buckets plus a flat legacy list
 - [ ] Extend the submission record to carry the assigned PIDs and the predecessors
 - [ ] Resolve the declared predecessors on both declaration paths — `submit`, before minting, and `replace-study`, which mints nothing: reject an already-replaced predecessor and a cycle-closing declaration
 - [ ] Compute dataset file sets and match them against every version of the lineage for dataset block reuse
 - [ ] Compute all three reuse findings dskit prompts on: reuse declared without a predecessor, reused accessions absent from the ancestry, and governance drift via the shared traversal, each naming what it found
-- [ ] Add tests covering: PID format; per-year root block uniqueness; the random path, the fallback to picking from the unused blocks, and the error on a full bucket; lineage-scoped dataset block uniqueness; version continuation from a new-scheme predecessor; new root from a legacy predecessor; dataset block reuse from the continued predecessor and from an earlier version of the lineage, and a miss; a merge reusing dataset blocks from the continued predecessor's lineage only; a new root after a merge keeping no dataset blocks; alias-uniqueness violation surfaced as an error; multi-study submission rejected before any PID is minted; an already-replaced predecessor rejected on both declaration paths; a cycle closed via `replace-study` rejected; each of the three reuse findings computed, with the accessions and committees it names
+- [ ] Add tests covering: PID format; per-year root block uniqueness; the random path, the fallback to picking from the unused blocks, and the error on a full bucket; lineage-scoped dataset block uniqueness; version continuation from a new-scheme predecessor; new root from a legacy predecessor; dataset block reuse from the continued predecessor and from an earlier version of the lineage, and a miss; a merge reusing dataset blocks from the continued predecessor's lineage only; a new root after a merge keeping no dataset blocks; alias-uniqueness violation surfaced as an error; multi-study submission rejected before any PID is minted; a file in two datasets of one study rejected before any PID is minted, with the same reused accession and through a chain; two datasets without files getting different dataset blocks; an already-replaced predecessor rejected on both declaration paths; a cycle closed via `replace-study` rejected; each of the three reuse findings computed, with the accessions and committees it names
 
 ---
 
