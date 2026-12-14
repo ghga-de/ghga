@@ -1,7 +1,7 @@
 # Docs lane (ADR-0039) — build every documented member and deploy them as ONE GitHub Pages
 # site, each under its own subpath: ghga-de.github.io/ghga/<package>/.
 #
-# A member is documented iff it carries a `great-docs.yml`; scripts/docs_members.py is the
+# A member is documented iff it carries a `docs/great-docs.yml`; scripts/docs_members.py is the
 # discovery, and the justfile's `docs` recipe is the build, so what runs here is what runs
 # locally (ADR-0034).
 #
@@ -83,7 +83,7 @@ jobs:
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: docs-${{ matrix.member.package }}
-          path: ${{ matrix.member.path }}/great-docs/_site
+          path: ${{ matrix.member.path }}/docs/_site
           retention-days: 1
           if-no-files-found: error
           # great-docs publishes the agent skills under .well-known/, a dot-directory

@@ -1,6 +1,7 @@
 ---
 status: accepted
 date: 2026-09-09
+amended: 2026-12-14
 tags: [docs, release]
 related: [ADR-0025, ADR-0033, ADR-0038]
 ---
@@ -13,7 +14,7 @@ In the context of **hexkit's documentation site, whose repository was to be arch
 
 facing **a monorepo with no docs lane, in which the imported docs no longer built**
 
-we decided for **one GitHub Pages site with a subpath per documented member, found by its `great-docs.yml`, built from `main` in its own environment, with redirects at the old URL**
+we decided for **one GitHub Pages site with a subpath per documented member, found by its `docs/great-docs.yml`, built from `main` in its own environment, with redirects at the old URL**
 
 and neglected **retiring the site, keeping the hexkit repository as docs host, versioned docs, and the workspace environment**
 
@@ -35,13 +36,16 @@ The import stripped the build hooks the docs need ([ADR-0025](adr-0025-consolida
 
 - **One site**, `ghga-de.github.io/ghga`, with a subpath per documented member (`/ghga/hexkit/`) and an index at the root.
   GitHub serves one Pages site per repository.
-- **A member is documented if it has a `great-docs.yml`.**
+- **A member is documented if it has a `docs/great-docs.yml`.**
   The build needs that file anyway, so a `[tool.ghga]` marker ([ADR-0033](adr-0033-capability-markers-and-placement.md)) would be a second source that could disagree.
   `scripts/docs_members.py` finds the members for both the workflow and `just docs`.
 - **The site tracks `main`**, the released state ([ADR-0038](adr-0038-branching-strategy.md)).
   Building from `dev` would put unreleased API behind PyPI's documentation link.
 - **The toolchain has its own `.venv-docs`**, from a `docs` dependency group in the root `uv.lock`.
   Quarto comes from a devcontainer feature and a CI setup step.
+  **Amended 2026-12-14:** the toolchain now has its own lock in `scripts/docs-toolchain/`, outside the workspace.
+  great-docs 0.18 needs click 8.2 or later, while linkml 1.10, which metldata depends on, caps click below 8.2, so the two no longer resolve together.
+  The toolchain returns to the root lock once metldata runs on a newer linkml or no longer uses it.
 - **The old URL redirects** into the new site, published before the hexkit repository was archived.
 
 ### Consequences

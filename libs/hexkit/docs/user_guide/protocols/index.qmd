@@ -196,4 +196,4 @@ Test the real provider in `tests/integration/providers/` against a testcontainer
 
 1. Write a chapter in `user_guide/protocols/` that documents the protocol independently of any provider, like [Object Storage](objstorage.qmd).
 2. Add the protocol to this page: to its category, and to the table in [Choosing a Protocol](#choosing-a-protocol).
-3. Add the chapter to the `user_guide` section, and the protocol class to the matching `Protocols —` section of `reference`, both in `great-docs.yml`.
+3. Add the chapter to the `user_guide` section, and the protocol class to the matching `Protocols —` section of `reference`, both in `docs/great-docs.yml`.

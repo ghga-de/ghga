@@ -67,8 +67,10 @@ libs/*/src/*/.agents/skills/*/evals/
 # buildx --metadata-file output
 metadata.json
 
-# great-docs build output (`just docs`); the trailing slash keeps great-docs.yml tracked
-libs/*/great-docs/
+# great-docs build output (`just docs`): the Quarto project, its cache and the site
+libs/*/docs/_quarto/
+libs/*/docs/_site/
+libs/*/docs/.cache/
 # Playwright traces from failed test-bed runs (diagnostics only, can be large)
 testbed/.traces/
 
