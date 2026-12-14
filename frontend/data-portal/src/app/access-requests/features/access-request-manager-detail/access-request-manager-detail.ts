@@ -235,17 +235,10 @@ export class AccessRequestManagerDetail implements OnInit, HasPendingEdits {
     { defaultValue: undefined },
   );
 
-  /**
-   * How the contact email was confirmed, or undefined while the LS Login email it
-   * may be compared with is loading or could not be loaded
-   */
+  /** How the contact email was confirmed when the request was made */
   protected contactEmailState = computed(() => {
     const request = this.request();
-    if (!request) return undefined;
-    const requester = this.requester;
-    const loginEmail =
-      requester.isLoading() || requester.error() ? undefined : requester.value()?.email;
-    return contactEmailState(request, loginEmail);
+    return request ? contactEmailState(request) : undefined;
   });
 
   /**

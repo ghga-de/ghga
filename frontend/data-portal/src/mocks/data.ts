@@ -875,6 +875,7 @@ export const accessRequests = [
     internal_note: null,
     note_to_requester: null,
     ticket_id: null,
+    contact_email_is_login_email: true,
   },
   {
     id: '4ef4ccac-6c0a-4be6-9637-b33925178cea',

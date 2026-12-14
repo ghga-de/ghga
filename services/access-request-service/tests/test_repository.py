@@ -709,6 +709,7 @@ async def test_create_request_with_the_ls_login_email(email: str):
     # the address is stored as entered, except for its domain
     assert request.email.lower() == email.lower()
     assert request.contact_email_verified_at is None
+    assert request.contact_email_is_login_email
     assert access_request_dao.last_upsert == request
 
 
@@ -718,6 +719,7 @@ async def test_create_request_with_a_verified_email_in_another_case():
 
     assert request.email == "ME@john-doe.name"
     assert request.contact_email_verified_at == JOHNS_CONTACT_EMAIL_VERIFIED_AT
+    assert not request.contact_email_is_login_email
 
 
 async def test_create_request_with_an_email_that_is_about_to_expire():

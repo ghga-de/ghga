@@ -16,35 +16,26 @@ describe('normalizeEmail', () => {
 
 describe('contactEmailState', () => {
   it('gives the date of a verified contact email', () => {
+    const request = { contact_email_verified_at: '2026-12-11T09:30:00Z' };
+    expect(contactEmailState(request)).toEqual({
+      kind: 'verified',
+      verifiedAt: '2026-12-11T09:30:00Z',
+    });
+  });
+
+  it('recognizes the LS Login email as recorded with the request', () => {
     const request = {
-      email: 'john@uni.de',
-      contact_email_verified_at: '2026-12-11T09:30:00Z',
+      contact_email_verified_at: null,
+      contact_email_is_login_email: true,
     };
-    expect(contactEmailState(request, 'john@home.org')).toEqual({
-      kind: 'verified',
-      verifiedAt: '2026-12-11T09:30:00Z',
-    });
-    expect(contactEmailState(request, undefined)).toEqual({
-      kind: 'verified',
-      verifiedAt: '2026-12-11T09:30:00Z',
-    });
+    expect(contactEmailState(request)).toEqual({ kind: 'login' });
   });
 
-  it('recognizes the LS Login email in any letter case', () => {
-    const request = { email: 'John@Home.org', contact_email_verified_at: null };
-    expect(contactEmailState(request, 'john@home.org ')).toEqual({ kind: 'login' });
-  });
-
-  it('says that another contact email without a date is not verified', () => {
-    const request = { email: 'john@uni.de' };
-    expect(contactEmailState(request, 'john@home.org')).toEqual({
+  it('says that a contact email of an old request is not verified', () => {
+    expect(contactEmailState({})).toEqual({ kind: 'unverified' });
+    expect(contactEmailState({ contact_email_verified_at: null })).toEqual({
       kind: 'unverified',
     });
-  });
-
-  it('cannot tell without a date and without the LS Login email', () => {
-    const request = { email: 'john@uni.de', contact_email_verified_at: null };
-    expect(contactEmailState(request, undefined)).toBeUndefined();
   });
 });
 

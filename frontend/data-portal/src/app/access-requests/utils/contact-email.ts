@@ -98,19 +98,21 @@ export type ContactEmailState =
   { kind: 'verified'; verifiedAt: string } | { kind: 'login' } | { kind: 'unverified' };
 
 /**
- * Tell how the contact email of a request was confirmed
+ * Tell how the contact email of a request was confirmed when it was made.
+ * The LS Login email of the requester may have changed since, so the request
+ * itself records whether it was the contact email.
  * @param request - the access request
- * @param loginEmail - the LS Login email of the requester, if it is known
- * @returns the state, or undefined if it depends on the LS Login email and that is not known
+ * @returns the state
  */
 export function contactEmailState(
-  request: Pick<AccessRequest, 'email' | 'contact_email_verified_at'>,
-  loginEmail: string | undefined,
-): ContactEmailState | undefined {
+  request: Pick<
+    AccessRequest,
+    'contact_email_verified_at' | 'contact_email_is_login_email'
+  >,
+): ContactEmailState {
   const verifiedAt = request.contact_email_verified_at;
   if (verifiedAt) return { kind: 'verified', verifiedAt };
-  if (loginEmail === undefined) return undefined;
-  return normalizeEmail(request.email) === normalizeEmail(loginEmail)
+  return request.contact_email_is_login_email
     ? { kind: 'login' }
     : { kind: 'unverified' };
 }

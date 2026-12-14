@@ -104,6 +104,13 @@ components:
           - type: 'null'
           description: The ID of the data steward who made the status change
           title: Changed By
+        contact_email_is_login_email:
+          default: false
+          description: Whether the contact e-mail address was the requester's LS Login
+            e-mail address when the request was made. False for requests made before
+            contact e-mail addresses were verified.
+          title: Contact Email Is Login Email
+          type: boolean
         contact_email_verified_at:
           anyOf:
           - format: date-time

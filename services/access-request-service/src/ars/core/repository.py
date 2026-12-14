@@ -201,6 +201,8 @@ class AccessRequestRepository(AccessRequestRepositoryPort):
             dac_alias=dataset.dac_alias,
             dac_email=dataset.dac_email,
             contact_email_verified_at=contact_email_verified_at,
+            # only the LS Login e-mail address has no verification date
+            contact_email_is_login_email=contact_email_verified_at is None,
         )
 
         await self._request_dao.insert(access_request)

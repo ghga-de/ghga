@@ -218,6 +218,12 @@ class AccessRequest(AccessRequestData):
         " address is the requester's LS Login e-mail address, and for requests"
         " made before contact e-mail addresses were verified.",
     )
+    contact_email_is_login_email: bool = Field(
+        default=False,
+        description="Whether the contact e-mail address was the requester's LS"
+        " Login e-mail address when the request was made. False for requests made"
+        " before contact e-mail addresses were verified.",
+    )
 
 
 class AccessRequestPatchData(BaseDto):

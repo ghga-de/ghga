@@ -88,6 +88,11 @@ export interface AccessRequest {
    * null for the LS Login email and for requests made before contact emails were verified
    */
   contact_email_verified_at?: null | string;
+  /**
+   * Whether the contact email was the LS Login email of the requester at submit time;
+   * false for requests made before contact emails were verified
+   */
+  contact_email_is_login_email?: boolean;
 }
 
 /**

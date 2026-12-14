@@ -518,29 +518,28 @@ describe('AccessRequestManagerDetail state of the contact email', () => {
     expect(contactEmailParagraph()).toHaveTextContent('(verified on 11 December 2026)');
   });
 
-  it('should say that the contact email is the LS Login email in any case', async () => {
-    await render({ email: 'Joe@Login.org' });
+  it('should say that the contact email was the LS Login email', async () => {
+    await render({
+      contact_email_verified_at: null,
+      contact_email_is_login_email: true,
+    });
     expect(contactEmailParagraph()).toHaveTextContent('(LS Login email)');
   });
 
-  it('should say nothing while the LS Login email is loading', async () => {
-    const pending = await render({ contact_email_verified_at: null }, 'pending');
-    expect(contactEmailParagraph()).not.toHaveTextContent('(');
+  it('should not compare the contact email with the current LS Login email', async () => {
+    // the requester has changed the LS Login email since the request was made
+    await render({ email: 'old@login.org', contact_email_is_login_email: true });
+    expect(contactEmailParagraph()).toHaveTextContent('(LS Login email)');
+  });
+
+  it('should say the state even while the LS Login email is loading', async () => {
+    const pending = await render({ contact_email_is_login_email: true }, 'pending');
+    expect(contactEmailParagraph()).toHaveTextContent('(LS Login email)');
     pending!.flush({ ext_id: 'ls-id-of-joe@ls-aai.dev', email: 'joe@login.org' });
   });
 
-  it('should say nothing if the LS Login email could not be loaded', async () => {
-    await render({ contact_email_verified_at: null }, 'failed');
-    expect(contactEmailParagraph()).not.toHaveTextContent('(');
-  });
-
-  it('should show the date even if the LS Login email could not be loaded', async () => {
-    await render({ contact_email_verified_at: '2026-12-11T09:30:00Z' }, 'failed');
-    expect(contactEmailParagraph()).toHaveTextContent('(verified on 11 December 2026)');
-  });
-
-  it('should say that another contact email of an old request is not verified', async () => {
-    await render({ contact_email_verified_at: null });
+  it('should say that the contact email of an old request is not verified', async () => {
+    await render({ email: 'joe@login.org', contact_email_verified_at: null });
     expect(contactEmailParagraph()).toHaveTextContent('(not verified)');
   });
 });
