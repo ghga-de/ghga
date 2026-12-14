@@ -268,9 +268,12 @@ Removing or reassigning characters is not, as that can invalidate PIDs already m
 
 ## Additional Implementation Details
 
-**Land on main incrementally, in this order:** one-study enforcement first, since everything else assumes it; then the reuse accession; then the PID scheme and the submission-store extensions; then declared replacement end to end, together with the portal's "updated version available" hint.
+**Land in this order.**
+One-study enforcement and the first part of the PID scheme are on `dev` already (#455): a new root at `V = 1`, with dataset blocks unique within the study.
+The rest collects on `dev_edlc` in this order: version continuation and declared replacement on `submit` (#623); dataset blocks unique within the lineage; the reuse accession together with the file-set match; then declared replacement end to end, together with the portal's "updated version available" hint.
 The DINS retain-instead-of-consume fix is independent of all of these and can land at any point.
-Every change in this strand is additive rather than breaking, so each piece can ship on its own — noting that adding `reused_accession` to the metadata model moves the artifact payloads and the test bed's expected artifacts with it.
+The monorepo builds on `reused_accession` before the published metadata model has it, so data stewards and submitters meet the slot only once reuse works.
+Adding the slot to a model moves the artifact payloads and the test bed's expected artifacts with it.
 
 **Develop the archival/mapping inversion on one branch and cut over in a single step.**
 That strand is the RS cardinality relaxation, the archival inversion, the study-centric mapping endpoint, and the portal's mapping rework.
