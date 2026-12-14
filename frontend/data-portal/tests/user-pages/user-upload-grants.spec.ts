@@ -99,3 +99,30 @@ test('keeps the box when submission is cancelled and removes it when confirmed',
   await expect(notification).toContainText(/submitted successfully/i);
   await expect(main.getByText(rowTitle)).toHaveCount(0);
 });
+
+test('keeps the paginator of a long file list in the box details in view', async ({
+  loggedInPage: page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await goToAccountPage(page);
+
+  await page
+    .getByRole('button', { name: 'View details of this upload box' })
+    .nth(1)
+    .click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('Research Data Upload Box 2 of John');
+  await expect(dialog.getByRole('row')).toHaveCount(11);
+
+  // The paginator's touch target lies over the select and takes the pointer.
+  await dialog.getByRole('combobox', { name: 'Items per page:' }).focus();
+  await page.keyboard.press('Enter');
+  await page.getByRole('option', { name: '25', exact: true }).click();
+  await expect(dialog.getByRole('row')).toHaveCount(16);
+
+  // Fifteen rows are higher than the dialog: the table scrolls under its header,
+  // and the paginator stays in view.
+  await dialog.getByRole('row').last().scrollIntoViewIfNeeded();
+  await expect(dialog.getByRole('button', { name: 'Next page' })).toBeInViewport();
+  await expect(dialog.getByRole('columnheader', { name: 'Filename' })).toBeInViewport();
+});
