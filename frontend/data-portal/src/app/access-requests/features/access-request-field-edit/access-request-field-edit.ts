@@ -51,7 +51,10 @@ export class AccessRequestFieldEdit {
 
   request = input.required<AccessRequest>();
 
-  name = input.required<Exclude<keyof AccessRequest, 'form'>>();
+  name =
+    input.required<
+      Exclude<keyof AccessRequest, 'form' | 'contact_email_is_login_email'>
+    >();
   label = input.required<string>();
 
   rows = computed<number>(() => (this.name().includes('note') ? 5 : 1));

@@ -1598,6 +1598,7 @@ async def test_create_access_request_with_the_ls_login_email(
     )
     assert response.status_code == 200
     assert response.json()["contact_email_verified_at"] is None
+    assert response.json()["contact_email_is_login_email"] is True
 
 
 async def test_create_access_request_with_a_verified_email(
@@ -1620,6 +1621,7 @@ async def test_create_access_request_with_a_verified_email(
     request = response.json()
     assert request["email"] == CREATION_DATA["email"] != AUTH_CLAIMS_DOE["email"]
     assert request["contact_email_verified_at"] == isoformat(CONTACT_EMAIL_VERIFIED_AT)
+    assert request["contact_email_is_login_email"] is False
 
 
 async def test_create_access_request_with_an_unverified_email(

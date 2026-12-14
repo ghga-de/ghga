@@ -8,6 +8,7 @@ import {
   accessGrants,
   accessRequests,
   allIvas,
+  contactEmails,
   allIvasOfDoe,
   allIvasOfMar,
   allIvasOfRoe,
@@ -18,6 +19,7 @@ import {
   getDatasetDetails,
   getDatasetSummary,
   metadataGlobalSummary,
+  newContactEmail,
   savedUploadBoxPriority,
   searchResults,
   storageLabels,
@@ -246,6 +248,21 @@ export const responses: { [endpoint: string]: ResponseValue } = {
   'POST /api/ars/access-requests/*/verification-sms': {
     internal_note: 'Verification code sent.',
   },
+
+  // Verified contact emails of the user
+  'GET /api/ars/contact-emails': contactEmails,
+
+  // Send a code to a contact email
+  'POST /api/ars/contact-emails/codes': 204,
+
+  // Verify a contact email with the correct code, as for IVAs
+  'POST /api/ars/contact-emails?code=ABC123': newContactEmail,
+
+  // Verify a contact email with too many wrong codes
+  'POST /api/ars/contact-emails?code=ZZZ999': 429,
+
+  // Verify a contact email with a wrong code
+  'POST /api/ars/contact-emails': 403,
 
   /**
    * ROR API, which the browser queries directly
