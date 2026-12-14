@@ -316,7 +316,8 @@ The store is an index, not the authority — it must be rebuildable from the sub
 
 The **submission store is the accession source of truth**: it records each study's assigned PIDs next to its metadata and its predecessors.
 The new version follows from the predecessor's PID alone, but checking that the predecessor exists and is not already replaced reads the stored predecessors.
-Dataset block uniqueness and the file-set match read the stored metadata of every version of the lineage.
+The accession store ensures that a new dataset block is unused in its lineage.
+The file-set match reads the stored metadata of every version of the lineage, and that of any study a reuse chain passes through.
 
 #### Work to be performed
 
