@@ -299,6 +299,55 @@ async def test_object_superseded_during_success_report(rig: JointRig, ending: st
     )
 
 
+async def test_object_kept_after_failure_report(rig: JointRig):
+    """Test that a failure report doesn't make the file's objects removable, though
+    it sets `can_remove`, since a requeue can bring the file back.
+    """
+    handler = rig.interrogation_handler
+
+    # Store a waiting file and claim it, which issues an object
+    file = create_file_under_interrogation(HUB1)
+    await rig.file_dao.insert(file)
+    claimed_file = await handler.claim_file(storage_alias=HUB1, claimant_id=uuid4())
+    assert claimed_file
+    object_ids = [claimed_file.reencrypted_object_id]
+
+    # Submit a failure report for the file
+    report = models.InterrogationReportWithSecret(
+        file_id=file.id,
+        storage_alias=HUB1,
+        interrogated_at=now_utc_ms_prec(),
+        passed=False,
+        reason="Checksum mismatch",
+    )
+    await handler.handle_interrogation_report(report=report)
+
+    # The file failed and has `can_remove` set, yet its object isn't removable
+    stored_file = await rig.file_dao.get_by_id(file.id)
+    assert stored_file.state == "failed_interrogation"
+    assert stored_file.can_remove
+    assert (
+        await handler.get_removable_object_ids(
+            storage_alias=HUB1, object_ids=object_ids
+        )
+        == []
+    )
+
+    # Cancel the file as UCS would
+    cancelled_file = stored_file.model_copy(
+        update={"state": "cancelled", "state_updated": now_utc_ms_prec()}
+    )
+    await handler.process_file_upload(file=cancelled_file)
+
+    # The object is removable now
+    assert (
+        await handler.get_removable_object_ids(
+            storage_alias=HUB1, object_ids=object_ids
+        )
+        == object_ids
+    )
+
+
 async def test_report_handling_successful(rig: JointRig):
     """Test the `.handle_interrogation_report()` method happy path"""
     file = create_file_under_interrogation(HUB1)
