@@ -176,6 +176,7 @@ async def test_failed_code_email_is_dropped(
 
     assert not recorder.recorded_events
     assert "Dropped a notification carrying a code" in caplog.text
+    assert "Key=test" in caplog.text
     assert CODE not in caplog.text
     assert RECIPIENT not in caplog.text
 
@@ -209,6 +210,7 @@ async def test_failed_code_sms_is_dropped(
 
     assert not recorder.recorded_events
     assert "Dropped a notification carrying a code" in caplog.text
+    assert "Key=test" in caplog.text
     assert CODE not in caplog.text
     assert PHONE not in caplog.text
 

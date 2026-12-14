@@ -82,8 +82,10 @@ class EventSubTranslator(EventSubscriberProtocol):
         """Consumes an event.
 
         A notification that carries a verification code is dropped when it fails,
-        since the dead letter queue would keep the code, and a code sent from there
-        later would have expired. Every other error goes to the DLQ.
+        since the dead letter queue would keep the code in plain text while it is
+        still valid, which is days for some codes. Every other error goes to the DLQ.
+        Nothing retries a dropped notification, so the log names the event key, by
+        which its publisher tells whose code was lost.
         """
         # Read the flag from the raw payload, so that it also holds for an invalid one
         if payload.get("contains_code") is not True:
@@ -94,8 +96,9 @@ class EventSubTranslator(EventSubscriberProtocol):
         except Exception as error:
             # Only the class: the error text may contain the recipient's address
             log.error(
-                "Dropped a notification carrying a code after %s. Event_id=%s",
+                "Dropped a notification carrying a code after %s. Key=%s, event_id=%s",
                 type(error).__name__,
+                key,
                 event_id,
             )
 
