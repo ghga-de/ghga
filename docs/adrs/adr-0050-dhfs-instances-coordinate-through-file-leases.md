@@ -77,8 +77,8 @@ Every lost lease and every give-up leaves such an object behind, and so does a f
 - **Object ledger.**
   **Amended 2026-12-11:** each claim issues a fresh object ID, which FIS returns as `reencrypted_object_id` and DHFS writes the re-encrypted object under.
   FIS records each object ID it issues in a claim or accepts in a success report, with its `file_id` and `storage_alias`, and keeps the records for good.
-  Before FIS deletes a file document because UCS deleted the FileUpload, it sets `file_deleted` on the file's records.
-  `POST /storages/{storage_alias}/uploads/can_remove` marks an object removable only if it has a record for that storage alias, and the record's file is archived or cancelled, or `file_deleted` is true.
+  Before FIS deletes a file document because UCS deleted the FileUpload, it sets `file_upload_deleted` on the file's records.
+  `POST /storages/{storage_alias}/uploads/can_remove` marks an object removable only if it has a record for that storage alias, and the record's file is archived or cancelled, or `file_upload_deleted` is true.
   Every other object stays in the bucket, including every object FIS has no record of.
 
 [Leafcutter Ant](../epics/epic-0094-leafcutter-ant.md) specifies the implementation.
@@ -148,7 +148,7 @@ Every lost lease and every give-up leaves such an object behind, and so does a f
   An object whose deletion record expires before the next cleanup run stays for good.
 - **A `removable` flag on each ledger record.**
   It copies the file's state, so every cancellation and archival must set it, including a redelivered event that FIS ignores as outdated.
-- **A missing file document read as deleted**, which needs no `file_deleted`.
+- **A missing file document read as deleted**, which needs no `file_upload_deleted`.
   An emptied `files` collection next to a full ledger would make every object removable, including accepted objects that are not archived yet.
 - **The file ID in each object's S3 metadata.**
   The cleanup would need a HEAD request per object, and would delete by a tag DHFS wrote instead of an ID FIS issued.
