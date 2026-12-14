@@ -79,20 +79,20 @@ async def _held_if_free_soon(
 
     Otherwise go on without it. A wait that times out does not take the lock.
     """
-    try:
+    acquired = False
+    with contextlib.suppress(TimeoutError):
         async with asyncio.timeout(BOX_STATS_LOCK_TIMEOUT):
-            await lock.acquire()
-    except TimeoutError:
+            acquired = await lock.acquire()
+    if not acquired:
         log.warning(
             "Refreshing the stats of box %s without its lock, which is still held.",
             box_id,
         )
-        yield
-        return
     try:
         yield
     finally:
-        lock.release()
+        if acquired:
+            lock.release()
 
 
 class UploadController(UploadControllerPort):
