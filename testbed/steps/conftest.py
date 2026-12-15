@@ -402,6 +402,7 @@ def unset_state_clause(name: str, state: StateStorage):
 
 def empty_mail_server(fixtures: JointFixture):
     """Delete all e-mails from mail server"""
+    # Mailpit deletes every message when the request names no IDs
     fixtures.http.delete(f"{fixtures.config.mail_url}/api/v1/messages")
 
 
@@ -494,7 +495,7 @@ def wait_for_email(
     seconds), an AssertionError is raised.
     """
     notification_type = notification_type.lower().replace(" ", "_")
-    url = f"{fixtures.config.mail_url}/api/v2/search"
+    url = f"{fixtures.config.mail_url}/api/v1/search"
     slept: float = 0
     subject = EXPECTED_NOTIFICATIONS.get(notification_type)
     assert subject, f"Undefined notification type: {notification_type}"
@@ -502,7 +503,7 @@ def wait_for_email(
         response = fixtures.http.get(
             url,
             headers={"accept": "application/json"},
-            params={"kind": "containing", "query": subject},
+            params={"query": f'subject:"{subject}"'},
             timeout=timeout,
         )  # not possible to filter by email and subject at the same time
         assert response.status_code == 200
@@ -516,9 +517,20 @@ def wait_for_email(
             # the oldest one, since a later check of the same type takes the next
             notification = min(notifications, key=lambda n: n.created_time)
             assert notification.is_recent()
+            message_url = f"{fixtures.config.mail_url}/api/v1/message/{notification.id}"
+            response = fixtures.http.get(message_url, timeout=timeout)
+            assert response.status_code == 200
+            # SMTP sends CRLF line endings, which Mailpit keeps
+            text = response.json()["Text"]
+            notification.body_text = text.replace("\r\n", "\n").strip()
             # delete the notification from the mail server as already seen
-            url = f"{fixtures.config.mail_url}/api/v1/messages/{notification.id}"
-            response = fixtures.http.delete(url, timeout=timeout)
+            # httpx's delete() takes no body, which Mailpit needs for the IDs
+            response = fixtures.http.request(
+                "DELETE",
+                f"{fixtures.config.mail_url}/api/v1/messages",
+                json={"IDs": [notification.id]},
+                timeout=timeout,
+            )
             assert response.status_code == 200
             return notification
         sleep(interval)
@@ -536,12 +548,14 @@ def check_no_email_sent(notification_type: str, fixtures: JointFixture):
     subject = EXPECTED_NOTIFICATIONS.get(notification_type.lower().replace(" ", "_"))
     assert subject, f"Undefined notification type: {notification_type}"
     response = fixtures.http.get(
-        f"{fixtures.config.mail_url}/api/v2/search",
+        f"{fixtures.config.mail_url}/api/v1/search",
         headers={"accept": "application/json"},
-        params={"kind": "containing", "query": subject},
+        params={"query": f'subject:"{subject}"'},
     )
     assert response.status_code == 200
-    assert response.json()["count"] == 0, f"A {notification_type!r} email was sent."
+    assert response.json()["messages_count"] == 0, (
+        f"A {notification_type!r} email was sent."
+    )
 
 
 @then(

@@ -22,8 +22,6 @@ import re
 import subprocess
 from collections.abc import Mapping
 from datetime import UTC, datetime
-from email import message_from_string, policy
-from email.utils import getaddresses
 from pathlib import Path
 from typing import Any
 
@@ -191,7 +189,8 @@ class Notification(BaseModel):
     receiver: EmailStr
     created_time: datetime
     subject: str
-    body_text: str
+    # Filled in by wait_for_email, as Mailpit's message list carries no body
+    body_text: str = ""
     cc: list[str] = []
     reply_to: str | None = None
     # Every address the email was delivered to, including blind copies
@@ -309,32 +308,27 @@ def get_dataset_search_summary(content: dict) -> dict:
     }
 
 
-def plain_text_body(raw_message: str) -> str:
-    """Get the decoded plain text part of a raw email message."""
-    message = message_from_string(raw_message, policy=policy.default)
-    body = message.get_body(preferencelist=("plain",))
-    # SMTP sends CRLF line endings, which the parser keeps
-    return body.get_content().replace("\r\n", "\n").strip() if body else ""
-
-
 def parse_notifications(raw_data: dict) -> list[Notification]:
-    """Parse Email data from Mailhog into a sorted list of Notification instances."""
+    """Parse a Mailpit message list into a sorted list of Notification instances."""
     return [
         Notification(
             id=item["ID"],
-            sender=item["Raw"]["From"],
-            receiver=item["Raw"]["To"][0],
+            sender=item["From"]["Address"],
+            receiver=item["To"][0]["Address"],
             created_time=datetime.fromisoformat(item["Created"]),
-            subject=item["Content"]["Headers"]["Subject"][0],
-            body_text=plain_text_body(item["Raw"]["Data"]),
-            cc=[
-                address
-                for _, address in getaddresses(item["Content"]["Headers"].get("Cc", []))
+            subject=item["Subject"],
+            cc=[address["Address"] for address in item["Cc"] or []],
+            reply_to=item["ReplyTo"][0]["Address"] if item["ReplyTo"] else None,
+            # Mailpit adds envelope recipients missing from the headers to Bcc
+            recipients=[
+                address["Address"]
+                for field in ("To", "Cc", "Bcc")
+                for address in item[field] or []
             ],
-            reply_to=item["Content"]["Headers"].get("Reply-To", [None])[0],
-            recipients=item["Raw"]["To"],
         )
-        for item in sorted(raw_data["items"], key=lambda x: x["Created"], reverse=True)
+        for item in sorted(
+            raw_data["messages"], key=lambda x: x["Created"], reverse=True
+        )
     ]
 
 
