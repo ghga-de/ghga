@@ -97,6 +97,12 @@ Feature: 202 Requeue Failed Upload
     And the interrogation report for the "third" file has been discarded
     And the user has logged out of the Data Portal
 
+  Scenario: The box cannot be locked while the deleted file is not uploaded again
+
+    When "Data Steward" locks the data upload box for "primary" storage
+    Then the response status code is "409"
+    And the response names only the "second" file, as not uploaded
+
   Scenario: Restoring the box for the rest of the journey
 
     When the "second" file is uploaded to "primary" storage again

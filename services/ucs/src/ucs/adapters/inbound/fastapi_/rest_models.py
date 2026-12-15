@@ -84,7 +84,8 @@ class BoxUpdateRequest(BaseModel):
         default=False,
         description=(
             "Only applies when locking the box. If True, will allow locking the box"
-            + " even when there are ongoing uploads."
+            + " even when there are ongoing uploads, files that failed re-encryption,"
+            + " or uploads that failed or were deleted."
         ),
     )
     model_config = ConfigDict(title="Box Update Request")

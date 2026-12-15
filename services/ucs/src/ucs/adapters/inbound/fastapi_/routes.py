@@ -184,7 +184,10 @@ ERROR_RESPONSES = {
             "Exceptions by ID:"
             + "\n- incompleteOrFailed: The box has in-progress uploads and/or"
             + " files that could not be successfully re-encrypted, both of which"
-            + " must be resolved before the box may be locked or archived."
+            + " must be resolved before the box may be locked or archived. Locking is"
+            + " also refused if uploads failed or were deleted and the files were not"
+            + " uploaded again. The `force` parameter overrides this error when"
+            + " locking."
         ),
         "model": http_exceptions.HttpIncompleteOrFailedError.get_body_model(),
     },
@@ -332,6 +335,7 @@ async def update_box(  # noqa: C901, PLR0912
             box_id=error.box_id,
             incomplete_uploads=error.incomplete_uploads,
             need_attention=error.need_attention,
+            not_uploaded=error.not_uploaded,
         ) from error
     except UploadControllerPort.BoxStatsCalcError as error:
         # The controller already logs the underlying cause, so don't re-log here

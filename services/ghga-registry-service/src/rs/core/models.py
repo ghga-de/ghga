@@ -308,7 +308,9 @@ class UpdateUploadBoxRequest(BaseModel):
         default=False,
         description="Force the state change even if prerequisites are not met."
         " Only relevant when locking a box, in which case any ongoing uploads will"
-        " be allowed to continue, but other changes will become prohibited.",
+        " be allowed to continue, but other changes will become prohibited. This also"
+        " locks a box with files that failed re-encryption, or with uploads that failed"
+        " or were deleted.",
     )
 
     @model_validator(mode="after")

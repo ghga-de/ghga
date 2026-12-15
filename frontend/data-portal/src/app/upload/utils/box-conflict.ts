@@ -15,6 +15,11 @@ export interface IncompleteOrFailedConflict {
   incompleteUploads: string[];
   /** IDs of file uploads whose re-encryption failed ('failed_interrogation') */
   needAttention: string[];
+  /**
+   * IDs of file uploads that failed or were deleted and were not uploaded again.
+   * They block locking and submitting, but not archiving.
+   */
+  notUploaded: string[];
 }
 
 /** The upload box action that was prevented by a conflict */
@@ -40,53 +45,73 @@ export function parseIncompleteOrFailedConflict(
   const response = err as MaybeBackendError | undefined;
   const data = response?.error?.data;
   if (response?.status !== 409 || !data || typeof data !== 'object') return null;
-  const payload = data as { incomplete_uploads?: unknown; need_attention?: unknown };
+  const payload = data as {
+    incomplete_uploads?: unknown;
+    need_attention?: unknown;
+    not_uploaded?: unknown;
+  };
   const conflict: IncompleteOrFailedConflict = {
     incompleteUploads: idList(payload.incomplete_uploads),
     needAttention: idList(payload.need_attention),
+    notUploaded: idList(payload.not_uploaded),
   };
-  if (!conflict.incompleteUploads.length && !conflict.needAttention.length) return null;
-  return conflict;
+  return Object.values(conflict).some((ids) => ids.length) ? conflict : null;
 }
 
 /**
  * Describe which file uploads keep an upload box from being locked or archived.
  * @param conflict - the file uploads that block the action
- * @returns a clause naming the number of incomplete and failed file uploads
+ * @returns a clause naming the number of file uploads of each kind
  */
 export function describeUnsettledFiles(conflict: IncompleteOrFailedConflict): string {
   const incomplete = conflict.incompleteUploads.length;
   const failed = conflict.needAttention.length;
-  const [are, uploads] = incomplete === 1 ? ['is', 'upload'] : ['are', 'uploads'];
-  const files = failed === 1 ? 'file' : 'files';
-  const incompleteText = `there ${are} still ${incomplete} incomplete file ${uploads}`;
-  if (!failed) return incompleteText;
-  if (!incomplete) return `${failed} ${files} failed re-encryption`;
-  return `${incompleteText} and ${failed} ${files} that failed re-encryption`;
+  const notUploaded = conflict.notUploaded.length;
+  // After "there are still …", the other kinds continue as relative clauses
+  const that = incomplete ? 'that ' : '';
+  const parts: string[] = [];
+  if (incomplete) {
+    const [are, uploads] = incomplete === 1 ? ['is', 'upload'] : ['are', 'uploads'];
+    parts.push(`there ${are} still ${incomplete} incomplete file ${uploads}`);
+  }
+  if (failed) {
+    const files = failed === 1 ? 'file' : 'files';
+    parts.push(`${failed} ${files} ${that}failed re-encryption`);
+  }
+  if (notUploaded) {
+    const [uploads, were] = notUploaded === 1 ? ['upload', 'was'] : ['uploads', 'were'];
+    parts.push(`${notUploaded} file ${uploads} ${that}failed or ${were} deleted`);
+  }
+  const last = parts.pop() ?? '';
+  return parts.length ? `${parts.join(', ')} and ${last}` : last;
 }
 
 /**
- * Describe in one sentence why an upload box action was prevented.
+ * Describe why an upload box action was prevented. Failed and deleted uploads are
+ * easily overlooked, so for these also say where to find them.
  * @param conflict - the file uploads that blocked the action
  * @param action - the action that was prevented
- * @returns a sentence naming the number of incomplete and failed file uploads
+ * @returns the number of file uploads of each kind in one or two sentences
  */
 export function describeIncompleteOrFailedConflict(
   conflict: IncompleteOrFailedConflict,
   action: BoxConflictAction,
 ): string {
-  return `${action} failed because ${describeUnsettledFiles(conflict)}.`;
+  const reason = `${action} failed because ${describeUnsettledFiles(conflict)}.`;
+  return conflict.notUploaded.length
+    ? `${reason} The box details show which files are affected.`
+    : reason;
 }
 
 /**
  * Pick the dialog title for an upload box conflict.
  * @param conflict - the file uploads that blocked the action
- * @returns the title, depending on whether any file upload failed re-encryption
+ * @returns the title for the most severe kind of file upload in the conflict
  */
 export function incompleteOrFailedConflictTitle(
   conflict: IncompleteOrFailedConflict,
 ): string {
-  return conflict.needAttention.length
-    ? 'Unresolved files detected!'
-    : 'Incomplete uploads detected!';
+  if (conflict.needAttention.length) return 'Unresolved files detected!';
+  if (conflict.notUploaded.length) return 'Failed or deleted uploads detected!';
+  return 'Incomplete uploads detected!';
 }

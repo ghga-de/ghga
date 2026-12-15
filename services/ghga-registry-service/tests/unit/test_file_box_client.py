@@ -122,8 +122,9 @@ async def test_lock_file_upload_box(
     )
     assert str(fub_state_err.value) == fub_state_err_msg
 
-    # 409 "incompleteOrFailed" -> FUBIncompleteOrFailedError, with the two groups of
-    #  file IDs reported by the owning service kept separate
+    # 409 "incompleteOrFailed" -> FUBIncompleteOrFailedError, with the groups of
+    #  file IDs reported by the owning service kept separate. An older UCS does not
+    #  report `not_uploaded`, which must read as an empty list.
     incomplete_uploads = [uuid4(), uuid4()]
     need_attention = [uuid4()]
     file_box_api.on_update_file_upload_box = respond(
@@ -146,6 +147,7 @@ async def test_lock_file_upload_box(
         await file_upload_box_client.lock_file_upload_box(box_id=TEST_BOX_ID, version=0)
     assert fub_uploads_err.value.incomplete_uploads == incomplete_uploads
     assert fub_uploads_err.value.need_attention == need_attention
+    assert fub_uploads_err.value.not_uploaded == []
 
     # Either group on its own is enough to trigger the error
     file_box_api.on_update_file_upload_box = respond(
@@ -182,6 +184,29 @@ async def test_lock_file_upload_box(
         await file_upload_box_client.lock_file_upload_box(box_id=TEST_BOX_ID, version=0)
     assert fub_uploads_err.value.incomplete_uploads == incomplete_uploads
     assert fub_uploads_err.value.need_attention == []
+
+    # ...and with only `not_uploaded` populated
+    not_uploaded = [uuid4(), uuid4()]
+    file_box_api.on_update_file_upload_box = respond(
+        409,
+        json={
+            "exception_id": EXC_ID_INCOMPLETE_OR_FAILED,
+            "data": {
+                "box_id": str(TEST_BOX_ID),
+                "incomplete_uploads": [],
+                "need_attention": [],
+                "not_uploaded": [
+                    [str(fid), f"missing-alias-{i}"]
+                    for i, fid in enumerate(not_uploaded)
+                ],
+            },
+        },
+    )
+    with pytest.raises(FileBoxClient.FUBIncompleteOrFailedError) as fub_uploads_err:
+        await file_upload_box_client.lock_file_upload_box(box_id=TEST_BOX_ID, version=0)
+    assert fub_uploads_err.value.incomplete_uploads == []
+    assert fub_uploads_err.value.need_attention == []
+    assert fub_uploads_err.value.not_uploaded == not_uploaded
 
     # Non-409, non-204 -> OperationError
     file_box_api.on_update_file_upload_box = respond(500, json="Some error occurred.")

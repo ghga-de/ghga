@@ -434,9 +434,12 @@ async def test_update_research_data_upload_box(
         rdub_manager.reset_mock()
         incomplete_uploads = [uuid4(), uuid4()]
         need_attention = [uuid4()]
+        not_uploaded = [uuid4(), uuid4()]
         rdub_manager.rdub_manager.update_research_data_upload_box.side_effect = (
             RDUBManagerPort.BoxIncompleteOrFailedError(
-                incomplete_uploads=incomplete_uploads, need_attention=need_attention
+                incomplete_uploads=incomplete_uploads,
+                need_attention=need_attention,
+                not_uploaded=not_uploaded,
             )
         )
         response = await rest_client.patch(
@@ -449,6 +452,20 @@ async def test_update_research_data_upload_box(
             str(fid) for fid in incomplete_uploads
         ]
         assert body["data"]["need_attention"] == [str(fid) for fid in need_attention]
+        assert body["data"]["not_uploaded"] == [str(fid) for fid in not_uploaded]
+
+        # the response holds the list of missing files even when there are none
+        rdub_manager.reset_mock()
+        rdub_manager.rdub_manager.update_research_data_upload_box.side_effect = (
+            RDUBManagerPort.BoxIncompleteOrFailedError(
+                incomplete_uploads=incomplete_uploads, need_attention=[]
+            )
+        )
+        response = await rest_client.patch(
+            url, json=request_data, headers=user_auth_headers
+        )
+        assert response.status_code == 409
+        assert response.json()["data"]["not_uploaded"] == []
 
         # handle other exception
         rdub_manager.reset_mock()

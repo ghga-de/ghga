@@ -39,6 +39,8 @@ class UploadControllerPort(ABC):
     class IncompleteOrFailedError(UploadError):
         """Raised when trying to lock or archive a FileUploadBox for which at least
         one FileUpload is still in progress or is in the 'failed_interrogation' state.
+        Locking is also refused if an upload failed or was deleted and the file was
+        not uploaded again; only then is `not_uploaded` filled.
         When locking, the `force` flag overrides this error.
         """
 
@@ -48,13 +50,15 @@ class UploadControllerPort(ABC):
             box_id: UUID4,
             incomplete_uploads: list[tuple[UUID4, str]],
             need_attention: list[tuple[UUID4, str]],
+            not_uploaded: list[tuple[UUID4, str]] | None = None,
         ):
             self.box_id = box_id
             self.incomplete_uploads = incomplete_uploads
             self.need_attention = need_attention
+            self.not_uploaded = not_uploaded or []
             msg = (
                 f"Cannot lock or archive box {box_id} because some files are"
-                + " still being uploaded or need attention."
+                + " still being uploaded, need attention or were not uploaded."
             )
             super().__init__(msg)
 
@@ -491,7 +495,7 @@ class UploadControllerPort(ABC):
         - `BoxNotFoundError` if the FileUploadBox isn't found in the DB.
         - `BoxVersionError` if the supplied version doesn't match the current version.
         - `IncompleteOrFailedError` if force=False and there are files still uploading
-          or that failed interrogation.
+          or that failed interrogation, or uploads that failed or were deleted.
         - `BoxStatsCalcError` if there's a problem calculating box size and file count,
           or if the database can't be updated due to a race condition.
         """

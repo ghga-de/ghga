@@ -356,13 +356,14 @@ class UploadController(UploadControllerPort):
         """Lock an existing FileUploadBox.
 
         If `force` is set to True, the box will be locked even if there
-        are ongoing uploads or files in the 'failed_interrogation' state.
+        are ongoing uploads, files in the 'failed_interrogation' state, or uploads
+        that failed or were deleted.
 
         Raises:
         - `BoxNotFoundError` if the FileUploadBox isn't found in the DB.
         - `BoxVersionError` if the supplied version doesn't match the current version.
         - `IncompleteOrFailedError` if force=False and there are files still uploading
-          or that failed interrogation.
+          or that failed interrogation, or uploads that failed or were deleted.
         - `BoxStatsCalcError` if there's a problem calculating box size and file count,
           or if the database can't be updated due to a race condition.
         """
@@ -380,29 +381,37 @@ class UploadController(UploadControllerPort):
             await self._update_box_stats(box_id=box_id)
             return
 
-        # Look for ongoing uploads and files that failed interrogation
+        # Look for ongoing uploads, files that failed interrogation, and uploads that
+        #  failed or were deleted. A new upload under the same alias replaces the
+        #  latter, so each one that is left stands for a file missing from the box.
         if not force:
             blocking_files_cursor = self._file_upload_dao.find_all(
                 filter_={
                     "box_id": box_id,
-                    "state": {"$in": ["init", "failed_interrogation"]},
+                    "state": {
+                        "$in": ["init", "failed_interrogation", "failed", "cancelled"]
+                    },
                 },
                 sort=["alias"],
             )
             incomplete_uploads = []
             need_attention = []
+            not_uploaded = []
             async for file in blocking_files_cursor:
                 if file.state == "init":
                     incomplete_uploads.append((file.id, file.alias))  # already sorted
-                else:
+                elif file.state == "failed_interrogation":
                     need_attention.append((file.id, file.alias))
+                else:
+                    not_uploaded.append((file.id, file.alias))
 
-            # If there are incomplete/failed files and force is set to false, raise an error
-            if incomplete_uploads or need_attention:
+            # If there are any such files and force is set to false, raise an error
+            if incomplete_uploads or need_attention or not_uploaded:
                 incomplete_error = self.IncompleteOrFailedError(
                     box_id=box_id,
                     incomplete_uploads=incomplete_uploads,
                     need_attention=need_attention,
+                    not_uploaded=not_uploaded,
                 )
                 log.info(
                     incomplete_error,
@@ -410,6 +419,7 @@ class UploadController(UploadControllerPort):
                         "box_id": box_id,
                         "incomplete_uploads": str(incomplete_uploads),
                         "need_attention": str(need_attention),
+                        "not_uploaded": str(not_uploaded),
                     },
                 )
                 raise incomplete_error

@@ -748,7 +748,7 @@ export class UploadBoxService {
    * Send a PATCH request to set the upload box state to locked (submitted).
    * @param boxId - the ID of the upload box
    * @param currentVersion - the current box version
-   * @param force - lock even if some file uploads are still incomplete
+   * @param force - lock even if some file uploads are incomplete, failed or deleted
    * @returns An observable that completes when the lock is accepted
    */
   lockUploadBox(
@@ -760,9 +760,9 @@ export class UploadBoxService {
       version: currentVersion,
       state: UploadBoxState.locked,
     };
-    // `force` makes the backend lock the box despite incomplete uploads; it is
-    // a request flag, not part of the persisted box state, so it is kept out of
-    // the local update below. The backend only accepts it on the open→locked
+    // `force` makes the backend lock the box despite incomplete, failed or deleted
+    // uploads; it is a request flag, not part of the persisted box state, so it is
+    // kept out of the local update below. The backend only accepts it on the open→locked
     // transition, so it lives here rather than on the generic updateUploadBox.
     const body = force ? { ...changes, force: true } : changes;
     return this.#http

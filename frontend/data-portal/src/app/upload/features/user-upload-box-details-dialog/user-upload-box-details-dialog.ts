@@ -135,7 +135,8 @@ export class UserUploadBoxDetailsDialog {
   #filesRequested = false;
 
   /**
-   * Load the box files once the box is available and known to be non-empty.
+   * Load the box files once the box is available, even if its file count is 0,
+   * since that count leaves out uploads that failed or were deleted.
    * The dialog is created anew every time it is opened, so the flag limits this
    * to one fetch per opening: the box signal keeps changing afterwards (for
    * instance while paging through the files), and refetching on each of those
@@ -143,7 +144,7 @@ export class UserUploadBoxDetailsDialog {
    */
   #loadFilesEffect = effect(() => {
     const box = this.box();
-    if (box && box.file_count > 0 && !this.#filesRequested) {
+    if (box && !this.#filesRequested) {
       this.#filesRequested = true;
       this.#uploadBoxService.reloadFileUploadsForBox(box.id);
     }

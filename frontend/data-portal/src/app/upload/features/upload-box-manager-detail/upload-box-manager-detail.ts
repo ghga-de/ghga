@@ -185,7 +185,8 @@ export class UploadBoxManagerDetail implements OnInit {
    * Files are uploaded with the GHGA Connector outside the portal, so the list
    * has to be fetched again on every visit; but the box signal keeps changing
    * afterwards (deleting a file adjusts its count and size, for instance), and
-   * refetching on each of those changes would be pointless.
+   * refetching on each of those changes would be pointless. A file count of 0 is
+   * no reason to skip it, since that leaves out failed and deleted uploads.
    * @param id - the ID of the upload box
    */
   #requestFileUploads(id: string): void {
@@ -202,7 +203,7 @@ export class UploadBoxManagerDetail implements OnInit {
 
   #loadFileUploadsEffect = effect(() => {
     const box = this.uploadBox();
-    if (box && box.file_count > 0 && !this.#cachedBox()) {
+    if (box && !this.#cachedBox()) {
       this.#requestFileUploads(box.id);
     }
   });
@@ -300,10 +301,11 @@ export class UploadBoxManagerDetail implements OnInit {
 
   /**
    * Lock the upload box (set state to locked). When the backend rejects the
-   * request with a 409 because some uploads are still incomplete or failed
-   * re-encryption, ask the user whether to force it and retry once with force=true.
+   * request with a 409 because of incomplete uploads, failed re-encryptions, or
+   * failed or deleted uploads, ask the user whether to force it and retry once
+   * with force=true.
    * @param box - the upload box to lock
-   * @param force - whether to lock despite incomplete or failed uploads
+   * @param force - whether to lock despite such uploads
    */
   #lockBox(box: ResearchDataUploadBox, force: boolean): void {
     this.isChangingState.set(true);
@@ -314,8 +316,8 @@ export class UploadBoxManagerDetail implements OnInit {
       },
       error: (err: unknown) => {
         // Offer the force option only on the first attempt and only when the
-        // conflict is specifically caused by incomplete or failed uploads. A
-        // forced retry that still fails falls through to the generic message.
+        // conflict lists the uploads that caused it. A forced retry that
+        // still fails falls through to the generic message.
         const conflict = force ? null : parseIncompleteOrFailedConflict(err);
         if (conflict) {
           this.#confirmForceLock(box, conflict);
@@ -330,7 +332,7 @@ export class UploadBoxManagerDetail implements OnInit {
   }
 
   /**
-   * Ask the user whether to lock despite incomplete or failed uploads. On
+   * Ask the user whether to lock despite the conflicting uploads. On
    * confirmation, retry the lock with force=true; otherwise leave the box open.
    * @param box - the upload box to lock
    * @param conflict - the file uploads that blocked the lock
@@ -734,19 +736,13 @@ export class UploadBoxManagerDetail implements OnInit {
       const single = this.#singleBox.error() ? undefined : this.#singleBox.value();
       if (single && single.id === id) {
         this.#cachedBox.set(single);
-        // Load file uploads if the box has files
-        if (single.file_count > 0) {
-          this.#requestFileUploads(id);
-        }
+        this.#requestFileUploads(id);
       } else {
         // Has it been loaded as part of the full list?
         const fromList = this.#allBoxes().find((b) => b.id === id);
         if (fromList) {
           this.#cachedBox.set(fromList);
-          // Load file uploads if the box has files
-          if (fromList.file_count > 0) {
-            this.#requestFileUploads(id);
-          }
+          this.#requestFileUploads(id);
         }
       }
 

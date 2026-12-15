@@ -330,8 +330,9 @@ class HttpNotAuthorizedError(HttpCustomExceptionBase):
 
 
 class HttpIncompleteOrFailedError(HttpCustomExceptionBase):
-    """Thrown when locking a box is rejected because there are unfinished uploads
-    and/or files that failed re-encryption and need attention.
+    """Thrown when locking a box is rejected because there are unfinished uploads,
+    files that failed re-encryption and need attention, and/or uploads that failed or
+    were deleted and were not uploaded again.
     """
 
     exception_id = EXC_ID_INCOMPLETE_OR_FAILED
@@ -341,24 +342,27 @@ class HttpIncompleteOrFailedError(HttpCustomExceptionBase):
 
         incomplete_uploads: list[UUID4]
         need_attention: list[UUID4]
+        not_uploaded: list[UUID4]
 
     def __init__(
         self,
         *,
         incomplete_uploads: list[UUID4],
         need_attention: list[UUID4],
+        not_uploaded: list[UUID4],
         status_code: int = 409,
     ):
         """Construct message and init the exception."""
         super().__init__(
             status_code=status_code,
             description=(
-                "Cannot update box: there are ongoing uploads and/or re-encryption"
-                + " failures that need attention."
+                "Cannot update box: there are ongoing uploads, re-encryption failures"
+                + " that need attention and/or failed or deleted uploads."
             ),
             data={
                 "incomplete_uploads": [str(fid) for fid in incomplete_uploads],
                 "need_attention": [str(fid) for fid in need_attention],
+                "not_uploaded": [str(fid) for fid in not_uploaded],
             },
         )
 

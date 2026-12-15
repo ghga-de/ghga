@@ -236,8 +236,9 @@ class RDUBManager(RDUBManagerPort):
             OperationError: If there's a problem updating the corresponding
                 FileUploadBox.
             BoxIncompleteOrFailedError: If locking with `force` unset and the box has
-                ongoing uploads or files that failed interrogation, or if archiving a
-                box that still has uninterrogated or failed files.
+                ongoing uploads, files that failed interrogation, or failed or deleted
+                uploads, or if archiving a box that still has uninterrogated files or
+                files that failed interrogation.
             ArchivalPrereqsError: If trying to archive the box and prerequisites
                 aren't met.
             ValueError: If state and max_size are both specified.
@@ -345,6 +346,7 @@ class RDUBManager(RDUBManagerPort):
                     raise self.BoxIncompleteOrFailedError(
                         incomplete_uploads=incomplete_err.incomplete_uploads,
                         need_attention=incomplete_err.need_attention,
+                        not_uploaded=incomplete_err.not_uploaded,
                     ) from incomplete_err
             case ("locked", "open"):  # unlock the box
                 if force:

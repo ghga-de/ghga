@@ -120,17 +120,27 @@ class RDUBManagerPort(ABC):
         - `need_attention`: files that failed interrogation. These have to be
           manually resolved by the submitter or a Data Steward. Since file deletion
           requires an unlocked box, resolving them on a locked box means unlocking it,
-          deleting (or re-uploading) the offending files, and locking it again.
+          deleting (or re-uploading) the offending files, and locking it again. A
+          file that was only deleted then counts as `not_uploaded`.
+        - `not_uploaded`: uploads that failed or were deleted and were not uploaded
+          again. They only block locking; a user may upload the files again or retry
+          with `force=True`.
         """
 
         def __init__(
-            self, *, incomplete_uploads: list[UUID4], need_attention: list[UUID4]
+            self,
+            *,
+            incomplete_uploads: list[UUID4],
+            need_attention: list[UUID4],
+            not_uploaded: list[UUID4] | None = None,
         ):
             self.incomplete_uploads = incomplete_uploads
             self.need_attention = need_attention
+            self.not_uploaded = not_uploaded or []
             super().__init__(
-                f"{len(incomplete_uploads)} file(s) are incomplete and"
-                + f" {len(need_attention)} file(s) need attention."
+                f"{len(incomplete_uploads)} file(s) are incomplete,"
+                + f" {len(need_attention)} file(s) need attention and"
+                + f" {len(self.not_uploaded)} file(s) were not uploaded."
             )
 
     class BoxTitleExistsError(RuntimeError):
@@ -233,8 +243,9 @@ class RDUBManagerPort(ABC):
             OperationError: If there's a problem updating the corresponding
                 FileUploadBox.
             BoxIncompleteOrFailedError: If locking with `force` unset and the box has
-                ongoing uploads or files that failed interrogation, or if archiving a
-                box that still has uninterrogated or failed files.
+                ongoing uploads, files that failed interrogation, or failed or deleted
+                uploads, or if archiving a box that still has uninterrogated files or
+                files that failed interrogation.
             ArchivalPrereqsError: If trying to archive the box and prerequisites
                 aren't met.
             BoxSizeTooSmallError: If the new max_size is smaller than bytes already

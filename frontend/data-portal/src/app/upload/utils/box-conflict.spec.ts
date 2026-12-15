@@ -22,14 +22,19 @@ function errorResponse(status: number, error: unknown): HttpErrorResponse {
 }
 
 describe('parseIncompleteOrFailedConflict', () => {
-  it('should return both lists of a conflict response', () => {
+  it('should return all lists of a conflict response', () => {
     const err = errorResponse(409, {
       exception_id: 'incompleteOrFailed',
-      data: { incomplete_uploads: ['f1'], need_attention: ['f2', 'f3'] },
+      data: {
+        incomplete_uploads: ['f1'],
+        need_attention: ['f2', 'f3'],
+        not_uploaded: ['f4'],
+      },
     });
     expect(parseIncompleteOrFailedConflict(err)).toEqual({
       incompleteUploads: ['f1'],
       needAttention: ['f2', 'f3'],
+      notUploaded: ['f4'],
     });
   });
 
@@ -38,12 +43,24 @@ describe('parseIncompleteOrFailedConflict', () => {
     expect(parseIncompleteOrFailedConflict(err)).toEqual({
       incompleteUploads: ['f1'],
       needAttention: [],
+      notUploaded: [],
     });
   });
 
-  it('should return null when both lists are empty', () => {
+  it('should recognise a conflict that has only failed or deleted uploads', () => {
     const err = errorResponse(409, {
-      data: { incomplete_uploads: [], need_attention: [] },
+      data: { incomplete_uploads: [], need_attention: [], not_uploaded: ['f1'] },
+    });
+    expect(parseIncompleteOrFailedConflict(err)).toEqual({
+      incompleteUploads: [],
+      needAttention: [],
+      notUploaded: ['f1'],
+    });
+  });
+
+  it('should return null when all lists are empty', () => {
+    const err = errorResponse(409, {
+      data: { incomplete_uploads: [], need_attention: [], not_uploaded: [] },
     });
     expect(parseIncompleteOrFailedConflict(err)).toBeNull();
   });
@@ -64,13 +81,13 @@ describe('describeIncompleteOrFailedConflict', () => {
   it('should describe incomplete uploads only', () => {
     expect(
       describeIncompleteOrFailedConflict(
-        { incompleteUploads: ['f1', 'f2'], needAttention: [] },
+        { incompleteUploads: ['f1', 'f2'], needAttention: [], notUploaded: [] },
         'Locking',
       ),
     ).toBe('Locking failed because there are still 2 incomplete file uploads.');
     expect(
       describeIncompleteOrFailedConflict(
-        { incompleteUploads: ['f1'], needAttention: [] },
+        { incompleteUploads: ['f1'], needAttention: [], notUploaded: [] },
         'Submission',
       ),
     ).toBe('Submission failed because there is still 1 incomplete file upload.');
@@ -79,13 +96,13 @@ describe('describeIncompleteOrFailedConflict', () => {
   it('should describe failed re-encryptions only', () => {
     expect(
       describeIncompleteOrFailedConflict(
-        { incompleteUploads: [], needAttention: ['f1'] },
+        { incompleteUploads: [], needAttention: ['f1'], notUploaded: [] },
         'Locking',
       ),
     ).toBe('Locking failed because 1 file failed re-encryption.');
     expect(
       describeIncompleteOrFailedConflict(
-        { incompleteUploads: [], needAttention: ['f1', 'f2'] },
+        { incompleteUploads: [], needAttention: ['f1', 'f2'], notUploaded: [] },
         'Archival',
       ),
     ).toBe('Archival failed because 2 files failed re-encryption.');
@@ -94,7 +111,7 @@ describe('describeIncompleteOrFailedConflict', () => {
   it('should describe incomplete uploads and failed re-encryptions together', () => {
     expect(
       describeIncompleteOrFailedConflict(
-        { incompleteUploads: ['f1'], needAttention: ['f2', 'f3'] },
+        { incompleteUploads: ['f1'], needAttention: ['f2', 'f3'], notUploaded: [] },
         'Locking',
       ),
     ).toBe(
@@ -102,13 +119,80 @@ describe('describeIncompleteOrFailedConflict', () => {
         ' and 2 files that failed re-encryption.',
     );
   });
+
+  it('should describe failed or deleted uploads and say where to find them', () => {
+    expect(
+      describeIncompleteOrFailedConflict(
+        { incompleteUploads: [], needAttention: [], notUploaded: ['f1'] },
+        'Submission',
+      ),
+    ).toBe(
+      'Submission failed because 1 file upload failed or was deleted.' +
+        ' The box details show which files are affected.',
+    );
+    expect(
+      describeIncompleteOrFailedConflict(
+        { incompleteUploads: [], needAttention: ['f1'], notUploaded: ['f2', 'f3'] },
+        'Locking',
+      ),
+    ).toBe(
+      'Locking failed because 1 file failed re-encryption' +
+        ' and 2 file uploads failed or were deleted.' +
+        ' The box details show which files are affected.',
+    );
+  });
+
+  it('should describe incomplete uploads together with failed or deleted ones', () => {
+    expect(
+      describeIncompleteOrFailedConflict(
+        { incompleteUploads: ['f1', 'f2'], needAttention: [], notUploaded: ['f3'] },
+        'Submission',
+      ),
+    ).toBe(
+      'Submission failed because there are still 2 incomplete file uploads' +
+        ' and 1 file upload that failed or was deleted.' +
+        ' The box details show which files are affected.',
+    );
+  });
+
+  it('should describe all kinds of file uploads together', () => {
+    expect(
+      describeIncompleteOrFailedConflict(
+        {
+          incompleteUploads: ['f1', 'f2'],
+          needAttention: ['f3'],
+          notUploaded: ['f4', 'f5'],
+        },
+        'Locking',
+      ),
+    ).toBe(
+      'Locking failed because there are still 2 incomplete file uploads,' +
+        ' 1 file that failed re-encryption' +
+        ' and 2 file uploads that failed or were deleted.' +
+        ' The box details show which files are affected.',
+    );
+  });
 });
 
 describe('incompleteOrFailedConflictTitle', () => {
   it('should mention incomplete uploads when no file failed re-encryption', () => {
     expect(
-      incompleteOrFailedConflictTitle({ incompleteUploads: ['f1'], needAttention: [] }),
+      incompleteOrFailedConflictTitle({
+        incompleteUploads: ['f1'],
+        needAttention: [],
+        notUploaded: [],
+      }),
     ).toBe('Incomplete uploads detected!');
+  });
+
+  it('should mention failed or deleted uploads when no file failed re-encryption', () => {
+    expect(
+      incompleteOrFailedConflictTitle({
+        incompleteUploads: ['f1'],
+        needAttention: [],
+        notUploaded: ['f2'],
+      }),
+    ).toBe('Failed or deleted uploads detected!');
   });
 
   it('should mention unresolved files when a file failed re-encryption', () => {
@@ -116,6 +200,7 @@ describe('incompleteOrFailedConflictTitle', () => {
       incompleteOrFailedConflictTitle({
         incompleteUploads: ['f1'],
         needAttention: ['f2'],
+        notUploaded: ['f3'],
       }),
     ).toBe('Unresolved files detected!');
   });
