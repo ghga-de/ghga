@@ -29,7 +29,6 @@ import {
 import { UploadBoxPriority } from '@app/upload/models/box-priority';
 import {
   BoxUploadsPage,
-  FileUploadState,
   FileUploadStateCounts,
   FileUploadWithAccession,
 } from '@app/upload/models/file-upload';
@@ -1930,27 +1929,21 @@ export const uploadBox5Uploads = uploadsCollection(uploadBox5FileUploads);
 /** File uploads of box 6 (locked, 3 files, one awaiting a retry) */
 export const uploadBox6Uploads = uploadsCollection(uploadBox6FileUploads);
 
-// The states the RS counts per box, the same that make up the file count
-const COUNTED_FILE_UPLOAD_STATES: FileUploadState[] = [
-  'inbox',
-  'interrogated',
-  'failed_interrogation',
-  'awaiting_archival',
-  'archived',
-];
-
 /**
  * The file state counts of all open and locked upload boxes as returned by the
  * RS. The counts of boxes 1 to 6 are derived from their file fixtures so that
- * the box list and the file tables agree; boxes without counted files are absent.
+ * the box list and the file tables agree; boxes without uploads are absent.
  * The mock ignores the boxes a request asks for, which only adds counts unused.
  */
 export const uploadBoxFileStateCounts: FileStateCountsByBox = {
-  // Box 7 of the large cohort, which adds up to its file count
+  // Box 7 of the large cohort, which adds up to its file count without the failed
+  // and deleted uploads
   '0a36607a-b53f-49ed-bf3e-a5f2dbc68007': {
     interrogated: 170000,
     inbox: 6514,
     failed_interrogation: 29,
+    failed: 3,
+    cancelled: 12,
   },
 };
 for (const files of [
@@ -1966,11 +1959,9 @@ for (const files of [
   if (!needsFileStateCounts(box)) continue;
   const counts: FileUploadStateCounts = {};
   for (const { state } of files) {
-    if (COUNTED_FILE_UPLOAD_STATES.includes(state)) {
-      counts[state] = (counts[state] ?? 0) + 1;
-    }
+    counts[state] = (counts[state] ?? 0) + 1;
   }
-  if (Object.keys(counts).length) uploadBoxFileStateCounts[box.id] = counts;
+  uploadBoxFileStateCounts[box.id] = counts;
 }
 
 /**

@@ -60,10 +60,10 @@ class BoxStatsAggregatorPort(ABC):
     async def compute_file_state_counts(
         self, *, box_ids: Collection[UUID4]
     ) -> dict[UUID4, dict[FileUploadState, int]]:
-        """Return the number of FileUploads per state for each of the given boxes,
-        counting only the states in `COUNTED_UPLOAD_STATES`.
+        """Return the number of FileUploads per state for each of the given boxes.
 
-        Boxes without counted FileUploads and states without FileUploads are absent.
+        All states are counted, also those not in `COUNTED_UPLOAD_STATES`. Boxes
+        without FileUploads and states without FileUploads are absent.
         """
 
 

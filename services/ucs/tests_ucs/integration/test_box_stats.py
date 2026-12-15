@@ -94,6 +94,8 @@ async def test_box_stats_aggregation(joint_fixture: JointFixture):
 async def test_file_state_counts_aggregation(joint_fixture: JointFixture):
     """Test MongoDbBoxStatsAggregator.compute_file_state_counts against a real MongoDB
     instance.
+
+    All states are counted, also those that do not count toward the file count.
     """
     controller = joint_fixture.upload_controller
     assert isinstance(controller, UploadController)
@@ -102,7 +104,7 @@ async def test_file_state_counts_aggregation(joint_fixture: JointFixture):
 
     box_id = uuid4()
     other_box_id = uuid4()
-    empty_box_id = uuid4()
+    broken_box_id = uuid4()
     unrequested_box_id = uuid4()
 
     assert await box_stats_aggregator.compute_file_state_counts(box_ids=[]) == {}
@@ -126,10 +128,10 @@ async def test_file_state_counts_aggregation(joint_fixture: JointFixture):
             file_upload.alias = f"file_{state}"
             await file_upload_dao.insert(file_upload)
 
-        # The empty box only gets uncounted FileUploads
+        # The broken box only gets FileUploads that leave its file count at zero
         for state in NOT_COUNTED_UPLOAD_STATES:
             file_upload = utils.make_file_upload(state=state)
-            file_upload.box_id = empty_box_id
+            file_upload.box_id = broken_box_id
             file_upload.alias = f"file_{state}"
             await file_upload_dao.insert(file_upload)
 
@@ -139,9 +141,15 @@ async def test_file_state_counts_aggregation(joint_fixture: JointFixture):
         await file_upload_dao.insert(file_upload)
 
     counts = await box_stats_aggregator.compute_file_state_counts(
-        box_ids=[box_id, other_box_id, empty_box_id, uuid4()]
+        box_ids=[box_id, other_box_id, broken_box_id, uuid4()]
     )
     assert counts == {
-        box_id: {state: index + 1 for index, state in enumerate(COUNTED_UPLOAD_STATES)},
-        other_box_id: {"archived": 1},
+        box_id: {
+            state: index + 1
+            for index, state in enumerate(
+                COUNTED_UPLOAD_STATES + NOT_COUNTED_UPLOAD_STATES
+            )
+        },
+        other_box_id: {"archived": 1, "init": 1},
+        broken_box_id: {"init": 1, "failed": 1, "cancelled": 1},
     }

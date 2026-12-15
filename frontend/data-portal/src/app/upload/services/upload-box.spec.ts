@@ -81,7 +81,7 @@ const TEST_BOX_RETRIEVAL_RESULTS: BoxRetrievalResults = {
   ],
 };
 
-// Gamma is archived and empty, so the RS counts only Alpha and Beta
+// Gamma is archived, so the RS counts only Alpha and Beta
 const TEST_FILE_STATE_COUNTS: FileStateCountsByBox = {
   '0a36607a-b53f-49ed-bf3e-a5f2dbc68001': { interrogated: 2, failed_interrogation: 1 },
   '0a36607a-b53f-49ed-bf3e-a5f2dbc68002': { interrogated: 10, inbox: 2 },
@@ -276,7 +276,7 @@ describe('UploadBoxService', () => {
     httpMock.expectOne(FILE_STATE_COUNTS_URL).flush(TEST_FILE_STATE_COUNTS);
     await Promise.resolve();
 
-    // Gamma is empty, so it matches no condition on the states.
+    // Gamma is archived, so it matches no condition on the states.
     service.setUploadBoxesFilter({
       title: undefined,
       state: undefined,
@@ -312,13 +312,12 @@ describe('UploadBoxService', () => {
 
   /**
    * Load all upload boxes and their storage labels.
+   * @param results - the upload boxes the RS returns
    */
-  async function loadBoxes(): Promise<void> {
+  async function loadBoxes(results = TEST_BOX_RETRIEVAL_RESULTS): Promise<void> {
     service.loadAllUploadBoxes();
     testBed.tick();
-    httpMock
-      .expectOne('http://mock.dev/rs/upload-boxes')
-      .flush(TEST_BOX_RETRIEVAL_RESULTS);
+    httpMock.expectOne('http://mock.dev/rs/upload-boxes').flush(results);
     httpMock
       .expectOne('http://mock.dev/.well-known/values/storage_labels')
       .flush({ storage_labels: {} });
@@ -332,7 +331,7 @@ describe('UploadBoxService', () => {
     expect(service.uploadBoxes()).toEqual(TEST_BOX_RETRIEVAL_RESULTS.boxes);
     httpMock.expectNone((req) => req.url === FILE_STATE_COUNTS_URL);
 
-    // Gamma is archived and empty, so it needs no counts; the order does not matter
+    // Gamma is archived, so it needs no counts; the order does not matter
     const [alpha, beta, gamma] = TEST_BOX_RETRIEVAL_RESULTS.boxes;
     service.showFileStateCountsOf([gamma, beta, alpha]);
     testBed.tick();
@@ -371,6 +370,32 @@ describe('UploadBoxService', () => {
     await Promise.resolve();
 
     expect(service.fileStateCountsByBox()).toEqual(TEST_FILE_STATE_COUNTS);
+  });
+
+  it('should find an open box without files by its failed uploads', async () => {
+    const [alpha, beta] = TEST_BOX_RETRIEVAL_RESULTS.boxes;
+    const emptyBox = { ...alpha, id: 'empty-box', file_count: 0, size: 0 };
+    await loadBoxes({ count: 2, boxes: [emptyBox, beta] });
+
+    service.showFileStateCountsOf([emptyBox]);
+    testBed.tick();
+    httpMock
+      .expectOne(`${FILE_STATE_COUNTS_URL}?box_id=empty-box`)
+      .flush({ 'empty-box': { failed: 2 } });
+    await Promise.resolve();
+
+    service.setUploadBoxesFilter({
+      title: undefined,
+      state: undefined,
+      location: undefined,
+      fileStates: 'some_not_uploaded',
+    });
+    testBed.tick();
+    httpMock
+      .expectOne(FILE_STATE_COUNTS_URL)
+      .flush({ ...TEST_FILE_STATE_COUNTS, 'empty-box': { failed: 2 } });
+    await Promise.resolve();
+    expect(service.filteredUploadBoxes()).toEqual([emptyBox]);
   });
 
   it('should keep the upload boxes when the file state counts fail', async () => {

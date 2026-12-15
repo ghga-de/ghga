@@ -64,20 +64,15 @@ class MongoDbBoxStatsAggregator(BoxStatsAggregatorPort):
     async def compute_file_state_counts(
         self, *, box_ids: Collection[UUID4]
     ) -> dict[UUID4, dict[FileUploadState, int]]:
-        """Return the number of FileUploads per state for each of the given boxes,
-        counting only the states in `COUNTED_UPLOAD_STATES`.
+        """Return the number of FileUploads per state for each of the given boxes.
 
-        Boxes without counted FileUploads and states without FileUploads are absent.
+        All states are counted, also those not in `COUNTED_UPLOAD_STATES`. Boxes
+        without FileUploads and states without FileUploads are absent.
         """
-        # Matching on box_id and state and grouping by them only lets MongoDB serve
+        # Matching on box_id and grouping by box_id and state only lets MongoDB serve
         #  the whole aggregation from the (box_id, state, decrypted_size) index
         pipeline: list[dict] = [
-            {
-                "$match": {
-                    "box_id": {"$in": list(box_ids)},
-                    "state": {"$in": list(COUNTED_UPLOAD_STATES)},
-                }
-            },
+            {"$match": {"box_id": {"$in": list(box_ids)}}},
             {
                 "$group": {
                     "_id": {"box_id": "$box_id", "state": "$state"},

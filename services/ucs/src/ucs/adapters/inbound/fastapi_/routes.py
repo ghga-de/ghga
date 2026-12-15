@@ -417,9 +417,9 @@ async def get_box_uploads(  # noqa: PLR0913
     status_code=status.HTTP_200_OK,
     response_model=dict[UUID4, dict[FileUploadState, int]],
     response_description=(
-        "The number of file uploads per state for each box. Only the states that count"
-        + " toward a box's file_count are included. Boxes without such uploads and"
-        + " states without uploads are absent."
+        "The number of file uploads per state for each box. All states are included,"
+        + " also init, failed and cancelled, which do not count toward a box's"
+        + " file_count. Boxes without uploads and states without uploads are absent."
     ),
 )
 @TRACER.start_as_current_span("routes.get_file_state_counts")

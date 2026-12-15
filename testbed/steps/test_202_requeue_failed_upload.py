@@ -580,13 +580,17 @@ def check_box_file_state_counts(
     """Assert the file state counts that RS gets from UCS for the box.
 
     The expected counts are given as "state: count" pairs separated by commas.
-    They must add up to the file count of the box, since the deleted (cancelled)
-    uploads count toward neither.
+    Those of the uploads that arrived must add up to the file count of the box.
     """
     expected_counts = {
         state.strip(): int(count)
         for state, count in (pair.split(":") for pair in expected.split(","))
     }
+    expected_file_count = sum(
+        count
+        for state, count in expected_counts.items()
+        if state not in ("init", "failed", "cancelled")
+    )
     url = f"{fixtures.config.rs_url}/upload-boxes/file-state-counts"
     # The counts come live from UCS, while RS learns the file count from events,
     # so wait until both have caught up instead of only until the box is stable
@@ -597,14 +601,14 @@ def check_box_file_state_counts(
         )
         assert response.status_code == 200, response.text
         counts = response.json().get(box["id"], {})
-        if counts == expected_counts and sum(counts.values()) == box["file_count"]:
+        if counts == expected_counts and box["file_count"] == expected_file_count:
             break
         time.sleep(1)
     assert counts == expected_counts, (
         f"Expected the file states {expected_counts} in the {storage_name} box,"
         f" got {counts}"
     )
-    assert sum(counts.values()) == box["file_count"], (
+    assert box["file_count"] == expected_file_count, (
         f"The file states {counts} do not add up to the file count"
         f" {box['file_count']} of the {storage_name} box"
     )
@@ -636,7 +640,10 @@ def requeue_failed_file(
 def check_box_file_states_listed(
     storage_name: str, summary: str, fixtures: JointFixture
 ):
-    """Check the bar of file states, which the portal loads after the box list."""
+    """Check the bar of file states or the warning next to it.
+
+    The portal loads both after the box list.
+    """
     rdub = fixtures.state.get_state(f"rdub_{storage_name}")
     assert rdub, f"No upload box in state for {storage_name} storage"
     page = fixtures.playwright.page

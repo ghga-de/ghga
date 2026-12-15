@@ -153,7 +153,7 @@ export class UploadBoxService {
 
   /**
    * Resource for loading the file state counts of the open and locked upload
-   * boxes with files; the others need none (see `fileStateCountsOf`). The RS
+   * boxes; the archived ones need none (see `fileStateCountsOf`). The RS
    * computes them on request, which takes longer than loading the boxes, so they
    * come in a request of their own and the list does not wait for them.
    */
@@ -448,9 +448,7 @@ export class UploadBoxService {
    * list, as far as they need them.
    * @param boxes - the upload boxes on the current page
    */
-  showFileStateCountsOf(
-    boxes: Pick<ResearchDataUploadBox, 'id' | 'state' | 'file_count'>[],
-  ): void {
+  showFileStateCountsOf(boxes: Pick<ResearchDataUploadBox, 'id' | 'state'>[]): void {
     this.#visibleBoxIds.set(
       boxes
         .filter(needsFileStateCounts)

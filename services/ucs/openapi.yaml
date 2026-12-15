@@ -1599,9 +1599,10 @@ paths:
                   format: uuid4
                 title: Response Getfilestatecounts
                 type: object
-          description: The number of file uploads per state for each box. Only the
-            states that count toward a box's file_count are included. Boxes without
-            such uploads and states without uploads are absent.
+          description: The number of file uploads per state for each box. All states
+            are included, also init, failed and cancelled, which do not count toward
+            a box's file_count. Boxes without uploads and states without uploads are
+            absent.
         '422':
           content:
             application/json:

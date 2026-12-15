@@ -406,8 +406,9 @@ async def get_storage_overview(
     summary="Get the file state counts of the open and locked upload boxes",
     description="Returns the number of file uploads per state for the open and locked"
     + " upload boxes, keyed by the box ID, either for the given boxes or for all of"
-    + " them. Only the states that count toward a box's file_count are included."
-    + " Boxes without such file uploads and states without file uploads are absent."
+    + " them. All states are included, also init, failed and cancelled, which do not"
+    + " count toward a box's file_count."
+    + " Boxes without file uploads and states without file uploads are absent."
     + " Archived boxes are absent as well, since all their files are archived."
     + " Requires the Data Steward role.",
     response_model=dict[UUID4, FileStateCounts],

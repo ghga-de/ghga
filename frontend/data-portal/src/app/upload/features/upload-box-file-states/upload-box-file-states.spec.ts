@@ -61,16 +61,14 @@ describe('UploadBoxFileStates', () => {
   });
 
   it('should summarise the groups of states for screen readers', async () => {
-    await renderFileStates(9, {
+    await renderFileStates(7, {
       interrogated: 4,
-      init: 1,
       inbox: 1,
       awaiting_archival: 1,
-      failed: 1,
       failed_interrogation: 1,
     });
     expect(
-      screen.getByRole('img', { name: '4 ready, 3 in progress, 2 failed' }),
+      screen.getByRole('img', { name: '4 ready, 2 in progress, 1 failed' }),
     ).toBeVisible();
   });
 
@@ -84,9 +82,33 @@ describe('UploadBoxFileStates', () => {
     expect(segments[1].style.flexGrow).toBe('2');
   });
 
-  it('should leave deleted files out of the bar', async () => {
-    await renderFileStates(2, { interrogated: 2, cancelled: 3 });
-    expect(screen.getByRole('img', { name: '2 ready' })).toBeVisible();
+  it('should leave uploads that are no files of the box out of the bar', async () => {
+    await renderFileStates(2, { interrogated: 2, init: 1, failed: 2, cancelled: 3 });
+    const bar = screen.getByRole('img', { name: '2 ready' });
+    expect(bar).toBeVisible();
+    expect(bar).toHaveAccessibleDescription('2 re-encrypted');
+  });
+
+  it('should warn of failed and deleted uploads next to the bar', async () => {
+    await renderFileStates(2, { interrogated: 2, failed: 1, cancelled: 1200 });
+    const warning = screen.getByRole('img', { name: '1,201 not uploaded' });
+    expect(warning).toBeVisible();
+    expect(warning).toHaveTextContent(/1,201$/);
+    expect(warning).toHaveAccessibleDescription(
+      '1,201 not uploaded:\n1 upload failed\n1,200 uploads deleted',
+    );
+  });
+
+  it('should warn of failed uploads in a box without files', async () => {
+    await renderFileStates(0, { failed: 2 });
+    expect(screen.getByText('0')).toBeVisible();
+    expect(screen.getAllByRole('img')).toHaveLength(1);
+    expect(screen.getByRole('img', { name: '2 not uploaded' })).toBeVisible();
+  });
+
+  it('should not warn of running uploads or failed re-encryptions', async () => {
+    await renderFileStates(1, { init: 1, failed_interrogation: 1 });
+    expect(screen.queryByRole('img', { name: /not uploaded/ })).toBeNull();
   });
 
   it('should list the individual states in the tooltip without ellipses', async () => {
