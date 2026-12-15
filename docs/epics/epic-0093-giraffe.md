@@ -426,7 +426,7 @@ Both declaration paths run the same resolution, on `submit` ahead of minting and
 
 - [ ] Add repeatable `--replaces` and, for a merge, the prompt choosing the continued predecessor or a new root
 - [ ] Add `metadata replace-study <old PID> <new PID>`, running the same predecessor resolution as `--replaces`
-- [ ] Render the validation failures as CLI errors, naming what metldata reported: multi-study, duplicate alias, already-replaced predecessor, cycle closure
+- [ ] Render the validation failures as CLI errors, naming what metldata reported: multi-study, duplicate alias, a file in two datasets, already-replaced predecessor, cycle closure
 - [ ] Prompt for the three reuse warnings reported by metldata, plus the auto-confirm option
 - [ ] Carry reuse accessions through the submission untouched
 - [ ] Add tests covering: the merge prompt, both answers; each warning firing and being overridden; auto-confirm accepting all three; each validation failure surfacing with the names metldata reported
