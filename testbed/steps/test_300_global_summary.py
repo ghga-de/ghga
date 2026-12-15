@@ -40,7 +40,7 @@ def check_summary_statistics(response: Response):
     resource_stats = result["resource_stats"]
     assert resource_stats == {
         "DataAccessCommittee": {"count": 3},
-        "Experiment": {"count": 4},
+        "Experiment": {"count": 5},
         "IndividualSupportingFile": {
             "count": 1,
             "stats": {"format": [{"count": 1, "value": "JSON"}]},
@@ -48,7 +48,7 @@ def check_summary_statistics(response: Response):
         "Individual": {"count": 3, "stats": {"sex": [{"count": 3, "value": "MALE"}]}},
         "Analysis": {"count": 2},
         "Dataset": {"count": 3},
-        "Sample": {"count": 4, "stats": {"type": [{"count": 4, "value": "CF_DNA"}]}},
+        "Sample": {"count": 5, "stats": {"type": [{"count": 5, "value": "CF_DNA"}]}},
         "ExperimentMethod": {
             "count": 3,
             "stats": {"instrument_model": [{"count": 3, "value": "454_GS"}]},

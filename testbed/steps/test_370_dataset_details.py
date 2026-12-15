@@ -111,8 +111,9 @@ def check_file_listed_as_excluded(
     assert listed
     assert accession not in listed
 
-    # what is inferred through the excluded file stays linked to the dataset
-    assert "EXP_2" in {experiment["alias"] for experiment in details["experiments"]}
+    # EXP_3 and SAMPLE_3 are reached only through the excluded file, and stay
+    assert "EXP_3" in {experiment["alias"] for experiment in details["experiments"]}
+    assert "SAMPLE_3" in {sample["alias"] for sample in details["samples"]}
 
 
 @when(
