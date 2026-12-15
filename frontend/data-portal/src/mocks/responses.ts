@@ -4,6 +4,7 @@
  * @license Apache-2.0
  */
 
+import { HttpResponse } from 'msw';
 import {
   accessGrants,
   accessRequests,
@@ -59,7 +60,8 @@ export type ResponseValue = undefined | number | string | object;
  *
  * The property names must contain a method and a URL separated by a space
  * and the values can be undefined (do not mock this endpoint)
- * a number (use it as response status), or an object (return it as JSON).
+ * a number (use it as response status), an object (return it as JSON),
+ * or a Response (return it as it is, e.g. for an error with a body).
  */
 
 export const responses: { [endpoint: string]: ResponseValue } = {
@@ -301,6 +303,24 @@ export const responses: { [endpoint: string]: ResponseValue } = {
 
   // Submit file mapping for box 2 (locked box used for mapping UI testing)
   'POST /api/rs/upload-boxes/0a36607a-b53f-49ed-bf3e-a5f2dbc68002/file-ids': 204,
+
+  // Refuse to submit or lock box 5 because of its running and its failed upload,
+  // unless it is forced (keep before the wildcard route)
+  'PATCH /api/rs/upload-boxes/0a36607a-b53f-49ed-bf3e-a5f2dbc68005?state=locked':
+    HttpResponse.json(
+      {
+        exception_id: 'incompleteOrFailed',
+        description: 'The box has incomplete or failed uploads.',
+        data: {
+          incomplete_uploads: ['f2d36607a-b53f-49ed-bf3e-a5f2dbc68005'],
+          need_attention: [],
+          not_uploaded: ['f3d36607a-b53f-49ed-bf3e-a5f2dbc68005'],
+        },
+      },
+      { status: 409 },
+    ),
+  'PATCH /api/rs/upload-boxes/0a36607a-b53f-49ed-bf3e-a5f2dbc68005?state=locked&force=true': 204,
+  'PATCH /api/rs/upload-boxes/0a36607a-b53f-49ed-bf3e-a5f2dbc68005': 204,
 
   // Update (submit) an upload box
   'PATCH /api/rs/upload-boxes/*': 204,

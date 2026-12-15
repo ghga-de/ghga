@@ -798,7 +798,7 @@ def delete_failed_file(
     target_fixture="response",
 )
 def lock_upload_box(full_name: str, storage_name: str, fixtures: JointFixture):
-    """Lock the upload box, which is refused while a file needs attention."""
+    """Lock the upload box, which is refused while files need attention or are missing."""
     return _set_box_state(fixtures, storage_name, "locked", full_name)
 
 
@@ -836,3 +836,17 @@ def check_files_need_attention(fixtures: JointFixture, response: Response):
     assert set(need_attention) == expected, (
         f"Expected {sorted(expected)} to need attention, got {sorted(need_attention)}"
     )
+
+
+@then(parse('the response names only the "{ordinal}" file, as not uploaded'))
+def check_only_file_not_uploaded(
+    ordinal: str, fixtures: JointFixture, response: Response
+):
+    """Assert a file that was deleted and not uploaded again is the only obstacle."""
+    data = response.json()["data"]
+    expected = {
+        "incomplete_uploads": [],
+        "need_attention": [],
+        "not_uploaded": [_target(fixtures, ordinal)["file_id"]],
+    }
+    assert data == expected, f"Expected {expected} to block the lock, got {data}"

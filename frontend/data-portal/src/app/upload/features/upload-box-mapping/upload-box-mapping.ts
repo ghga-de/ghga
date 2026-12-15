@@ -826,6 +826,8 @@ export class UploadBoxMapping implements OnInit {
       needAttention: files
         .filter((file) => file.state === 'failed_interrogation')
         .map((file) => file.id),
+      // Failed and deleted uploads do not block archival
+      notUploaded: [],
     };
   });
 

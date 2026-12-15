@@ -371,9 +371,12 @@ async def test_lock_box_incomplete_or_failed_error(
 
     incomplete_uploads = [uuid4(), uuid4()]
     need_attention = [uuid4()]
+    not_uploaded = [uuid4(), uuid4(), uuid4()]
     rig.file_upload_box_client.lock_file_upload_box.side_effect = (  # type: ignore
         FileBoxClientPort.FUBIncompleteOrFailedError(
-            incomplete_uploads=incomplete_uploads, need_attention=need_attention
+            incomplete_uploads=incomplete_uploads,
+            need_attention=need_attention,
+            not_uploaded=not_uploaded,
         )
     )
 
@@ -389,6 +392,7 @@ async def test_lock_box_incomplete_or_failed_error(
 
     assert exc_info.value.incomplete_uploads == incomplete_uploads
     assert exc_info.value.need_attention == need_attention
+    assert exc_info.value.not_uploaded == not_uploaded
 
     # Box should have been rolled back to open
     rolled_back_box = await rig.box_dao.get_by_id(box_id)

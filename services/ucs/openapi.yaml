@@ -24,7 +24,8 @@ components:
         force:
           default: false
           description: Only applies when locking the box. If True, will allow locking
-            the box even when there are ongoing uploads.
+            the box even when there are ongoing uploads, files that failed re-encryption,
+            or uploads that failed or were deleted.
           title: Force
           type: boolean
         max_size:
@@ -599,10 +600,22 @@ components:
             type: array
           title: Need Attention
           type: array
+        not_uploaded:
+          items:
+            maxItems: 2
+            minItems: 2
+            prefixItems:
+            - format: uuid4
+              type: string
+            - type: string
+            type: array
+          title: Not Uploaded
+          type: array
       required:
       - box_id
       - incomplete_uploads
       - need_attention
+      - not_uploaded
       title: HttpIncompleteOrFailedErrorData
       type: object
     HttpOrphanedMultipartUploadError:
@@ -1105,7 +1118,9 @@ paths:
 
             - incompleteOrFailed: The box has in-progress uploads and/or files that
             could not be successfully re-encrypted, both of which must be resolved
-            before the box may be locked or archived.'
+            before the box may be locked or archived. Locking is also refused if uploads
+            failed or were deleted and the files were not uploaded again. The `force`
+            parameter overrides this error when locking.'
         '422':
           content:
             application/json:

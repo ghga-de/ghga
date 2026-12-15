@@ -1029,12 +1029,11 @@ async def test_lock_box_with_incomplete_upload(rig: JointRig):
 
 
 @pytest.mark.parametrize("terminal_state", ["failed", "cancelled"])
-async def test_lock_box_ignores_terminal_uploads(
+async def test_lock_box_with_upload_not_uploaded(
     rig: JointRig, terminal_state: FileUploadState
 ):
-    """Locking with force=False must succeed when the only other uploads are in a
-    terminal state (failed/cancelled). Those uploads are no longer active. Only the
-    'init' and 'failed_interrogation' states should block locking.
+    """Locking must be refused when the only blocking upload failed or was deleted,
+    and succeed with force=True.
     """
     box_id = await rig.create_default_box()
 
@@ -1042,8 +1041,46 @@ async def test_lock_box_ignores_terminal_uploads(
     file_upload.box_id = box_id
     await rig.file_upload_dao.insert(file_upload)
 
-    await rig.controller.lock_file_upload_box(box_id=box_id, version=0)
+    with pytest.raises(UploadControllerPort.IncompleteOrFailedError) as exc_info:
+        await rig.controller.lock_file_upload_box(box_id=box_id, version=0)
+
+    assert exc_info.value.incomplete_uploads == []
+    assert exc_info.value.need_attention == []
+    assert exc_info.value.not_uploaded == [(file_upload.id, file_upload.alias)]
+    assert rig.file_upload_box_dao.latest.state == "open"
+
+    await rig.controller.lock_file_upload_box(box_id=box_id, version=0, force=True)
     assert rig.file_upload_box_dao.latest.state == "locked"
+
+
+async def test_lock_box_reports_blocking_uploads_separately(rig: JointRig):
+    """Each blocking upload must be reported in the list for its state, sorted by
+    alias, and uploads that arrived must not be reported at all.
+    """
+    box_id = await rig.create_default_box()
+
+    states: dict[str, FileUploadState] = {
+        "a": "interrogated",
+        "b": "cancelled",
+        "c": "init",
+        "d": "failed_interrogation",
+        "e": "failed",
+        "f": "inbox",
+    }
+    ids = {}
+    for alias in reversed(states):
+        file_upload = make_file_upload(state=states[alias])
+        file_upload.box_id = box_id
+        file_upload.alias = alias
+        ids[alias] = file_upload.id
+        await rig.file_upload_dao.insert(file_upload)
+
+    with pytest.raises(UploadControllerPort.IncompleteOrFailedError) as exc_info:
+        await rig.controller.lock_file_upload_box(box_id=box_id, version=0)
+
+    assert exc_info.value.incomplete_uploads == [(ids["c"], "c")]
+    assert exc_info.value.need_attention == [(ids["d"], "d")]
+    assert exc_info.value.not_uploaded == [(ids["b"], "b"), (ids["e"], "e")]
 
 
 async def test_lock_box_force(rig: JointRig):

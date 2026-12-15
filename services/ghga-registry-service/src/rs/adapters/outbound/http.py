@@ -448,24 +448,29 @@ class FileBoxClient(FileBoxClientPort):
         if exception_id == EXC_ID_INCOMPLETE_OR_FAILED:
             # exception_id parsed, so the body is a JSON object we can re-read
             data = response.json().get("data", {})
-            # Both groups arrive as (file ID, alias) pairs; only the IDs are relayed
+            # All groups arrive as (file ID, alias) pairs; only the IDs are relayed
             incomplete_uploads = [
                 UUID(item[0]) for item in data.get("incomplete_uploads", [])
             ]
             need_attention = [UUID(item[0]) for item in data.get("need_attention", [])]
+            not_uploaded = [UUID(item[0]) for item in data.get("not_uploaded", [])]
             extra["incomplete_uploads"] = incomplete_uploads
             extra["need_attention"] = need_attention
+            extra["not_uploaded"] = not_uploaded
             log.info(
-                "Failed to %s FileUploadBox %s: %d file(s) have incomplete uploads and"
-                + " %d file(s) need attention.",
+                "Failed to %s FileUploadBox %s: %d file(s) have incomplete uploads,"
+                + " %d file(s) need attention and %d file(s) were not uploaded.",
                 operation,
                 box_id,
                 len(incomplete_uploads),
                 len(need_attention),
+                len(not_uploaded),
                 extra=extra,
             )
             raise self.FUBIncompleteOrFailedError(
-                incomplete_uploads=incomplete_uploads, need_attention=need_attention
+                incomplete_uploads=incomplete_uploads,
+                need_attention=need_attention,
+                not_uploaded=not_uploaded,
             )
         if exception_id == EXC_ID_BOX_VERSION_OUTDATED:
             log.info(
@@ -550,8 +555,8 @@ class FileBoxClient(FileBoxClientPort):
         """Lock a FileUploadBox in the owning service.
 
         Raises:
-            FUBIncompleteOrFailedError if force=False and there are incomplete uploads
-                or failed files that require attention.
+            FUBIncompleteOrFailedError if force=False and there are incomplete uploads,
+                failed files that require attention, or failed or deleted uploads.
             FUBVersionError if the remote box version differs from `version`.
             OperationError if there's a problem with the operation.
             FUBStatsUnavailableError if the operation succeeded but the owning

@@ -340,8 +340,88 @@ describe('UserUploadGrantsList', () => {
           title: 'Unresolved files detected!',
           message:
             'Submission failed because 1 file failed re-encryption. ' +
-            'A Data Steward will have to resolve the failed files before the box ' +
-            'can be archived. Do you want to submit anyway?',
+            'A Data Steward will have to resolve the files that failed re-encryption ' +
+            'before the box can be archived. Do you want to submit anyway?',
+          confirmText: 'Submit anyway',
+        }),
+      );
+      expect(uploadBoxService.lockUploadBox).toHaveBeenNthCalledWith(
+        2,
+        'box-001',
+        1,
+        true,
+      );
+    });
+
+    it('should report failed re-encryptions together with failed or deleted uploads', async () => {
+      const mixedConflict = new HttpErrorResponse({
+        status: 409,
+        error: {
+          exception_id: 'incompleteOrFailed',
+          data: {
+            incomplete_uploads: [],
+            need_attention: ['file-4'],
+            not_uploaded: ['file-5'],
+          },
+        },
+      });
+      uploadBoxService.lockUploadBox.mockReturnValueOnce(
+        throwError(() => mixedConflict),
+      );
+      mockConfirmationService.confirm
+        .mockImplementationOnce(({ callback }) => callback(true))
+        .mockImplementationOnce(({ callback }) => callback(false));
+      await fixture.whenStable();
+
+      screen.getByRole('button', { name: /submit this upload box/i }).click();
+      await fixture.whenStable();
+
+      expect(mockConfirmationService.confirm).toHaveBeenNthCalledWith(
+        2,
+        expect.objectContaining({
+          title: 'Unresolved files detected!',
+          message:
+            'Submission failed because 1 file failed re-encryption ' +
+            'and 1 file upload failed or was deleted. ' +
+            'The box details show which files are affected. ' +
+            'A Data Steward will have to resolve the files that failed re-encryption ' +
+            'before the box can be archived. Do you want to submit anyway?',
+        }),
+      );
+      expect(uploadBoxService.lockUploadBox).toHaveBeenCalledTimes(1);
+    });
+
+    it('should report failed or deleted uploads when only they block the submission', async () => {
+      const notUploadedConflict = new HttpErrorResponse({
+        status: 409,
+        error: {
+          exception_id: 'incompleteOrFailed',
+          data: {
+            incomplete_uploads: [],
+            need_attention: [],
+            not_uploaded: ['file-5', 'file-6'],
+          },
+        },
+      });
+      uploadBoxService.lockUploadBox
+        .mockReturnValueOnce(throwError(() => notUploadedConflict))
+        .mockReturnValueOnce(of(undefined));
+      mockConfirmationService.confirm
+        .mockImplementationOnce(({ callback }) => callback(true))
+        .mockImplementationOnce(({ callback }) => callback(true));
+      await fixture.whenStable();
+
+      screen.getByRole('button', { name: /submit this upload box/i }).click();
+      await fixture.whenStable();
+
+      expect(mockConfirmationService.confirm).toHaveBeenNthCalledWith(
+        2,
+        expect.objectContaining({
+          title: 'Failed or deleted uploads detected!',
+          message:
+            'Submission failed because 2 file uploads failed or were deleted. ' +
+            'The box details show which files are affected. ' +
+            'Do you want to submit anyway?',
           confirmText: 'Submit anyway',
         }),
       );

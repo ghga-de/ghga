@@ -298,7 +298,8 @@ async def delete_research_data_upload_box(
     + " allowed to move the state from OPEN to LOCKED, and all other changes are"
     + " restricted to Data Stewards."
     + "\n- A note on locking: locking is denied while the box"
-    + " has ongoing uploads or files that failed re-encryption. Setting `force` locks"
+    + " has ongoing uploads, files that failed re-encryption, or uploads that failed or"
+    + " were deleted and were not uploaded again. Setting `force` locks"
     + " the box anyway; ongoing uploads are not aborted and may still complete, but no"
     + " new uploads can be started and no files can be deleted while the box is locked."
     + " To delete a file from a locked box, a Data Steward must move it back to OPEN"
@@ -355,6 +356,7 @@ async def update_research_data_upload_box(
         raise HttpIncompleteOrFailedError(
             incomplete_uploads=err.incomplete_uploads,
             need_attention=err.need_attention,
+            not_uploaded=err.not_uploaded,
         ) from err
     except RDUBManagerPort.ArchivalPrereqsError as err:
         raise HttpArchivalPrereqsError() from err
