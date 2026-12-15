@@ -15,6 +15,14 @@
 -}}
 {{- $initContainers = prepend $initContainers $migrationContainer -}}
 {{- end -}}
+{{- include "ghga-common.initContainerList" (list $ $initContainers) -}}
+{{- end -}}
+
+{{- /* Renders the given init containers. Jobs and CronJobs pass only
+     .Values.initContainers: the Deployment already runs the migration. */}}
+{{- define "ghga-common.initContainerList" -}}
+{{- $ := index . 0 -}}
+{{- $initContainers := index . 1 -}}
 {{- if $initContainers -}}
 {{- range $index, $container := $initContainers }}
 - name: {{ $container.name | default (printf "init-%d" $index) }}
@@ -42,6 +50,11 @@
   {{- end }}
   {{- if $.Values.containerSecurityContext.enabled }}
   securityContext: {{- omit $.Values.containerSecurityContext "enabled" | toYaml | nindent 4 }}
+  {{- end }}
+  {{- /* restartPolicy Always makes a native sidecar, which, unlike one in
+       `sidecars`, does not keep a Job from completing. */}}
+  {{- with $container.restartPolicy }}
+  restartPolicy: {{ . }}
   {{- end }}
   {{- if $container.resources }}
   resources: {{- toYaml $container.resources | nindent 4 }}

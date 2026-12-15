@@ -51,7 +51,7 @@ for the full set of configurable values.
 | `secretEnvFiles.enabled` | Source every file in `dir` into the shell before the command runs, so secrets a sidecar writes there reach the environment; needs commandStyle=shell | `false` |
 | `secretEnvFiles.dir` | Directory whose files are sourced when enabled | `"/vault/secrets"` |
 | `podSecurityContext.fsGroup` | Group ID Kubernetes chowns mounted volumes to | `1000` |
-| `initContainers` | Extra init containers to run before the main container (the migration init container below is prepended to this list when enabled) | `[]` |
+| `initContainers` | Extra init containers for the Deployment, the Job and every CronJob | `[]` |
 | `migrationInitContainer.enabled` | Run a dedicated init container for DB migrations before the main container starts | `false` |
 | `migrationInitContainer.image` | Image for the migration init container; defaults to the main container's image when empty | `""` |
 | `migrationInitContainer.imagePullPolicy` | imagePullPolicy for just the migration init container; defaults to the main container's own imagePullPolicy when unset | `null` |
@@ -105,7 +105,7 @@ for the full set of configurable values.
 | `resources.requests.memory` |  | `"1024M"` |
 | `extraVolumes` | Extra volumes for the pod (on top of the config/kafka-secret volumes this chart already renders) | `[]` |
 | `extraVolumeMounts` | Extra volume mounts for the main container (on top of the shared ones every container gets) | `[]` |
-| `sidecars` | Extra full container specs appended alongside the main container | `[]` |
+| `sidecars` | Extra full container specs appended alongside the main container of the Deployment, the Job and every CronJob. A Job or CronJob run completes only once every container has exited | `[]` |
 | `envVars` | Extra literal env vars for the main container (the generated CONFIG_YAML env var is appended to this list when configMap.envVar.enabled) | `[{"name": "AUTH_KM_JOBS_TOKEN", "value": ""}, {"name": "AUTH_KM_JOBS_VAULT_ADDR", "value": "https://hashicorp-vault.vault:8200"}, {"name": "AUTH_KM_JOBS_VAULT_NAMESPACE", "value": "vault"}, {"name": "AUTH_KM_JOBS_VAULT_ROLE", "value": "auth-km-jobs-role"}]` |
 | `envVarsConfigMap` | Name of a ConfigMap to load as bulk env vars via `envFrom` | `""` |
 | `envVarsSecret` | Name of a Secret to load as bulk env vars via `envFrom` | `""` |

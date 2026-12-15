@@ -191,7 +191,7 @@
     },
     "initContainers": {
       "type": "array",
-      "description": "Extra init containers to run before the main container (the migration init container below is prepended to this list when enabled)",
+      "description": "Extra init containers for the Deployment, the Job and every CronJob",
       "default": []
     },
     "migrationInitContainer": {
@@ -542,7 +542,7 @@
     },
     "sidecars": {
       "type": "array",
-      "description": "Extra full container specs appended alongside the main container",
+      "description": "Extra full container specs appended alongside the main container of the Deployment, the Job and every CronJob. A Job or CronJob run completes only once every container has exited",
       "default": []
     },
     "envVars": {
