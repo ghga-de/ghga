@@ -168,20 +168,24 @@ export function matchesFileStatesFilter(
   if (!counts) return false;
   const ready = countFileUploadStateGroup(counts, 'ready');
   const archived = countFileUploadStateGroup(counts, 'archived');
-  const inProgress = countFileUploadStateGroup(counts, 'in_progress');
-  const failed = countFileUploadStateGroup(counts, 'failed');
+  const failedFiles = countFileUploadStateGroup(counts, 'failed');
+  const notUploaded = countNotUploaded(counts);
+  // Running uploads and those not uploaded are not in the bar, but the box still
+  // waits for their files
+  const inProgress =
+    countFileUploadStateGroup(counts, 'in_progress') + (counts.init ?? 0);
+  const notReady = inProgress + failedFiles + notUploaded;
   switch (filter) {
     case 'all_ready':
-      // Running uploads are not in the bar, but the box still waits for their files
-      return ready > 0 && archived + inProgress + failed + (counts.init ?? 0) === 0;
+      return ready > 0 && archived + notReady === 0;
     case 'some_not_ready':
-      return inProgress + failed > 0;
+      return notReady > 0;
     case 'some_in_progress':
       return inProgress > 0;
     case 'some_failed':
-      return failed > 0;
+      return failedFiles > 0;
     case 'some_not_uploaded':
-      return countNotUploaded(counts) > 0;
+      return notUploaded > 0;
   }
 }
 

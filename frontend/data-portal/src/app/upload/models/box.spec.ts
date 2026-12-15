@@ -48,19 +48,24 @@ describe('matchesFileStatesFilter', () => {
 
   it('should match all files ready only if every file is re-encrypted', () => {
     expect(matches({ interrogated: 3 }, 'all_ready')).toBe(true);
-    expect(matches({ interrogated: 3, cancelled: 1 }, 'all_ready')).toBe(true);
+    expect(matches({ interrogated: 3, cancelled: 1 }, 'all_ready')).toBe(false);
     expect(matches({ interrogated: 3, init: 1 }, 'all_ready')).toBe(false);
+    expect(matches({ interrogated: 3, failed: 1 }, 'all_ready')).toBe(false);
     expect(matches({ interrogated: 3, inbox: 1 }, 'all_ready')).toBe(false);
     expect(matches({ archived: 3 }, 'all_ready')).toBe(false);
     expect(matches({}, 'all_ready')).toBe(false);
   });
 
-  it('should match some files not ready if any file is in progress or failed', () => {
+  it('should match some files not ready if the box waits for any file', () => {
     expect(matches({ interrogated: 3, inbox: 1 }, 'some_not_ready')).toBe(true);
+    expect(matches({ interrogated: 3, init: 1 }, 'some_not_ready')).toBe(true);
     expect(
       matches({ interrogated: 3, failed_interrogation: 1 }, 'some_not_ready'),
     ).toBe(true);
-    expect(matches({ interrogated: 3, failed: 1 }, 'some_not_ready')).toBe(false);
+    expect(matches({ interrogated: 3, failed: 1 }, 'some_not_ready')).toBe(true);
+    expect(matches({ interrogated: 3, cancelled: 1 }, 'some_not_ready')).toBe(true);
+    expect(matches({ failed: 2 }, 'some_not_ready')).toBe(true);
+    expect(matches({ init: 1 }, 'some_not_ready')).toBe(true);
     expect(matches({ interrogated: 3, archived: 1 }, 'some_not_ready')).toBe(false);
     expect(matches({}, 'some_not_ready')).toBe(false);
   });
@@ -69,6 +74,13 @@ describe('matchesFileStatesFilter', () => {
     const counts = { awaiting_archival: 1, failed_interrogation: 0 };
     expect(matches(counts, 'some_in_progress')).toBe(true);
     expect(matches(counts, 'some_failed')).toBe(false);
+    expect(matches({ interrogated: 3, failed: 1 }, 'some_failed')).toBe(false);
+  });
+
+  it('should match files in progress if an upload is still running', () => {
+    expect(matches({ interrogated: 3, init: 1 }, 'some_in_progress')).toBe(true);
+    expect(matches({ init: 1 }, 'some_in_progress')).toBe(true);
+    expect(matches({ interrogated: 3, failed: 1 }, 'some_in_progress')).toBe(false);
   });
 
   it('should match files not uploaded if any upload failed or was deleted', () => {
