@@ -17,7 +17,6 @@ import { AuthService } from '@app/auth/services/auth';
 import { IvaService } from '@app/ivas/services/iva';
 import { ConfigService } from '@app/shared/services/config';
 import { UploadBoxService } from '@app/upload/services/upload-box';
-import { provideHttpCache } from '@ngneat/cashew';
 import { screen } from '@testing-library/angular';
 import { Account } from './account';
 
@@ -87,7 +86,6 @@ describe('Account', () => {
         { provide: ConfigService, useValue: MockConfigService },
         { provide: ActivatedRoute, useValue: fakeActivatedRoute },
         provideHttpClient(),
-        provideHttpCache(),
       ],
     }).compileComponents();
 

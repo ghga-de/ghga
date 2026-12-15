@@ -16,7 +16,7 @@ import {
 import { TestBed } from '@angular/core/testing';
 import { AuthService } from '@app/auth/services/auth';
 import { ConfigService } from '@app/shared/services/config';
-import { provideHttpCache, withHttpCacheInterceptor } from '@ngneat/cashew';
+import { httpCacheInterceptor } from '@app/shared/utils/http-cache';
 import {
   BoxRetrievalResults,
   FileStateCountsByBox,
@@ -138,9 +138,6 @@ describe('UploadBoxService', () => {
       providers: [
         provideHttpClient(),
         provideHttpClientTesting(),
-        // The service drops cached responses when reloading; the cache itself is
-        // never exercised here, since the testing backend bypasses the interceptor.
-        provideHttpCache(),
         { provide: AuthService, useClass: MockAuthService },
         { provide: ConfigService, useClass: MockConfigService },
       ],
@@ -1373,9 +1370,8 @@ describe('UploadBoxService with the HTTP cache in place', () => {
       providers: [
         // The cache interceptor is part of the chain here, as it is in the app,
         // so a request that is served from the cache never reaches the backend.
-        provideHttpClient(withInterceptors([withHttpCacheInterceptor()])),
+        provideHttpClient(withInterceptors([httpCacheInterceptor])),
         provideHttpClientTesting(),
-        provideHttpCache({ strategy: 'implicit' }),
         { provide: AuthService, useClass: MockAuthService },
         { provide: ConfigService, useClass: MockConfigService },
       ],

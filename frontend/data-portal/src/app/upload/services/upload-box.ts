@@ -8,8 +8,11 @@ import { HttpClient, HttpParams, httpResource } from '@angular/common/http';
 import { computed, inject, resource, Service, signal } from '@angular/core';
 import { AuthService } from '@app/auth/services/auth';
 import { ConfigService } from '@app/shared/services/config';
-import { volatileCacheContext } from '@app/shared/utils/http-cache';
-import { CacheBucket, HttpCacheManager } from '@ngneat/cashew';
+import {
+  CacheBucket,
+  HttpCacheManager,
+  volatileCacheContext,
+} from '@app/shared/utils/http-cache';
 import { firstValueFrom, fromEvent, map, Observable, takeUntil, tap } from 'rxjs';
 import { AccessionMapRequest } from '../models/accession-map';
 import {
@@ -63,12 +66,12 @@ export class UploadBoxService {
   #wkvsUrl = this.#config.wkvsUrl;
   #storageLabelsUrl = `${this.#wkvsUrl}/values/storage_labels`;
 
-  // All GET requests are cached by the cashew interceptor (see app.config.ts),
-  // keyed by their URL including query parameters. Reloading a resource without
-  // dropping its cache entry first would simply replay the cached body, so every
-  // resource below collects its cache keys in a bucket. Deleting a bucket
-  // invalidates all variants of that endpoint at once, which matters for the
-  // paginated and sorted file uploads, where the keys are not known upfront.
+  // All GET requests are cached by the `httpCacheInterceptor`, keyed by their URL
+  // including query parameters. Reloading a resource without dropping its cache
+  // entry first would simply replay the cached body, so every resource below
+  // collects its cache keys in a bucket. Deleting a bucket invalidates all variants
+  // of that endpoint at once, which matters for the paginated and sorted file
+  // uploads, where the keys are not known upfront.
   #boxesBucket = new CacheBucket();
   #fileStateCountsBucket = new CacheBucket();
   #boxBucket = new CacheBucket();

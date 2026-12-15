@@ -8,7 +8,7 @@ import { HttpClient, httpResource } from '@angular/common/http';
 import { computed, inject, Service, signal } from '@angular/core';
 import { AuthService } from '@app/auth/services/auth';
 import { ConfigService } from '@app/shared/services/config';
-import { HttpCacheManager } from '@ngneat/cashew';
+import { HttpCacheManager } from '@app/shared/utils/http-cache';
 import { map, Observable, tap, throwError } from 'rxjs';
 import { Iva, IvaFilter, IvaState, IvaType, UserWithIva } from '../models/iva';
 

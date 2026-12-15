@@ -9,7 +9,6 @@ import { TestBed } from '@angular/core/testing';
 import { AccessRequestService } from '@app/access-requests/services/access-request';
 import { MockAccessRequestService } from '@app/access-requests/services/access-request.mock-service';
 import { ConfigService } from '@app/shared/services/config';
-import { provideHttpCache } from '@ngneat/cashew';
 import { render, RenderResult, screen } from '@testing-library/angular';
 import { ActiveAccessGrantsList } from './active-access-grants-list';
 
@@ -27,7 +26,6 @@ describe('ActiveAccessGrantsList', () => {
         { provide: AccessRequestService, useClass: MockAccessRequestService },
         { provide: ConfigService, useValue: MockConfigService },
         provideHttpClient(),
-        provideHttpCache(),
       ],
     });
     accessRequestService = TestBed.inject(AccessRequestService);
