@@ -26,10 +26,17 @@ for the full set of configurable values.
 | `config.db_version_collection` | The name of the collection containing DB version information for this service | `"arsDbVersions"` |
 | `config.migration_wait_sec` | The number of seconds to wait before checking the DB version again | `10` |
 | `config.migration_max_wait_sec` | The maximum number of seconds to wait for migrations to complete before raising an error. | `600` |
+| `config.contact_email_code_valid_minutes` | How many minutes a verification code for a contact e-mail address stays valid | `60` |
+| `config.contact_email_code_max_attempts` | How many wrong codes can be entered before a verification code for a contact e-mail address is voided | `5` |
+| `config.contact_email_codes_per_day` | How many verification codes for contact e-mail addresses a user can request in 24 hours, across all addresses | `5` |
+| `config.contact_email_valid_days` | How many days the verification of a contact e-mail address is valid for new access requests | `365` |
+| `config.contact_email_keep_expired_days` | How many days the record of a contact e-mail address is kept after its verification expired, so that users can be told when it expired | `90` |
 | `config.access_upfront_max_days` | The maximum lead time in days to request access grants | `180` |
 | `config.access_grant_min_days` | The minimum number of days that the access will be granted | `7` |
 | `config.access_grant_max_days` | The maximum number of days that the access can be granted | `730` |
 | `config.access_grant_max_extend` | This is a factor that the maximum number of days is multiplied with for data stewards. Set this to 1 to disable extension. | `5` |
+| `config.contact_email_code_topic` | The name of the topic containing contact e-mail code events. | `"contact-email-codes"` |
+| `config.contact_email_code_type` | The type to use for contact e-mail code events. | `"contact_email_code"` |
 | `config.notification_topic` | Name of the topic used for notification events. | `"notifications"` |
 | `config.sms_notification_type` | The type used for SMS notification events. | `"sms_notification"` |
 | `config.access_request_topic` | Name of the event topic containing access request events | `"access-requests"` |
@@ -188,7 +195,7 @@ With `kafkaUser.enabled`, the chart sets these fields to the values in the last 
 | `apiBasePath` | Public API path prefix; combined with apiBasePathPrefix (set by an aliasing umbrella) and injected into config.yaml as api_root_path | `"/ars/"` |
 | `serviceName` | Logical service name; combined with serviceNamePrefix and injected into config.yaml as service_name | `"ars-consumer"` |
 | `serviceInstanceId.fromPodName` | Inject a <CONFIG_PREFIX>_SERVICE_INSTANCE_ID env var sourced from the Kubernetes Downward API (metadata.name), overriding config.service_instance_id per-pod. Env vars beat the YAML config file in hexkit config_from_yaml priority order, so this makes the value genuinely unique per replica instead of the static per-member string every service currently hardcodes in its own chart-values.yaml config block (which collides across replicas once replicaCount > 1, contradicting hexkit KafkaConfig.service_instance_id's own "uniquely identifies this instance" contract). | `false` |
-| `otelExcludedUrls` | Comma-separated regexes of URLs that OpenTelemetry neither traces nor counts in its HTTP metrics, set as OTEL_PYTHON_EXCLUDED_URLS (read by the FastAPI and httpx instrumentations). Defaults to the health probes; empty turns it off. Skipped when envVars set OTEL_PYTHON_EXCLUDED_URLS themselves. | `"/health$"` |
+| `otelExcludedUrls` | Comma-separated regexes of URLs that OpenTelemetry neither traces nor counts in its HTTP metrics, set as OTEL_PYTHON_EXCLUDED_URLS (read by the FastAPI and httpx instrumentations). Defaults to the health probes; empty turns it off. Skipped when envVars set OTEL_PYTHON_EXCLUDED_URLS themselves. | `"://[^/]+/health$"` |
 | `otelResource.podName` | Add the pod name as k8s.pod.name to the OpenTelemetry resource of traces and metrics, via OTEL_RESOURCE_ATTRIBUTES and the Kubernetes Downward API. Skipped when envVars already set OTEL_RESOURCE_ATTRIBUTES. | `true` |
 | `configMap.enabled` | Render the ConfigMap holding config.yaml and mount it into the container | `true` |
 | `configMap.mountPath` |  | `"/etc/config.yaml"` |

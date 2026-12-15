@@ -20,6 +20,7 @@ from pydantic_settings import BaseSettings
 
 __all__ = [
     "AuditEventsConfig",
+    "ContactEmailCodeEventsConfig",
     "DownloadServedEventsConfig",
     "FileDeletedEventsConfig",
     "FileDeletionRequestEventsConfig",
@@ -280,6 +281,21 @@ class IvaChangeEventsConfig(BaseSettings):
         default=...,
         description="The type to use for IVA send code events.",
         examples=["iva_send_code"],
+    )
+
+
+class ContactEmailCodeEventsConfig(BaseSettings):
+    """For events requesting a verification code for a contact e-mail address."""
+
+    contact_email_code_topic: str = Field(
+        default=...,
+        description="The name of the topic containing contact e-mail code events.",
+        examples=["contact-email-codes"],
+    )
+    contact_email_code_type: str = Field(
+        default=...,
+        description="The type to use for contact e-mail code events.",
+        examples=["contact_email_code"],
     )
 
 

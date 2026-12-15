@@ -18,6 +18,9 @@ access_request_topic: access_request_events
 notification_topic: notifications
 sms_notification_type: sms_notification
 
+contact_email_code_topic: contact-email-codes
+contact_email_code_type: contact_email_code
+
 dataset_change_topic: metadata_datasets
 dataset_upsertion_type: dataset_created
 dataset_deletion_type: dataset_deleted

@@ -14,6 +14,7 @@ import { AccessRequestManagerDetail } from './access-request-manager-detail';
 import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
 import {
   HttpTestingController,
+  TestRequest,
   provideHttpClientTesting,
 } from '@angular/common/http/testing';
 import { provideNativeDateAdapter } from '@angular/material/core';
@@ -64,8 +65,13 @@ let httpMock: HttpTestingController;
 /**
  * Render the component for the mock request, changed as given.
  * @param changes - the fields of the mock request to change
+ * @param requester - whether loading the requester succeeds, fails or is still pending
+ * @returns the pending request for the requester, if it is still pending
  */
-async function render(changes: Partial<AccessRequest> = {}): Promise<void> {
+async function render(
+  changes: Partial<AccessRequest> = {},
+  requester: 'loaded' | 'failed' | 'pending' = 'loaded',
+): Promise<TestRequest | undefined> {
   TestBed.configureTestingModule({
     imports: [AccessRequestManagerDetail],
     providers: [
@@ -93,9 +99,19 @@ async function render(changes: Partial<AccessRequest> = {}): Promise<void> {
   TestBed.tick();
   const req = httpMock.expectOne('http://mock.dev/auth/users/doe@test.dev');
   expect(req.request.method).toBe('GET');
-  req.flush({ ext_id: 'ls-id-of-joe@ls-aai.dev', email: 'joe@login.org' });
+  if (requester === 'pending') {
+    // waiting for stability would wait for the pending request
+    fixture.detectChanges();
+    return req;
+  }
+  if (requester === 'loaded') {
+    req.flush({ ext_id: 'ls-id-of-joe@ls-aai.dev', email: 'joe@login.org' });
+  } else {
+    req.flush(null, { status: 500, statusText: 'Error' });
+  }
 
   await fixture.whenStable();
+  return undefined;
 }
 
 describe('AccessRequestManagerDetail', () => {
@@ -481,5 +497,49 @@ describe('AccessRequestManagerDetail without form answers', () => {
 
     expect(screen.queryByRole('heading', { name: 'Form Answers' })).toBeNull();
     expect(screen.getByRole('heading', { name: 'Request & Dataset' })).toBeVisible();
+  });
+});
+
+describe('AccessRequestManagerDetail state of the contact email', () => {
+  afterEach(() => {
+    httpMock.verify();
+  });
+
+  /**
+   * Get the paragraph with the contact email
+   * @returns the paragraph
+   */
+  function contactEmailParagraph(): HTMLElement {
+    return screen.getByText('Contact email:').closest('p')!;
+  }
+
+  it('should show the date of the verification', async () => {
+    await render({ contact_email_verified_at: '2026-12-11T09:30:00Z' });
+    expect(contactEmailParagraph()).toHaveTextContent('(verified on 11 December 2026)');
+  });
+
+  it('should say that the contact email was the LS Login email', async () => {
+    await render({
+      contact_email_verified_at: null,
+      contact_email_is_login_email: true,
+    });
+    expect(contactEmailParagraph()).toHaveTextContent('(LS Login email)');
+  });
+
+  it('should not compare the contact email with the current LS Login email', async () => {
+    // the requester has changed the LS Login email since the request was made
+    await render({ email: 'old@login.org', contact_email_is_login_email: true });
+    expect(contactEmailParagraph()).toHaveTextContent('(LS Login email)');
+  });
+
+  it('should say the state even while the LS Login email is loading', async () => {
+    const pending = await render({ contact_email_is_login_email: true }, 'pending');
+    expect(contactEmailParagraph()).toHaveTextContent('(LS Login email)');
+    pending!.flush({ ext_id: 'ls-id-of-joe@ls-aai.dev', email: 'joe@login.org' });
+  });
+
+  it('should say that the contact email of an old request is not verified', async () => {
+    await render({ email: 'joe@login.org', contact_email_verified_at: null });
+    expect(contactEmailParagraph()).toHaveTextContent('(not verified)');
   });
 });

@@ -43,7 +43,12 @@ def test_email_notification_with_reply_to():
     payload = {**OLD_PAYLOAD, "reply_to": "helpdesk@example.org"}
     notification = EmailNotification.model_validate(payload)
     assert notification.reply_to == "helpdesk@example.org"
-    assert notification.model_dump(mode="json") == payload
+    assert notification.model_dump(mode="json") == {**payload, "contains_code": False}
+
+
+def test_email_notification_without_contains_code():
+    """An event published before the flag existed carries no code."""
+    assert EmailNotification.model_validate(OLD_PAYLOAD).contains_code is False
 
 
 def test_email_notification_with_invalid_reply_to():

@@ -26,8 +26,10 @@ import pytest
 from pydantic import Field, SecretBytes, SecretStr
 
 from hexkit.log import (
+    DATA_LOGGERS,
     JsonFormatter,
     LoggingConfig,
+    LogLevel,
     RecordCompiler,
     configure_logging,
 )
@@ -305,6 +307,46 @@ def test_root_logger_configuration(root_logger_reset):  # noqa: F811
     # Now perform check to see if RecordCompiler was actually added to
     assert level == 20  # INFO equates to 20 by default
     assert any(isinstance(handler, RecordCompiler) for handler in root_handlers)
+
+
+@pytest.mark.parametrize(
+    "log_level, preset_level, data_level",
+    [
+        ("DEBUG", logging.NOTSET, logging.INFO),
+        ("TRACE", logging.NOTSET, logging.INFO),
+        ("INFO", logging.NOTSET, logging.NOTSET),
+        ("DEBUG", logging.DEBUG, logging.INFO),
+        ("DEBUG", logging.WARNING, logging.WARNING),
+    ],
+)
+@pytest.mark.parametrize("pass_root", [False, True], ids=["default", "passed"])
+def test_data_loggers_stay_at_info(
+    log_level: LogLevel,
+    preset_level: int,
+    data_level: int,
+    pass_root: bool,
+    root_logger_reset,  # noqa: F811
+):
+    """Configuring the root logger below INFO keeps the data loggers at INFO.
+
+    A level set beforehand is only raised, and it makes no difference whether the
+    root logger is passed or the default.
+    """
+    loggers = [logging.getLogger(name) for name in DATA_LOGGERS]
+    original_levels = [data_logger.level for data_logger in loggers]
+    config = LoggingConfig(service_name="", service_instance_id="", log_level=log_level)
+    try:
+        for data_logger in loggers:
+            data_logger.setLevel(preset_level)
+        configure_logging(
+            config=config, logger=logging.getLogger() if pass_root else None
+        )
+        for data_logger in loggers:
+            assert data_logger.level == data_level
+            assert not data_logger.isEnabledFor(logging.DEBUG)
+    finally:
+        for data_logger, level in zip(loggers, original_levels, strict=True):
+            data_logger.setLevel(level)
 
 
 def test_secrets_logging_config(root_logger_reset, capsys):  # noqa: F811

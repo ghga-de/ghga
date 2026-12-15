@@ -114,6 +114,22 @@
       "title": "User Topic",
       "type": "string"
     },
+    "contact_email_code_topic": {
+      "description": "The name of the topic containing contact e-mail code events.",
+      "examples": [
+        "contact-email-codes"
+      ],
+      "title": "Contact Email Code Topic",
+      "type": "string"
+    },
+    "contact_email_code_type": {
+      "description": "The type to use for contact e-mail code events.",
+      "examples": [
+        "contact_email_code"
+      ],
+      "title": "Contact Email Code Type",
+      "type": "string"
+    },
     "auth_topic": {
       "description": "The name of the topic containing auth-related events.",
       "examples": [
@@ -403,6 +419,8 @@
     "email_notification_type",
     "sms_notification_type",
     "access_request_topic",
+    "contact_email_code_topic",
+    "contact_email_code_type",
     "auth_topic",
     "second_factor_recreated_type",
     "iva_state_changed_topic",

@@ -1,6 +1,8 @@
 access_request_topic: access_request_events
 auth_topic: auth
 central_data_stewardship_email: test@test.abc
+contact_email_code_topic: contact-email-codes
+contact_email_code_type: contact_email_code
 db_name: notification-orchestration
 db_version_collection: nosDbVersions
 email_notification_type: email_notification

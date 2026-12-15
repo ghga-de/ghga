@@ -221,38 +221,89 @@
         </mat-card-header>
         <mat-card-content class="!flex flex-col gap-4">
           <div class="flex items-center gap-2">
-            <p><span class="font-bold">Name:</span> {{ fullName() }}</p>
+            <!-- without its margin, the name lines up with the help button -->
+            <p class="mb-0"><span class="font-bold">Name:</span> {{ fullName() }}</p>
             <app-field-help label="Name" [text]="help.name" />
           </div>
+          <div class="mt-4 flex items-start gap-2">
+            <p id="email-label" class="question">
+              Which email address should GHGA and the DAC use to contact you?
+            </p>
+            <app-field-help label="Contact email" [text]="help.email" />
+          </div>
           <mat-form-field class="w-full" subscriptSizing="dynamic">
-            <mat-label>Contact email</mat-label>
-            <app-field-help
-              matIconSuffix
-              class="mr-2"
-              label="Contact email"
-              [text]="help.email"
-            />
+            <!-- the explicit autocomplete keeps the browser's autofill, which the suggestions would turn off -->
             <input
               matInput
               type="email"
+              aria-labelledby="email-label"
               autocomplete="email"
               [formField]="requestForm.email"
+              [matAutocomplete]="emailSuggestions"
             />
+            <mat-autocomplete #emailSuggestions="matAutocomplete">
+              @for (suggestion of contactEmailSuggestions(); track suggestion.email) {
+                <mat-option [value]="suggestion.email">
+                  <span class="block">{{ suggestion.email }}</span>
+                  <span class="text-secondary block text-xs">
+                    @if (suggestion.validUntil; as validUntil) {
+                      Verified until {{ validUntil | date: friendlyDateFormat }}
+                    } @else {
+                      LS Login email
+                    }
+                  </span>
+                </mat-option>
+              }
+            </mat-autocomplete>
             @if (e.email) {
               <mat-error>{{ e.email }}</mat-error>
             }
-            <mat-hint>
-              Most DACs require an institutional email address rather than a private
-              one.
+            @let hint = emailHint();
+            <!-- the warning icon is taller than the hint text -->
+            <mat-hint [class.mt-0.5]="hint.warning"
+              >{{ hint.text }}
+              @if (hint.warning) {
+                <span
+                  ><mat-icon
+                    fontIcon="warning"
+                    class="!text-warning !size-4 align-[-3px] !text-base !leading-none"
+                    aria-hidden="true"
+                  ></mat-icon>
+                  {{ hint.warning }}</span
+                >
+              }
             </mat-hint>
           </mat-form-field>
+          @if (emailToVerify(); as toVerify) {
+            <app-contact-email-code
+              [email]="toVerify.email"
+              [expiredOn]="toVerify.expiredOn"
+              [verifiedOthers]="hasVerifiedEmails()"
+              (verified)="contactEmailVerified($event)"
+            />
+          } @else if (verifiedNote(); as note) {
+            <!-- takes the focus from the code entry, which is removed on success -->
+            <p
+              #verifiedNote
+              tabindex="-1"
+              class="text-success -mt-1 mb-0 flex items-center gap-1 text-sm"
+              role="status"
+            >
+              <mat-icon
+                fontIcon="check_circle"
+                class="!size-4 shrink-0 !text-base !leading-none"
+                aria-hidden="true"
+              ></mat-icon>
+              {{ note }}
+            </p>
+          }
 
           <div class="mt-4">
-            <p id="iva-label" class="question"
-              >Please select your verification address.</p
-            >
+            <p id="iva-label" class="question">
+              Which verification address should we use to confirm your identity?
+            </p>
             <p id="iva-hint" class="text-secondary mb-1 text-sm">
-              We use it to confirm your identity before you get access.
+              We use it before you get access to the data.
             </p>
             <mat-radio-group
               class="flex flex-col gap-1"
@@ -318,7 +369,7 @@
               <mat-error>{{ e.street }}</mat-error>
             }
           </mat-form-field>
-          <div class="grid gap-x-4 gap-y-4 sm:grid-cols-3">
+          <div class="grid gap-x-4 gap-y-4 sm:grid-cols-[10rem_1fr_1fr]">
             <mat-form-field [class.copied]="c.postcode">
               <mat-label>Postcode</mat-label>
               <app-field-help

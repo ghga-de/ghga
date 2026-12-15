@@ -101,6 +101,7 @@ def test_old_event_validates():
     assert details.iva_type is details.iva_value is None
     assert details.form is None
     assert details.request_text == "Please grant access."
+    assert details.contact_email is details.contact_email_verified_at is None
 
 
 def test_request_text_is_optional():

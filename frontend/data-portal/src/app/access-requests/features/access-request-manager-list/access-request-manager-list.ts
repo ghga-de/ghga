@@ -31,6 +31,10 @@ import {
 import { AccessGrantStatusClassPipe } from '@app/access-requests/pipes/access-grant-status-class-pipe';
 import { AccessRequestStatusClassPipe } from '@app/access-requests/pipes/access-request-status-class-pipe';
 import { AccessRequestService } from '@app/access-requests/services/access-request';
+import {
+  contactEmailState,
+  ContactEmailState,
+} from '@app/access-requests/utils/contact-email';
 import { DatePipe } from '@app/shared/pipes/date-pipe';
 import { ConfigService } from '@app/shared/services/config';
 import { providePaginatorIntl } from '@app/shared/services/paginator-intl';
@@ -40,11 +44,13 @@ import {
 } from '@app/shared/utils/date-formats';
 
 /**
- * A table row: an access request with its ticket URL and the aggregated grant
- * state, labelled as on the access request details page.
+ * A table row: an access request with its ticket URL, how its contact email was
+ * confirmed and the aggregated grant state, labelled as on the access request
+ * details page.
  */
 interface AccessRequestRow extends AccessRequest {
   ticketUrl: string | null;
+  emailState: ContactEmailState;
   grant: AccessGrantStatus | undefined;
   grantLabel: string | undefined;
 }
@@ -133,6 +139,7 @@ export class AccessRequestManagerList implements AfterViewInit {
       return {
         ...ar,
         ticketUrl: ar.ticket_id ? this.#baseTicketUrl + ar.ticket_id : null,
+        emailState: contactEmailState(ar),
         grant,
         grantLabel: grant && AccessGrantStateLabel[grant],
       };

@@ -13,18 +13,16 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Module that provides secret vericication codes."""
+"""Secret verification codes, and their salted hashes for storage."""
 
 import hashlib
-import os
-import random
+import hmac
 import secrets
 import string
 
 CODE_DIGITS = "".join(sorted(set(string.digits) - set("01")))
 CODE_LETTERS = "".join(sorted(set(string.ascii_uppercase) - set("OI")))
 CODE_CHARS = CODE_LETTERS + CODE_DIGITS
-SALT_CHARS = string.ascii_uppercase + string.digits
 
 CODE_SIZE = 6
 SALT_SIZE = 16
@@ -39,8 +37,8 @@ __all__ = [
 def generate_code(size: int = CODE_SIZE) -> str:
     """Generate a random verification code.
 
-    The code consists of 6 uppercase letters and digits without ambiguous characters.
-    Also, the code is guaranteed to contain at least 2 digits and 2 letters.
+    The code consists of 6 characters, uppercase letters and digits without ambiguous
+    characters. Also, the code is guaranteed to contain at least 2 digits and 2 letters.
     Other code sizes are possible, with the same relative amount of digits and letters.
     """
     choice = secrets.choice
@@ -53,13 +51,14 @@ def generate_code(size: int = CODE_SIZE) -> str:
         append(choice(CODE_DIGITS))
     for _ in range(size - num_digits - num_letters):
         append(choice(CODE_CHARS))
-    random.shuffle(code_chars)
+    secrets.SystemRandom().shuffle(code_chars)
     return "".join(code_chars)
 
 
 def _generate_salt(size: int = SALT_SIZE) -> str:
-    """Generate a random salt."""
-    return os.urandom(size // 2).hex()
+    """Generate a random salt of the given number of hex characters."""
+    # cut to size, so that an odd size matches the salt validate_code reads back
+    return secrets.token_hex((size + 1) // 2)[:size]
 
 
 def _hash_verification_code_with_salt(code: str, salt: str) -> str:
@@ -68,16 +67,18 @@ def _hash_verification_code_with_salt(code: str, salt: str) -> str:
     return hashlib.sha256(salted_code.encode()).hexdigest()
 
 
-def hash_code(code: str, salt_size=SALT_SIZE) -> str:
+def hash_code(code: str, salt_size: int = SALT_SIZE) -> str:
     """Hash a verification code with a random salt."""
-    code = code.upper()  # make sure the code uses only upper case
+    code = code.strip().upper()
     salt = _generate_salt(salt_size)
     hash = _hash_verification_code_with_salt(code, salt)
     return salt + hash
 
 
-def validate_code(code: str, hash_with_salt: str, salt_size=SALT_SIZE) -> bool:
+def validate_code(code: str, hash_with_salt: str, salt_size: int = SALT_SIZE) -> bool:
     """Validate a verification code against a stored hash with salt."""
-    code = code.upper()  # allow users to enter lower case letters instead of upper case
+    # a code copied from an email may carry blanks, or be typed in lower case
+    code = code.strip().upper()
     salt, hash = hash_with_salt[:salt_size], hash_with_salt[salt_size:]
-    return hash == _hash_verification_code_with_salt(code, salt)
+    # a constant-time comparison does not leak how many leading characters match
+    return hmac.compare_digest(hash, _hash_verification_code_with_salt(code, salt))

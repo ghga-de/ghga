@@ -56,6 +56,18 @@ Feature: 320 Access Request
     Then there is one request for test dataset "DS_B" from "Dr. John Doe"
     And the "ticket id" of the request for dataset "DS_B" is "1357246"
 
+  Scenario: Sending a verification code to the DAC
+
+    When "Data Steward" fetches the list of access requests for "DS_A"
+    Then there is one request for test dataset "DS_A" from "Dr. John Doe"
+    When "Data Steward" sends a verification code to the DAC
+    Then the response status code is "200"
+    And the DAC receives an SMS with the verification code
+
+    When "Data Steward" fetches the list of access requests for "DS_A"
+    Then there is one request for test dataset "DS_A" from "Dr. John Doe"
+    And the internal note of the request records the verification code
+
   Scenario: Granting access to the pending requests
     When "Data Steward" allows the pending requests from "Dr. John Doe"
     Then the user have access to the two test datasets

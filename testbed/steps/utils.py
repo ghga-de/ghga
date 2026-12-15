@@ -16,6 +16,8 @@
 """Utilities used in step functions"""
 
 import json
+import os
+import pty
 import re
 import subprocess
 from collections.abc import Mapping
@@ -67,18 +69,33 @@ def is_legacy_accession(accession: str) -> bool:
     return re.fullmatch(r"GHGA[A-Z][0-9]{14}", accession) is not None
 
 
-def run_dskit(*args: str | Path, timeout: int = 600) -> subprocess.CompletedProcess:
+def run_dskit(
+    *args: str | Path, timeout: int = 600, answer: str | None = None
+) -> subprocess.CompletedProcess:
     """Run a 'ghga-datasteward-kit' command with the given arguments, print what
     it reported, and return the finished process.
+
+    With an answer, stdin is a terminal that holds the answer for a question of the
+    kit.
     """
-    completed = subprocess.run(  # nosec B607, B603
-        ["ghga-datasteward-kit", *args],
-        capture_output=True,
-        check=False,
-        encoding="utf-8",
-        text=True,
-        timeout=timeout,
-    )
+    # the kit asks on a terminal only; the answer waits in the terminal's input queue
+    terminal = pty.openpty() if answer is not None else ()
+    try:
+        if terminal:
+            # Ctrl-D after the answer ends input, so a further question fails at once
+            os.write(terminal[0], f"{answer}\n\x04".encode())
+        completed = subprocess.run(  # nosec B607, B603
+            ["ghga-datasteward-kit", *args],
+            stdin=terminal[1] if terminal else None,
+            capture_output=True,
+            check=False,
+            encoding="utf-8",
+            text=True,
+            timeout=timeout,
+        )
+    finally:
+        for file_descriptor in terminal:
+            os.close(file_descriptor)
 
     if completed.stdout:
         print(completed.stdout)
@@ -117,16 +134,19 @@ EXPECTED_NOTIFICATIONS = {
     "iva_code_requested": "IVA Request Received",
     "iva_verification_requested": "Contact Address Verification Request Received",
     "iva_code_transmitted": "Contact Address Verification Code Transmitted",
+    "contact_email_code": "GHGA contact email verification code",
 }
 
 # The phone numbers of the SMS addresses the suite creates, by the word the features
 # use for them: feature 110 verifies the main one and keeps it, and feature 501 asks
 # for consent before an SMS to the other one, from the US block reserved for fiction,
-# and deletes it again
+# and deletes it again. Feature 400 sends the DAC verification SMS to a third number,
+# kept apart so that each feature's lookup by phone finds only its own SMS
 USER_PHONE_NUMBERS = {
     "main": "+491710000001",
     "other": "+12025550123",
 }
+DAC_PHONE_NUMBER = "+491710000002"
 
 IVA_TYPE_NAMES = {
     "Phone": "SMS",

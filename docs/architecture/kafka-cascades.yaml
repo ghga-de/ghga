@@ -16,7 +16,7 @@
 #            HTML, so they may hold markup and must escape a literal < or &.
 # topics:    the reference table; omit subscribers when nothing in the repo subscribes.
 
-updated: 2026-12-02
+updated: 2026-12-09
 
 services:
   MASS: metadata search & access service
@@ -568,11 +568,12 @@ flows:
     - event: {topic: ivas, type: iva_send_code, class: plain}
       service: NOS
       action: sends the code over the IVA's own channel
+      condition: a failed event is dropped here, not sent to the DLQ, so that the code is not stored there
       children:
       - event: {topic: notifications, type: sms_notification, class: plain}
         service: NS
         action: sends the SMS
-        condition: SMS-type IVAs only
+        condition: SMS-type IVAs only; flagged as carrying a code, so a failed SMS is dropped, not sent to the DLQ
         terminal: true
     - event: {topic: ivas, type: iva_state_changed, class: plain}
       service: NOS
@@ -641,6 +642,47 @@ flows:
         service: NS
         action: sends the notice to central data stewardship
         terminal: true
+- id: contact-email-code
+  lane: Identity & access
+  actor: Data Portal · requester
+  call: POST /contact-emails/codes
+  title: A requester asks for a code to verify a contact e-mail address
+  target: access-request-service
+  root:
+    service: ARS
+    action: stores a salted hash of a new code and counts it against the daily limit
+    condition: plain, not outbox, so that the plain code is never stored in the database
+    children:
+    - event: {topic: contact-email-codes, type: contact_email_code, class: plain}
+      service: NOS
+      action: puts the code into a fixed text for the address
+      condition: a failed event is dropped here, not sent to the DLQ, so that the code is not stored there
+      children:
+      - event: {topic: notifications, type: email_notification, class: plain}
+        service: NS
+        action: sends the code email
+        condition: flagged as carrying a code, so a failed email is dropped, not sent to the DLQ
+        terminal: true
+- id: access-sms
+  lane: Identity & access
+  actor: Data Portal · steward
+  call: POST /access-requests/{access_request_id}/verification-sms
+  title: A data steward sends a verification code to a DAC by SMS
+  target: access-request-service
+  root:
+    service: ARS
+    action: records the code in the request's internal note
+    condition: the changed request goes out through the outbox, with its status unchanged
+    children:
+    - event: {topic: notifications, type: sms_notification, class: plain}
+      service: NS
+      action: sends the SMS with the steward's text
+      condition: flagged as carrying a code, so a failed SMS is dropped, not sent to the DLQ
+      terminal: true
+    - event: {topic: access-requests, type: upserted, class: outbox}
+      service: NOS
+      action: updates its copy of the request — no notification
+      terminal: true
 - id: access-decide
   lane: Identity & access
   actor: Data Portal · steward
@@ -807,10 +849,15 @@ topics:
   types: upserted · deleted
   producer: ARS
   subscribers: NOS
+- topic: contact-email-codes
+  class: plain
+  types: contact_email_code
+  producer: ARS
+  subscribers: NOS
 - topic: notifications
   class: plain
   types: email_notification · sms_notification
-  producer: NOS
+  producer: NOS, ARS (sms_notification)
   subscribers: NS
 - topic: dlq
   class: plain

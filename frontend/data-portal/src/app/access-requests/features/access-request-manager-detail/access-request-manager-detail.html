@@ -129,6 +129,22 @@
               <strong class="inline-block min-w-50">Contact email:</strong>
               <span>
                 <a [href]="'mailto:' + ar.email" tabindex="-1">{{ ar.email }}</a>
+                @if (contactEmailState(); as state) {
+                  @switch (state.kind) {
+                    @case ('verified') {
+                      <span class="text-success">
+                        (verified on
+                        {{ state.verifiedAt | date: friendlyDateFormat }})
+                      </span>
+                    }
+                    @case ('login') {
+                      <span class="text-secondary">(LS Login email)</span>
+                    }
+                    @default {
+                      <span class="text-warning">(not verified)</span>
+                    }
+                  }
+                }
               </span>
             </p>
             <p class="flex">

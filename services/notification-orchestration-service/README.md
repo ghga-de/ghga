@@ -152,6 +152,22 @@ The service requires the following configuration parameters:
 
 - <a id="properties/user_topic"></a>**`user_topic`** *(string)*: The name of the topic containing user events.
   Default: `"users"`.
+- <a id="properties/contact_email_code_topic"></a>**`contact_email_code_topic`** *(string, required)*: The name of the topic containing contact e-mail code events.
+
+  Examples:
+
+  ```json
+  "contact-email-codes"
+  ```
+
+- <a id="properties/contact_email_code_type"></a>**`contact_email_code_type`** *(string, required)*: The type to use for contact e-mail code events.
+
+  Examples:
+
+  ```json
+  "contact_email_code"
+  ```
+
 - <a id="properties/auth_topic"></a>**`auth_topic`** *(string, required)*: The name of the topic containing auth-related events.
 
   Examples:
