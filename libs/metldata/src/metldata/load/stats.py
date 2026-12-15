@@ -27,6 +27,7 @@ from metldata.artifacts_rest.models import (
     ValueCount,
 )
 from metldata.load.aggregator import DbAggregator
+from metldata.model_utils.anchors import AnchorPoint
 
 STATS_COLLECTION_NAME = "stats"
 
@@ -47,26 +48,59 @@ def get_stat_slot(resource_class: str) -> str | None:
     }.get(resource_class)
 
 
+def get_listed_files_stages(
+    *, anchor_point: AnchorPoint, file_collection_name: str
+) -> list[dict[str, Any]]:
+    """Get the pipeline stages that yield the files of one class that datasets list.
+
+    The stages run on the collection of the primary dataset class, which holds its
+    files in a slot named like the root slot of the file class. A file comes out
+    once, however many datasets list it.
+    """
+    listed = f"$content.{anchor_point.root_slot}"
+    return [
+        {"$unwind": listed},
+        # A dataset either embeds a file or holds only its identifier.
+        {
+            "$group": {
+                "_id": {"$ifNull": [f"{listed}.{anchor_point.identifier_slot}", listed]}
+            }
+        },
+        {
+            "$lookup": {
+                "from": file_collection_name,
+                "localField": "_id",
+                "foreignField": "_id",
+                "as": "file",
+            }
+        },
+        {"$unwind": "$file"},
+        {"$replaceRoot": {"newRoot": "$file"}},
+    ]
+
+
 async def create_stats_using_aggregator(
     artifact_infos: dict[str, ArtifactInfo],
     primary_artifact_name: str,
+    primary_dataset_name: str,
     db_aggregator: DbAggregator,
 ) -> None:
     """Create summary by running an aggregation pipeline on the database."""
     resource_stats: dict[str, ResourceStats] = {}
     artifact_name = primary_artifact_name
     artifact_info = artifact_infos[artifact_name]
-    for resource_class in artifact_info.resource_classes:
+    for resource_class, class_info in artifact_info.resource_classes.items():
         collection_name = f"art_{artifact_name}_class_{resource_class}"
+        selection: list[dict[str, Any]] = []
 
-        # Files that were declared but not submitted stay in the artifact as
-        # resources, yet belong to no dataset, so they are not counted as files.
-        # A file without the slot, from an older submission, is counted.
-        selection: list[dict[str, Any]] = (
-            [{"$match": {"content.included_in_submission": {"$ne": False}}}]
-            if resource_class.endswith("File")
-            else []
-        )
+        if resource_class.endswith("File"):
+            # A file counts only if a dataset lists it. Which files a dataset lists
+            # is decided by the transformation, so the rule is not repeated here.
+            selection = get_listed_files_stages(
+                anchor_point=class_info.anchor_point,
+                file_collection_name=collection_name,
+            )
+            collection_name = f"art_{artifact_name}_class_{primary_dataset_name}"
 
         pipeline: list[dict[str, Any]] = [*selection, {"$count": "count"}]
         result = await db_aggregator.aggregate(

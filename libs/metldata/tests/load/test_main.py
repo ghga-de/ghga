@@ -468,16 +468,17 @@ async def test_file_slot_transformation(joint_fixture: JointFixture):  # noqa: F
         assert extension_mapping[file_info.accession] == file_info.file_extension
 
 
-async def test_global_stats_ignore_excluded_files(joint_fixture: JointFixture):  # noqa: F811
-    """A file that was declared but not submitted is kept as a resource, but the
-    global summary does not count it as a file.
+async def test_global_stats_count_only_listed_files(joint_fixture: JointFixture):  # noqa: F811
+    """A file that no dataset lists is kept as a resource, but the global summary
+    does not count it as a file.
     """
     artifacts_to_load = {
         "embedded_public": deepcopy(joint_fixture.artifact_resources["embedded_public"])
     }
-    study_files = artifacts_to_load["embedded_public"][0]["content"]["study_files"]
-    assert len(study_files) == 3
-    study_files[0]["included_in_submission"] = False
+    content = artifacts_to_load["embedded_public"][0]["content"]
+    assert len(content["study_files"]) == 3
+    unlisted_file = content["embedded_dataset"][0]["study_files"].pop()
+    content["datasets"][0]["study_files"].remove(unlisted_file["accession"])
 
     response = await joint_fixture.client.post(
         "/rpc/load-artifacts",
@@ -486,7 +487,7 @@ async def test_global_stats_ignore_excluded_files(joint_fixture: JointFixture): 
     )
     assert response.status_code == 204
 
-    # the excluded file is still served as a resource
+    # the file that no dataset lists is still served as a resource
     db = joint_fixture.mongodb.client[joint_fixture.config.db_name]
     assert db["art_embedded_public_class_StudyFile"].count_documents({}) == 3
 

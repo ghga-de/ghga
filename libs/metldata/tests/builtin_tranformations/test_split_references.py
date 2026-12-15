@@ -28,9 +28,11 @@ from metldata.builtin_transformations.split_references.assumptions import (
     check_model_assumptions,
 )
 from metldata.builtin_transformations.split_references.config import (
+    ReferenceSplitInstruction,
     ReferenceSplittingConfig,
 )
 from metldata.builtin_transformations.split_references.metadata_transform import (
+    is_marked,
     split_references_in_metadata,
 )
 from metldata.model_utils.anchors import get_anchors_points_by_target
@@ -152,6 +154,23 @@ def test_source_slot_without_identifier_list_raises(
             anchor_points_by_target=get_anchors_points_by_target(model=model),
             schema_view=model.schema_view,
         )
+
+
+@pytest.mark.parametrize(
+    "condition_value, slot_value, expected",
+    [(False, False, True), (False, 0, False), (0, False, False), (0, 0, True)],
+    ids=["false_false", "false_zero", "zero_false", "zero_zero"],
+)
+def test_condition_compares_the_type_too(
+    condition_value: Any, slot_value: Any, expected: bool
+):
+    """A value that only compares equal, as `0` does to `false`, is no match."""
+    instruction = ReferenceSplitInstruction(
+        **{**INSTRUCTION, "condition": {"included_in_submission": condition_value}}
+    )
+    target = {"alias": "F1", "included_in_submission": slot_value}
+
+    assert is_marked(target=target, instruction=instruction) is expected
 
 
 def test_empty_instructions_are_allowed():

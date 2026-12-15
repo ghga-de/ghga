@@ -36,11 +36,13 @@ from metldata.transform.base import MetadataTransformationError
 
 
 def is_marked(*, target: Json, instruction: ReferenceSplitInstruction) -> bool:
-    """Tell whether every slot named in the condition equals the given value in the
-    referenced resource. A resource that lacks one of the slots is not marked.
+    """Tell whether every slot named in the condition holds the given value, of the
+    same type, in the referenced resource. A resource that lacks one of the slots is
+    not marked.
     """
+    # The type is compared too, since `0 == False` holds in Python.
     return all(
-        slot in target and target[slot] == value
+        slot in target and type(target[slot]) is type(value) and target[slot] == value
         for slot, value in instruction.condition.items()
     )
 
