@@ -293,7 +293,7 @@ It will be replaced or augmented by a lineage-aware accessioning path that, give
 3. Mint `{study_pid}.{alias}` for every other entity.
 
 The file-set match compares against every version of the lineage, `R.1` … `R.n`, not just the continued predecessor.
-Uniqueness within the lineage already reads every version's dataset blocks, so the extra cost is reading those versions' file sets.
+The cost is reading every version's file sets.
 In return the invariant is clean: within a lineage, the same dataset block means the same file set.
 An empty file set never matches, so a dataset without files always gets a new dataset block.
 Within a study, a file may belong to one dataset only.
