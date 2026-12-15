@@ -117,6 +117,7 @@ EXPECTED_NOTIFICATIONS = {
     "iva_code_requested": "IVA Request Received",
     "iva_verification_requested": "Contact Address Verification Request Received",
     "iva_code_transmitted": "Contact Address Verification Code Transmitted",
+    "contact_email_code": "GHGA contact email verification code",
 }
 
 # The phone numbers of the SMS addresses the suite creates, by the word the features
