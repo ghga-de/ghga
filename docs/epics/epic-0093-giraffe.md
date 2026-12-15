@@ -311,6 +311,8 @@ Minting a new block — a root block within a year, a dataset block within a lin
 3. Raise an error only if that list is empty.
 
 `AccessionStore` (`accession_store.py`) will be restructured by year, keyed by `YY`, so "is this root block free this year" is a lookup in that year's bucket rather than a linear scan over every accession ever minted.
+It also keeps the dataset blocks of each root, so a new one can be checked against the whole lineage.
+The dataset blocks minted so far are only in the submission store and must be added from there.
 It keeps a flat list alongside for legacy-scheme accessions, which have no year to bucket by and stay reserved forever.
 The store is an index, not the authority — it must be rebuildable from the submission store if lost.
 
