@@ -26,7 +26,7 @@ from hexkit.log import configure_logging
 from hexkit.opentelemetry import configure_opentelemetry
 from hexkit.providers.mongodb.migrations import MigrationManager
 
-DB_VERSION = 3
+DB_VERSION = 4
 
 
 # `configure_opentelemetry()` sets up autoinstrumentation and needs to be called before

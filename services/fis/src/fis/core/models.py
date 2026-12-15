@@ -108,6 +108,40 @@ class FileUnderInterrogation(BaseFileInformation):
         return self
 
 
+class ClaimedFile(BaseFileInformation):
+    """A file leased to a DHFS instance, including the output object ID"""
+
+    reencrypted_object_id: UUID4 = Field(
+        default=...,
+        description=(
+            "The ID under which the DHFS instance writes the re-encrypted object to"
+            + " the interrogation bucket. Each claim issues a new one."
+        ),
+    )
+
+
+class ObjectLedgerRecord(BaseModel):
+    """A record of an object that a DHFS instance may write to the interrogation
+    bucket of a Data Hub.
+
+    FIS stores one for each object ID it issues with a claim or accepts in a success
+    report, so that the cleanup can tell abandoned objects from unknown ones.
+    """
+
+    object_id: UUID4 = Field(
+        default=..., description="The ID of the object in the interrogation bucket"
+    )
+    file_id: UUID4 = Field(
+        default=..., description="The ID of the file the object belongs to"
+    )
+    storage_alias: str = Field(
+        default=..., description="The storage alias of the Data Hub housing the object"
+    )
+    file_upload_deleted: bool = Field(
+        default=False, description="Whether UCS deleted the file's FileUpload"
+    )
+
+
 class Claimant(BaseModel):
     """Identifies the DHFS instance that claims, renews or releases a file"""
 

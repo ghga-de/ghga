@@ -14,15 +14,21 @@
 # limitations under the License.
 """DAO translators for accessing the database."""
 
-from fis.constants import FILES_COLLECTION, UPLOAD_BOX_PRIORITY_COLLECTION
+from fis.constants import (
+    FILES_COLLECTION,
+    OBJECT_LEDGER_COLLECTION,
+    UPLOAD_BOX_PRIORITY_COLLECTION,
+)
 from fis.core.models import (
     FileUnderInterrogation,
     InterrogationReport,
+    ObjectLedgerRecord,
     UploadBoxPriority,
 )
 from fis.ports.outbound.dao import (
     FileDao,
     InterrogationReportDao,
+    ObjectLedgerDao,
     UploadBoxPriorityDao,
 )
 from hexkit.protocols.dao import DaoFactoryProtocol
@@ -65,6 +71,17 @@ async def get_interrogation_report_dao(
         name="reports",
         dto_model=InterrogationReport,
         id_field="file_id",
+    )
+
+
+async def get_object_ledger_dao(*, dao_factory: DaoFactoryProtocol) -> ObjectLedgerDao:
+    """Setup the DAOs using the specified provider of the DaoFactoryProtocol."""
+    return await dao_factory.get_dao(
+        name=OBJECT_LEDGER_COLLECTION,
+        dto_model=ObjectLedgerRecord,
+        id_field="object_id",
+        # For finding records when UCS deletes a FileUpload
+        indexes=[MongoDbIndex(fields="file_id")],
     )
 
 
