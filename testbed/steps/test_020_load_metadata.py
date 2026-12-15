@@ -283,3 +283,14 @@ def check_accession_schemes(
     for alias in ("DS_A", "DS_B"):
         assert is_dataset_pid(dataset_accessions[alias]["dataset_accession"])
         assert is_study_pid(dataset_accessions[alias]["study_accession"])
+
+
+@then("the dataset of study B carries the reserved study PID")
+def check_reserved_study_pid(fixtures: JointFixture):
+    reservation = fixtures.state.get_state("study pid reservation")
+    assert reservation, "feature 010 reserves the study PID; run it first"
+    study_pid = reservation["study_pid"]
+    accessions = fixtures.state.get_state("dataset_accessions")["DS_B"]
+
+    assert accessions["study_accession"] == study_pid
+    assert accessions["dataset_accession"].startswith(f"{study_pid}.DS.")

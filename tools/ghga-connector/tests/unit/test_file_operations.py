@@ -18,6 +18,7 @@
 
 import base64
 import os
+import shutil
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from unittest.mock import Mock
@@ -27,11 +28,13 @@ import httpx2
 import pytest
 from pydantic import SecretStr
 
+from ghga_connector import exceptions
+from ghga_connector.constants import DEFAULT_PRIVATE_KEY_PATH, DEFAULT_PUBLIC_KEY_PATH
 from ghga_connector.core import WorkPackageClient, is_file_encrypted
 from ghga_connector.core.crypt import Crypt4GHEncryptor
 from ghga_connector.core.downloading.api_calls import DownloadClient
 from ghga_connector.core.main import decrypt_file
-from ghga_connector.core.utils import get_private_key
+from ghga_connector.core.utils import get_private_key, get_public_key
 from ghga_connector.exceptions import RangeIgnoredError
 from tests.fixtures import set_runtime_test_config  # noqa: F401
 from tests.fixtures.utils import TEST_STORAGE_ALIAS1
@@ -144,3 +147,65 @@ async def test_part_download_rejects_other_bytes(answer: httpx2.Response):
             )
 
     assert requests[0].headers["Range"] == "bytes=100-199"
+
+
+def test_default_key_paths_resolve_in_home_dir(tmp_path: Path, monkeypatch):
+    """The default key paths load the key pair from ~/.c4gh, as crypt4gh-keygen writes it"""
+    # Put the test key pair where crypt4gh-keygen writes keys, in a temporary home dir
+    key_dir = Path(__file__).parent.parent / "fixtures" / "keypair"
+    c4gh_dir = tmp_path / ".c4gh"
+    c4gh_dir.mkdir()
+    shutil.copy(key_dir / "key.pub", c4gh_dir / "key.pub")
+    shutil.copy(key_dir / "key.sec", c4gh_dir / "key")
+    monkeypatch.setenv("HOME", str(tmp_path))
+
+    # Load both keys through the unexpanded default paths
+    public_key = get_public_key(Path(DEFAULT_PUBLIC_KEY_PATH))
+    private_key = get_private_key(Path(DEFAULT_PRIVATE_KEY_PATH))
+
+    # Both keys match the originals
+    assert public_key == crypt4gh.keys.get_public_key(key_dir / "key.pub")
+    original_private_key = get_private_key(key_dir / "key.sec")
+    assert private_key.get_secret_value() == original_private_key.get_secret_value()
+
+
+@pytest.mark.parametrize(
+    "get_key,error,option,file_name",
+    [
+        (
+            get_public_key,
+            exceptions.PubKeyFileDoesNotExistError,
+            "--my-public-key-path",
+            "key.pub",
+        ),
+        (
+            get_private_key,
+            exceptions.PrivateKeyFileDoesNotExistError,
+            "--my-private-key-path",
+            "key",
+        ),
+    ],
+)
+def test_missing_key_error_names_path_and_how_to_change_it(
+    get_key,
+    error: type[Exception],
+    option: str,
+    file_name: str,
+    tmp_path: Path,
+    monkeypatch,
+):
+    """A missing key file error shows the expanded path and the option to change it"""
+    # Use an empty temporary home dir, so ~/.c4gh holds no keys
+    monkeypatch.setenv("HOME", str(tmp_path))
+
+    # Load the key from its default path
+    default_path = (
+        DEFAULT_PUBLIC_KEY_PATH if file_name == "key.pub" else DEFAULT_PRIVATE_KEY_PATH
+    )
+    with pytest.raises(error) as error_info:
+        get_key(Path(default_path))
+
+    # The message names the expanded path and the option to choose another file
+    message = str(error_info.value)
+    assert f"'{tmp_path / '.c4gh' / file_name}'" in message
+    assert option in message

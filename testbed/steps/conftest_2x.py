@@ -316,7 +316,14 @@ def run_batch_upload(
     """
     connector = fixtures.connector
     tsv_path = write_upload_tsv(file_info, connector.config.work_dir)
-    cmd = ["ghga-connector", "batch-upload", "--tsv", str(tsv_path), "--debug"]
+    cmd = [
+        "ghga-connector",
+        "batch-upload",
+        "--tsv",
+        str(tsv_path),
+        *connector.key_options,
+        "--debug",
+    ]
     if overwrite:
         cmd.append("--overwrite")
     completed_upload = subprocess.run(  # nosec B607, B603
