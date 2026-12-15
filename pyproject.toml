@@ -39,17 +39,8 @@ dev = [
     "logot>=1.3",
 ]
 
-# Documentation toolchain (ADR-0039). Kept out of `dev` because it is only ever needed by
-# the docs lane and pulls a large dependency tree; `uv sync` for tests must not resolve it.
-# Upstream hexkit installed great-docs with a bare `pip install` outside its lock, because
-# the shared dev lock had to stay importable on py310 and great-docs requires >=3.11. The
-# workspace floor is 3.11, so the group resolves into the single uv.lock like anything else
-# and Renovate tracks it.
-# NB: `great-docs build` also needs the Quarto CLI, which is not a Python package — the
-# workflow installs it with quarto-dev/quarto-actions/setup, and `just docs` checks for it.
-docs = [
-    "great-docs>=0.17,<0.18",
-]
+# The documentation toolchain (ADR-0039) is locked apart, in scripts/docs-toolchain/, until
+# the workspace can take click >= 8.2; its pyproject.toml says when to move it back here.
 
 # ----------------------------------------------------------------------------------------
 # Repo-wide tool configuration (single source of truth — replaces N per-repo copies).
@@ -205,7 +196,7 @@ disable = ["MD033"]
 # a template filled in on GitHub
 ".github/pull_request_template.md" = ["MD041"]
 # the reference pages these link to are generated when the docs site is built
-"libs/hexkit/user_guide/**" = ["MD051", "MD057", "MD078"]
+"libs/hexkit/docs/user_guide/**" = ["MD051", "MD057", "MD078"]
 
 [tool.rumdl.MD013]
 line-length = 0

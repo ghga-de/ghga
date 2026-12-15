@@ -134,4 +134,4 @@ If no protocol fits, define one first; see [Adding Protocols](../protocols/index
 7. **Tests:** test the provider in `tests/integration/providers/` against a testcontainer.
    For a key-value store, subclass the shared test suites in `tests/integration/providers/kvstore/kvstore_test_suites.py`.
 8. **Documentation:** write a page in `user_guide/providers/`, and add the provider to this page.
-   In `great-docs.yml`, add the page to the `Providers` section of `user_guide`, and the classes to a `Provider —` section of `reference`.
+   In `docs/great-docs.yml`, add the page to the `Providers` section of `user_guide`, and the classes to a `Provider —` section of `reference`.

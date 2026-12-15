@@ -15,38 +15,20 @@ repo: "https://github.com/ghga-de/ghga"
 # Source Link Configuration
 # -------------------------
 # `branch: main` pins "view source" links to the published branch rather than the
-# docs feature branch that happens to be checked out at build time.
-#
-# NOTE: `source.path` is deliberately NOT set, even though great-docs advertises it
-# as the monorepo override. Its code path (`_apiref/_render/doc.py`) builds the URL
-# as `<source.path>/<basename>`, discarding the package subdirectories, so every
-# object below the top level would point at a file that does not exist. Left unset,
-# great-docs falls back to resolving the path against the first pyproject.toml above
-# the build dir — `libs/hexkit`, not the repo root — which yields `src/hexkit/...`
-# and is missing the `libs/hexkit/` prefix. The `fix_source_link_paths.py` pre_render
-# hook (below) supplies that prefix; it is the only variant that produces URLs which
-# resolve.
+# docs feature branch that happens to be checked out at build time. The path is
+# auto-detected, member prefix included (`libs/hexkit/src/hexkit/...`).
 source:
   branch: main
 
 # Pre-render Hooks
 # ----------------
-# Scripts run after the reference pages are generated but before Quarto renders
-# them. `fix_source_link_paths.py` rewrites the "view source" URLs so they carry the
-# monorepo member prefix (see the source note above).
-# `add_member_anchor_ids.py` injects the fully qualified anchors (e.g.
-# `#hexkit.protocols.dao.Dao.insert`) that great-docs' automatic API
-# cross-linker promises in objects.json but the generated reference pages do
-# not carry (they only have short ids like `#insert`) — without it, auto-links
-# from user-guide pages land on the right page but do not scroll to the member.
+# Scripts run after the site project is generated but before Quarto renders it;
+# paths are relative to this file.
 # `set_version_badge.py` puts this package's declared version in the navbar badge:
 # great-docs takes it from the repository's latest GitHub Release, which in a monorepo
-# is whichever component was tagged last.
-# All three are still unfixed upstream as of great-docs 0.17.0.
+# is whichever component was tagged last. Still unfixed upstream as of great-docs 0.18.0.
 pre_render:
-  - scripts/fix_source_link_paths.py
-  - scripts/add_member_anchor_ids.py
-  - scripts/set_version_badge.py
+  - ../scripts/set_version_badge.py
 
 # Module Name (optional)
 # ----------------------
@@ -196,6 +178,13 @@ user_guide:
     contents:
       - text: "Overview"
         href: glossary/index.qmd
+
+# Member Placement
+# ----------------
+# Keep each class's members on the class's page. The default gives every member its
+# own page once a class documents more than five, which would move the published
+# member URLs and anchors.
+members_on_same_page: true
 
 # API Reference Structure
 # -----------------------
@@ -393,10 +382,13 @@ reference:
 # Agent Skill
 # -----------
 # The site publishes the hand-written skill that also ships in the wheel, so
-# `npx skills add` and tools reading site-packages get the same file. `skill.file`
-# publishes SKILL.md alone, which keeps the eval suite beside it off the site.
+# `npx skills add` and tools reading site-packages get the same file. `_skill.md` is a
+# symlink to it: great-docs publishes every file beside a SKILL.md that has its own
+# directory, which would put the eval suite and local eval results on the site, but
+# publishes a skill in the docs directory alone. The leading `_` keeps it from being
+# published as a page as well.
 skill:
-  file: src/hexkit/.agents/skills/hexkit/SKILL.md
+  file: _skill.md
 
 # Site URL
 # --------
