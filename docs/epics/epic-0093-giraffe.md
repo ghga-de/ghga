@@ -323,7 +323,7 @@ The file-set match reads the stored metadata of every version of the lineage, an
 
 - [ ] Validate the submission before minting — exactly one study, aliases unique across all entities of the study, each file in one dataset of the study only, compared by `reused_accession` chain — naming the offending studies or entities and minting nothing on failure
 - [ ] Add the lifecycle accessioning path alongside `AccessionRegistry`, with the PID scheme constants above
-- [ ] Restructure `AccessionStore` into per-year buckets plus a flat legacy list
+- [ ] Restructure `AccessionStore` into per-year buckets, the dataset blocks per root and a flat legacy list, and add the dataset blocks the submission store already holds
 - [ ] Extend the submission record to carry the assigned PIDs and the predecessors
 - [ ] Resolve the declared predecessors on both declaration paths — `submit`, before minting, and `replace-study`, which mints nothing: reject an already-replaced predecessor and a cycle-closing declaration
 - [ ] Compute dataset file sets and match them against every version of the lineage for dataset block reuse
