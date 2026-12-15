@@ -222,7 +222,7 @@ class InterrogationHandler(InterrogationHandlerPort):
         if await self._check_if_report_is_duplicate(report=report):
             return
 
-        # Don't accept a report for a removable file (cancelled/failed)
+        # Don't accept a report for a removable file (cancelled/archived)
         if file.state in _REMOVABLE_FILE_STATES:
             log.info(
                 "Refused a report for file %s, which is %s.",
