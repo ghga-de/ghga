@@ -1133,21 +1133,24 @@ async def _insert_counts_box(
 
 async def test_get_file_state_counts(rig: JointRig):
     """Test that the file state counts are requested for the FileUploadBoxes of all
-    open and locked boxes with files and returned keyed by the box IDs.
+    open and locked boxes and returned keyed by the box IDs.
+
+    That includes boxes with a file count of 0, which may hold broken uploads.
     """
     boxes = [
         await _insert_counts_box(rig),
         await _insert_counts_box(rig, state="locked"),
+        await _insert_counts_box(rig, file_count=0),
         await _insert_counts_box(rig),
     ]
     await _insert_counts_box(rig, state="archived")
-    await _insert_counts_box(rig, file_count=0)
 
     # The file box service knows nothing of the last box, but of one the RS lacks
     client = rig.file_upload_box_client
     client.get_file_state_counts.return_value = {  # type: ignore
         boxes[0].file_upload_box_id: {"inbox": 2, "interrogated": 3},
         boxes[1].file_upload_box_id: {"failed_interrogation": 1},
+        boxes[2].file_upload_box_id: {"failed": 1, "cancelled": 2},
         uuid4(): {"interrogated": 4},
     }
 
@@ -1156,6 +1159,7 @@ async def test_get_file_state_counts(rig: JointRig):
     assert counts == {
         boxes[0].id: {"inbox": 2, "interrogated": 3},
         boxes[1].id: {"failed_interrogation": 1},
+        boxes[2].id: {"failed": 1, "cancelled": 2},
     }
     client.get_file_state_counts.assert_awaited_once()  # type: ignore
     requested_ids = client.get_file_state_counts.call_args.kwargs["box_ids"]  # type: ignore
@@ -1163,13 +1167,10 @@ async def test_get_file_state_counts(rig: JointRig):
 
 
 async def test_get_file_state_counts_of_given_boxes(rig: JointRig):
-    """Test that only the open and locked boxes with files among the given ones are
-    counted.
-    """
+    """Test that only the open and locked boxes among the given ones are counted."""
     open_box = await _insert_counts_box(rig)
     await _insert_counts_box(rig)
     archived_box = await _insert_counts_box(rig, state="archived")
-    empty_box = await _insert_counts_box(rig, file_count=0)
 
     client = rig.file_upload_box_client
     client.get_file_state_counts.return_value = {  # type: ignore
@@ -1177,7 +1178,7 @@ async def test_get_file_state_counts_of_given_boxes(rig: JointRig):
     }
 
     counts = await rig.rdub_manager.get_file_state_counts(
-        box_ids=[open_box.id, archived_box.id, empty_box.id, uuid4()]
+        box_ids=[open_box.id, archived_box.id, uuid4()]
     )
 
     assert counts == {open_box.id: {"inbox": 1}}

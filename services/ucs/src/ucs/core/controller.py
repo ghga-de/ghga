@@ -203,9 +203,9 @@ class UploadController(UploadControllerPort):
         """Return the number of FileUploads per state for each of the given
         FileUploadBoxes.
 
-        Only the states that count toward a box's `file_count` are included, so each
-        box's counts add up to its `file_count`. Boxes without such FileUploads are
-        absent from the result, as are states without FileUploads.
+        All states are included, also `init`, `failed` and `cancelled`, which do not
+        count toward a box's `file_count`. Boxes without FileUploads are absent from
+        the result, as are states without FileUploads.
         """
         return await self._box_stats_aggregator.compute_file_state_counts(
             box_ids=box_ids

@@ -269,9 +269,9 @@ class FileBoxClientPort(ABC):
         """Get the number of file uploads per state in each of the given
         FileUploadBoxes.
 
-        Only the states that count toward a box's `file_count` are included. Boxes
-        without such file uploads, including unknown ones, are absent from the result,
-        as are states without file uploads.
+        All states are included, also those that do not count toward a box's
+        `file_count`. Boxes without file uploads, including unknown ones, are absent
+        from the result, as are states without file uploads.
 
         Raises:
             OperationError if there's a problem with the operation.

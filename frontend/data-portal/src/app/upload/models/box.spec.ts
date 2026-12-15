@@ -27,7 +27,9 @@ function matches(
   counts: FileUploadStateCounts,
   filter: UploadBoxFileStatesFilter,
 ): boolean {
-  const fileCount = Object.values(counts).reduce((sum, n) => sum + n, 0);
+  const fileCount = Object.entries(counts)
+    .filter(([state]) => !['init', 'failed', 'cancelled'].includes(state))
+    .reduce((sum, [, n]) => sum + n, 0);
   return matchesFileStatesFilter(
     { id: BOX_ID, state: open, file_count: fileCount },
     { [BOX_ID]: counts },
@@ -48,13 +50,17 @@ describe('matchesFileStatesFilter', () => {
     expect(matches({ interrogated: 3 }, 'all_ready')).toBe(true);
     expect(matches({ interrogated: 3, cancelled: 1 }, 'all_ready')).toBe(true);
     expect(matches({ interrogated: 3, init: 1 }, 'all_ready')).toBe(false);
+    expect(matches({ interrogated: 3, inbox: 1 }, 'all_ready')).toBe(false);
     expect(matches({ archived: 3 }, 'all_ready')).toBe(false);
     expect(matches({}, 'all_ready')).toBe(false);
   });
 
   it('should match some files not ready if any file is in progress or failed', () => {
     expect(matches({ interrogated: 3, inbox: 1 }, 'some_not_ready')).toBe(true);
-    expect(matches({ interrogated: 3, failed: 1 }, 'some_not_ready')).toBe(true);
+    expect(
+      matches({ interrogated: 3, failed_interrogation: 1 }, 'some_not_ready'),
+    ).toBe(true);
+    expect(matches({ interrogated: 3, failed: 1 }, 'some_not_ready')).toBe(false);
     expect(matches({ interrogated: 3, archived: 1 }, 'some_not_ready')).toBe(false);
     expect(matches({}, 'some_not_ready')).toBe(false);
   });
@@ -65,6 +71,15 @@ describe('matchesFileStatesFilter', () => {
     expect(matches(counts, 'some_failed')).toBe(false);
   });
 
+  it('should match files not uploaded if any upload failed or was deleted', () => {
+    expect(matches({ interrogated: 3, failed: 1 }, 'some_not_uploaded')).toBe(true);
+    expect(matches({ interrogated: 3, cancelled: 1 }, 'some_not_uploaded')).toBe(true);
+    expect(matches({ failed: 2 }, 'some_not_uploaded')).toBe(true);
+    expect(matches({ init: 1, failed_interrogation: 1 }, 'some_not_uploaded')).toBe(
+      false,
+    );
+  });
+
   it('should match no condition on the states without state counts', () => {
     const box = { id: BOX_ID, state: open, file_count: 2 };
     expect(matchesFileStatesFilter(box, undefined, 'some_in_progress')).toBe(false);
@@ -73,18 +88,22 @@ describe('matchesFileStatesFilter', () => {
 
   it('should match no condition on the states for an archived box', () => {
     const box = { id: BOX_ID, state: archived, file_count: 2 };
-    for (const filter of ['all_ready', 'some_not_ready', 'some_failed'] as const) {
+    for (const filter of [
+      'all_ready',
+      'some_not_ready',
+      'some_failed',
+      'some_not_uploaded',
+    ] as const) {
       expect(matchesFileStatesFilter(box, undefined, filter)).toBe(false);
     }
   });
 });
 
 describe('needsFileStateCounts', () => {
-  it('should need the counts only for open and locked boxes with files', () => {
-    expect(needsFileStateCounts({ state: open, file_count: 1 })).toBe(true);
-    expect(needsFileStateCounts({ state: locked, file_count: 1 })).toBe(true);
-    expect(needsFileStateCounts({ state: archived, file_count: 1 })).toBe(false);
-    expect(needsFileStateCounts({ state: open, file_count: 0 })).toBe(false);
+  it('should need the counts only for open and locked boxes', () => {
+    expect(needsFileStateCounts({ state: open })).toBe(true);
+    expect(needsFileStateCounts({ state: locked })).toBe(true);
+    expect(needsFileStateCounts({ state: archived })).toBe(false);
   });
 });
 
@@ -103,8 +122,9 @@ describe('fileStateCountsOf', () => {
     expect(fileStateCountsOf(box, undefined)).toEqual({ archived: 3 });
   });
 
-  it('should count no files of an empty box', () => {
+  it('should take the counts of a box without files from the loaded ones', () => {
     const box = { id: BOX_ID, state: open, file_count: 0 };
-    expect(fileStateCountsOf(box, undefined)).toEqual({});
+    expect(fileStateCountsOf(box, { [BOX_ID]: { failed: 2 } })).toEqual({ failed: 2 });
+    expect(fileStateCountsOf(box, {})).toBeUndefined();
   });
 });

@@ -386,10 +386,10 @@ class RDUBManagerPort(ABC):
         data upload boxes, keyed by the box ID.
 
         If `box_ids` is given, only the boxes among them are counted, else all of them.
-        Only the states that count toward a box's `file_count` are included, so each
-        box's counts add up to its `file_count`. Boxes without such file uploads and
-        states without file uploads are absent from the result. Archived boxes are
-        absent too, since all their files are archived.
+        All states are included, also `init`, `failed` and `cancelled`, which do not
+        count toward a box's `file_count`. Boxes without file uploads and states
+        without file uploads are absent from the result. Archived boxes are absent
+        too, since all their files are archived.
 
         Raises:
             OperationError: If there's a problem querying the file box service.

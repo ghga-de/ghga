@@ -82,10 +82,7 @@ class InMemBoxStatsAggregator(BoxStatsAggregatorPort):
     ) -> dict[UUID4, dict[FileUploadState, int]]:
         counts: dict[UUID4, dict[FileUploadState, int]] = {}
         async for file_upload in self._file_upload_dao.find_all(
-            filter_={
-                "box_id": {"$in": list(box_ids)},
-                "state": {"$in": list(COUNTED_UPLOAD_STATES)},
-            }
+            filter_={"box_id": {"$in": list(box_ids)}}
         ):
             box_counts = counts.setdefault(file_upload.box_id, {})
             box_counts[file_upload.state] = box_counts.get(file_upload.state, 0) + 1

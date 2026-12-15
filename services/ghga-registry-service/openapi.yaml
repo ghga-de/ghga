@@ -1194,10 +1194,10 @@ paths:
     get:
       description: Returns the number of file uploads per state for the open and locked
         upload boxes, keyed by the box ID, either for the given boxes or for all of
-        them. Only the states that count toward a box's file_count are included. Boxes
-        without such file uploads and states without file uploads are absent. Archived
-        boxes are absent as well, since all their files are archived. Requires the
-        Data Steward role.
+        them. All states are included, also init, failed and cancelled, which do not
+        count toward a box's file_count. Boxes without file uploads and states without
+        file uploads are absent. Archived boxes are absent as well, since all their
+        files are archived. Requires the Data Steward role.
       operationId: get_file_state_counts_upload_boxes_file_state_counts_get
       parameters:
       - description: The IDs of the upload boxes to count; all if none are given

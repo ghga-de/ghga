@@ -130,6 +130,13 @@ describe('UploadBoxManagerList', () => {
     ).toBeVisible();
   });
 
+  it('should warn of uploads that failed or were deleted', () => {
+    const row = screen.getByRole('row', { name: /Large Cohort/ });
+    expect(within(row).getByRole('img', { name: '15 not uploaded' })).toBeVisible();
+    const johnsRow = screen.getByRole('row', { name: /Upload Box of John/ });
+    expect(within(johnsRow).queryByRole('img', { name: /not uploaded/ })).toBeNull();
+  });
+
   it('should load the file state counts of the boxes on the page', async () => {
     // All boxes fit on one page; the service picks the ones that need counts
     const boxIds = uploadBoxes.boxes.map((box) => box.id).sort();
