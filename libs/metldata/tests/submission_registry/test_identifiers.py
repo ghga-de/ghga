@@ -53,9 +53,7 @@ class FakeAccessionRegistry:
             return f"{predecessor_to_continue}.continued"
         return "generated_study_pid"
 
-    def generate_accession(
-        self, *, class_name: str, alias: str, study_pid: str, used_accessions: set[str]
-    ) -> str:
+    def generate_accession(self, *, class_name: str, alias: str, study_pid: str) -> str:
         """Generate the accession of a resource of the specified class in a study."""
         if self.is_study_class(class_name):
             return study_pid
@@ -240,11 +238,16 @@ def test_existing_dataset_pid_not_drawn_again(
     monkeypatch: pytest.MonkeyPatch,
 ):
     """A new dataset never gets the PID of a dataset already in the map, even when
-    the random draw hits it.
+    the random draw hits it, since its random block is in the store.
     """
     draws = iter(["K7Q", "M2X"])
     monkeypatch.setattr(
         accession_registry_utils, "generate_random_block", lambda *_: next(draws)
+    )
+    accession_store = AccessionStore(config=config_sub_fixture)
+    accession_store.save(year="26", random_block="ABC")
+    accession_store.save_dataset_random_block(
+        year="26", study_random_block="ABC", dataset_random_block="K7Q"
     )
     anchor_points_by_target = {
         "Study": AnchorPoint(
@@ -265,8 +268,7 @@ def test_existing_dataset_pid_not_drawn_again(
             "dataset_anchor": {"DS_A": "GHGA.26.ABC.1.DS.K7Q"},
         },
         accession_registry=AccessionRegistry(
-            config=config_sub_fixture,
-            accession_store=AccessionStore(config=config_sub_fixture),
+            config=config_sub_fixture, accession_store=accession_store
         ),
         anchor_points_by_target=anchor_points_by_target,
     )

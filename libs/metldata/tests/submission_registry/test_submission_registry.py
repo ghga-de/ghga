@@ -419,6 +419,43 @@ def test_supersede_continues_lineage(
     assert accession_store.get_random_blocks(year=year) == {random_block}
 
 
+def test_supersede_draws_dataset_pids_unique_in_lineage(
+    config_sub_fixture: SubmissionConfig,  # noqa: F811
+    file_system_event_fixture: FileSystemEventFixture,  # noqa: F811
+):
+    """A submission continuing a lineage gets dataset PIDs whose random blocks no
+    earlier version holds, and the store holds those of both versions under the
+    study's random block.
+    """
+    submission_store, accession_store, submission_registry = build_submission_registry(
+        config=config_sub_fixture, event_fixture=file_system_event_fixture
+    )
+    predecessor = submit_completed(submission_registry)
+    _, year, random_block, _ = predecessor.split(".")
+    (predecessor_block,) = accession_store.get_dataset_random_blocks(
+        year=year, study_random_block=random_block
+    )
+    submission_id = submission_registry.init_submission(
+        header=models.SubmissionHeader(title="successor")
+    )
+
+    submission_registry.upsert_submission_content(
+        submission_id=submission_id,
+        content=VALID_MINIMAL_METADATA_WITH_STUDY_EXAMPLES[1],
+        supersedes=[predecessor],
+        predecessor_to_continue=predecessor,
+    )
+
+    successor = submission_store.get_by_id(submission_id)
+    successor_dataset_pid = successor.accession_map["datasets"]["test_dataset"]
+    successor_block = successor_dataset_pid.rsplit(".", 1)[1]
+    assert successor_dataset_pid.startswith(predecessor.removesuffix(".1") + ".2.DS.")
+    assert successor_block != predecessor_block
+    assert accession_store.get_dataset_random_blocks(
+        year=year, study_random_block=random_block
+    ) == {predecessor_block, successor_block}
+
+
 def test_supersede_refused_writes_nothing(
     config_sub_fixture: SubmissionConfig,  # noqa: F811
     file_system_event_fixture: FileSystemEventFixture,  # noqa: F811

@@ -72,13 +72,12 @@ def get_accession(
     alias: str,
     params: SubmissionParams,
     study_pid: str,
-    used_accessions: set[str],
 ) -> str:
     """Get the accession of the resource with the given alias, in the class under
     the given anchor.
 
     The accession in the existing map is kept. An alias without one gets a new
-    accession from the accession registry, which is added to `used_accessions`.
+    accession from the accession registry.
 
     Raises:
         AccessionGenerationError: If the accession registry finds no unused accession.
@@ -92,16 +91,9 @@ def get_accession(
     class_name = lookup_class_by_anchor_point(
         root_slot=anchor, target_by_anchor_point=params.target_by_anchor_point
     )
-    accession = params.accession_registry.generate_accession(
-        class_name=class_name,
-        alias=alias,
-        study_pid=study_pid,
-        used_accessions=used_accessions,
+    return params.accession_registry.generate_accession(
+        class_name=class_name, alias=alias, study_pid=study_pid
     )
-
-    used_accessions.add(accession)
-
-    return accession
 
 
 def get_aliases_for_resources(
@@ -223,12 +215,6 @@ def generate_accession_map(
         predecessor_to_continue=predecessor_to_continue,
     )
 
-    existing_accessions = {
-        accession
-        for accessions_by_alias in existing_accession_map.values()
-        for accession in accessions_by_alias.values()
-    }
-
     pid_anchors = get_pid_anchors(
         accession_registry=accession_registry,
         anchor_points_by_target=anchor_points_by_target,
@@ -237,11 +223,7 @@ def generate_accession_map(
     accession_map = {
         anchor: {
             alias: get_accession(
-                anchor=anchor,
-                alias=alias,
-                params=params,
-                study_pid=study_pid,
-                used_accessions=existing_accessions,
+                anchor=anchor, alias=alias, params=params, study_pid=study_pid
             )
             for alias in get_aliases_for_resources(
                 resources=resources,
