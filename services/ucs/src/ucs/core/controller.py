@@ -1791,20 +1791,21 @@ class UploadController(UploadControllerPort):
                 exc_info=True,
             )
 
-        # Fetch all FileUploads for this storage alias that still have data in the inbox
-        #  bucket ('init', 'inbox', or 'failed_interrogation')
-        uploads_in_inbox_bucket = [
-            upload
-            async for upload in self._file_upload_dao.find_all(
-                filter_={
-                    "storage_alias": storage_alias,
-                    "state": {"$in": ["init", "inbox", "failed_interrogation"]},
-                }
-            )
-        ]
-
-        # Get just the 'init', i.e. ongoing, uploads from that list
-        ongoing_uploads = [x for x in uploads_in_inbox_bucket if x.state == "init"]
+        # Stream the FileUploads for this storage alias that still have data in the
+        #  inbox bucket ('init', 'inbox', or 'failed_interrogation'). Only their object
+        #  IDs are kept, except for ongoing uploads, for which we need the full object
+        #  in order to pass to the relevant core method. Goal is less mem usage.
+        known_object_ids: set[str] = set()
+        ongoing_uploads: list[FileUpload] = []
+        async for upload in self._file_upload_dao.find_all(
+            filter_={
+                "storage_alias": storage_alias,
+                "state": {"$in": ["init", "inbox", "failed_interrogation"]},
+            }
+        ):
+            known_object_ids.add(str(upload.object_id))
+            if upload.state == "init":
+                ongoing_uploads.append(upload)
 
         # Determine which of the ongoing uploads have been dormant since the cutoff time
         stale_uploads = await self._find_stale_uploads(
@@ -1816,9 +1817,6 @@ class UploadController(UploadControllerPort):
             await self._cancel_stale_file_upload(
                 upload=upload, storage_alias=storage_alias
             )
-
-        # Cast to str because S3 returns the object IDs as strings
-        known_object_ids = {str(x.object_id) for x in uploads_in_inbox_bucket}
 
         # Orphaned S3 uploads have no FileUpload with data in the inbox bucket. Not
         #  just 'init' FileUploads count, because an upload that completes after S3 was
