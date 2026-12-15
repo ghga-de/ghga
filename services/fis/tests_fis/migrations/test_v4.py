@@ -66,8 +66,8 @@ def make_report(*, storage_alias: str, passed: bool) -> dict[str, Any]:
 
 async def test_v4_migration(mongodb: MongoDbFixture):
     """Test that the V4 migration records the object of every successful report in
-    the object ledger, keeps a record that is already there, and that reversing it
-    drops the ledger.
+    the object ledger, keeps a record that is already there, and that migrating back
+    to version 3 is refused.
     """
     config = get_config(sources=[mongodb.config])
     db = mongodb.client[config.db_name]
@@ -107,9 +107,9 @@ async def test_v4_migration(mongodb: MongoDbFixture):
     )
     assert reports_collection.count_documents({}) == 3
 
-    # Migrate back to version 3
-    await run_db_migrations(config=config, target_version=3)
+    # Migrating back to version 3 is refused
+    with pytest.raises(RuntimeError, match="doesn't subclass `Reversible`"):
+        await run_db_migrations(config=config, target_version=3)
 
-    # The ledger is gone, and the reports are untouched
-    assert "objectLedger" not in db.list_collection_names()
-    assert reports_collection.count_documents({}) == 3
+    # The refusal leaves the ledger as it was
+    assert ledger_collection.count_documents({}) == 2

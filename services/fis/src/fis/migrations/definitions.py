@@ -172,12 +172,13 @@ class V3Migration(MigrationDefinition, Reversible):
             )
 
 
-class V4Migration(MigrationDefinition, Reversible):
+class V4Migration(MigrationDefinition):
     """Create the `objectLedger` collection with a record for each object that FIS
     accepted in a success report.
 
     The ledger then holds every accepted object, which the cleanup of the
-    interrogation bucket needs. Reversing it drops the collection.
+    interrogation bucket needs. The migration is not reversible, since claims and
+    deletions after it write records and flags that the reports cannot restore.
     """
 
     version = 4
@@ -199,7 +200,3 @@ class V4Migration(MigrationDefinition, Reversible):
             await ledger_collection.update_one(
                 {"_id": record["_id"]}, {"$setOnInsert": record}, upsert=True
             )
-
-    async def unapply(self):
-        """Reverse the migration."""
-        await self._db[OBJECT_LEDGER].drop()
