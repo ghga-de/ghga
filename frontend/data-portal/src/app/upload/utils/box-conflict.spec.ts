@@ -138,7 +138,7 @@ describe('describeIncompleteOrFailedConflict', () => {
     ).toBe(
       'Locking failed because 1 file failed re-encryption' +
         ' and 2 file uploads failed or were deleted.' +
-        ' The box details show which files are affected.',
+        ' The file list shows which files are affected.',
     );
   });
 
@@ -169,7 +169,7 @@ describe('describeIncompleteOrFailedConflict', () => {
       'Locking failed because there are still 2 incomplete file uploads,' +
         ' 1 file that failed re-encryption' +
         ' and 2 file uploads that failed or were deleted.' +
-        ' The box details show which files are affected.',
+        ' The file list shows which files are affected.',
     );
   });
 });

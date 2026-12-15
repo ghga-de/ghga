@@ -871,7 +871,7 @@ describe('UploadBoxManagerDetail', () => {
               title: 'Failed or deleted uploads detected!',
               message:
                 'Locking failed because 1 file upload failed or was deleted. ' +
-                'The box details show which files are affected. ' +
+                'The file list shows which files are affected. ' +
                 'Do you want to lock the box anyway?',
             }),
           }),

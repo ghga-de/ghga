@@ -98,9 +98,11 @@ export function describeIncompleteOrFailedConflict(
   action: BoxConflictAction,
 ): string {
   const reason = `${action} failed because ${describeUnsettledFiles(conflict)}.`;
-  return conflict.notUploaded.length
-    ? `${reason} The box details show which files are affected.`
-    : reason;
+  if (!conflict.notUploaded.length) return reason;
+  // Submitters start from their list of boxes, where the files are not in view
+  const where =
+    action === 'Submission' ? 'The box details show' : 'The file list shows';
+  return `${reason} ${where} which files are affected.`;
 }
 
 /**
