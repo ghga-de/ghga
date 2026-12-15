@@ -19,6 +19,7 @@ import logging
 from functools import partial
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
+from uuid import uuid4
 
 import pytest
 
@@ -206,9 +207,11 @@ async def test_upload_inbox_dummy_file_error(caplog):
 
 @pytest.mark.asyncio
 async def test_check_report_accepts_a_passed_report():
-    """A passed report from DHFS means the file was processed."""
+    """A passed report under the issued object ID means the file was processed."""
     submit_report = AsyncMock()
-    await submit_report(report=MagicMock(passed=True))
+    await submit_report(
+        report=MagicMock(passed=True, object_id=INTERROGATION_OBJECT_ID)
+    )
     _check_report(submit_report)
 
 
@@ -217,14 +220,17 @@ async def test_check_report_accepts_a_passed_report():
     [
         (None, "could not process the file conclusively"),
         (MagicMock(passed=False, reason="Checksum mismatch"), "Checksum mismatch"),
+        (MagicMock(passed=True, object_id=uuid4()), "not the issued ID"),
     ],
-    ids=["inconclusive", "failed"],
+    ids=["inconclusive", "failed", "other_object_id"],
 )
 @pytest.mark.asyncio
 async def test_check_report_raises_unless_passed(
     report: MagicMock | None, message: str
 ):
-    """No report, or a failed one, must fail the verification with the reason."""
+    """No report, a failed one, or one under another object ID than the issued one
+    must fail the verification with the reason.
+    """
     submit_report = AsyncMock()
     if report:
         await submit_report(report=report)
