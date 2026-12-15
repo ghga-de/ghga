@@ -205,7 +205,7 @@ apiBasePath: /auth-ext/
 serviceName: auth-service
 serviceInstanceId:
   fromPodName: false
-otelExcludedUrls: /health$
+otelExcludedUrls: "://[^/]+/health$"
 otelResource:
   podName: true
 configMap:
@@ -262,7 +262,8 @@ authorizationPolicy:
     - methods:
       - GET
       paths:
-      - "/download-access/grants"
+      - /download-access/grants
+      - /download-access/users/{*}/ivas/{*}
     - methods:
       - DELETE
       paths:

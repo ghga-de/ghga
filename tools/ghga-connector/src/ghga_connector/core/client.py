@@ -28,6 +28,41 @@ from ghga_service_commons.transports import (
 )
 
 
+class OpenUploadLimitReached(Exception):
+    """The Upload API refused a new upload: the box holds the most open uploads it
+    accepts.
+    """
+
+
+class OpenUploadLimitTransport(httpx2.AsyncBaseTransport):
+    """Turns the Upload API's `tooManyOpenUploads` answer into `OpenUploadLimitReached`.
+
+    It sits below the retry transport, which retries every 429 but should not retry this one.
+    Only an upload that ends frees room, so retries would only delay the batch's wait for room.
+    """
+
+    def __init__(self, transport: httpx2.AsyncBaseTransport):
+        self._transport = transport
+
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        """Raise `OpenUploadLimitReached` when that limit has been reached server side."""
+        response = await self._transport.handle_async_request(request)
+        if request.method == "POST" and response.status_code == 429:
+            await response.aread()
+            try:
+                exception_id = response.json().get("exception_id")
+            except (ValueError, AttributeError):
+                exception_id = None
+            if exception_id == "tooManyOpenUploads":
+                await response.aclose()
+                raise OpenUploadLimitReached()
+        return response
+
+    async def aclose(self) -> None:
+        """Close the wrapped transport."""
+        await self._transport.aclose()
+
+
 @asynccontextmanager
 async def async_client(*, purpose: Literal["upload", "download"]):
     """Yields a context manager async httpx2 client and closes it afterward.
@@ -46,8 +81,12 @@ async def async_client(*, purpose: Literal["upload", "download"]):
         max_keepalive_connections=max_concurrent_parts + POOL_HEADROOM,
         keepalive_expiry=KEEPALIVE_EXPIRY,
     )
+    make_base = default_base_transport_factory(limits=limits)
     routes = client_routes(
-        config, make_base_transport=default_base_transport_factory(limits=limits)
+        config,
+        make_base_transport=lambda proxy_url: OpenUploadLimitTransport(
+            make_base(proxy_url)
+        ),
     )
     async with httpx2.AsyncClient(timeout=TIMEOUT, **routes) as client:
         attach_correlation_id_to_requests(client)

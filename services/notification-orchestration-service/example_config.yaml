@@ -1,6 +1,8 @@
 access_request_topic: access_request_events
 auth_topic: auth
 central_data_stewardship_email: test@test.abc
+contact_email_code_topic: contact-email-codes
+contact_email_code_type: contact_email_code
 db_name: notification-orchestration
 db_version_collection: nosDbVersions
 email_notification_type: email_notification
@@ -32,6 +34,7 @@ migration_wait_sec: 10
 mongo_dsn: '**********'
 mongo_timeout: null
 notification_topic: notification_events
+notify_dac_on_access_request: false
 otel_trace_sampling_rate: 1.0
 portal_url: https://data.ghga.de/
 second_factor_recreated_type: second_factor_recreated

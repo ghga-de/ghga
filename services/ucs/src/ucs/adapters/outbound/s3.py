@@ -139,9 +139,11 @@ class S3Client(S3ClientPort):
     ) -> str:
         """Get a pre-signed URL to upload a specific part of a multipart upload.
 
+        Checking if an upload exists is skipped here.
+        A part for an upload that S3 no longer has is rejected by S3 itself.
+
         Raises:
             `UnknownStorageAliasError` if the storage alias is not known.
-            `S3UploadNotFoundError` if the multipart upload can't be found in S3.
             `BucketNotFoundError` if the configured bucket does not exist in S3.
             `S3OperationError` if S3 returns any other unexpected error.
         """
@@ -156,20 +158,13 @@ class S3Client(S3ClientPort):
         with handle_bucket_and_general_s3_errors(
             op_name="get_part_upload_url", bucket_id=file_upload.bucket_id, extra=extra
         ):
-            try:
-                return await object_storage.get_part_upload_url(
-                    upload_id=file_upload.s3_upload_id,
-                    bucket_id=file_upload.bucket_id,
-                    object_id=str(file_upload.object_id),
-                    part_number=part_no,
-                )
-            except object_storage.MultiPartUploadNotFoundError as err:
-                error = self.S3UploadNotFoundError(
-                    s3_upload_id=file_upload.s3_upload_id,
-                    bucket_id=file_upload.bucket_id,
-                )
-                log.error(error, extra=extra)
-                raise error from err
+            return await object_storage.get_part_upload_url(
+                upload_id=file_upload.s3_upload_id,
+                bucket_id=file_upload.bucket_id,
+                object_id=str(file_upload.object_id),
+                part_number=part_no,
+                verify_upload=False,
+            )
 
     async def complete_multipart_upload(self, *, file_upload: FileUpload) -> None:
         """Instruct S3 to assemble all uploaded parts into the final object.

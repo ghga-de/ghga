@@ -30,6 +30,22 @@ log = logging.getLogger(__name__)
 DEPOSIT_PATH = "/secrets"
 DELETION_PATH = "/secrets/{secret_id}"
 
+# Response exception_ids that mean the envelope or secret are unusable
+REJECTION_CAUSES = frozenset({"decryptionError", "decodingError"})
+
+
+def _rejection_cause(response: httpx2.Response) -> str | None:
+    """Return the EKSS `exception_id` if it is one of REJECTION_CAUSES."""
+    try:
+        exception_id = response.json().get("exception_id")
+    except Exception:
+        return None
+    return (
+        exception_id
+        if isinstance(exception_id, str) and exception_id in REJECTION_CAUSES
+        else None
+    )
+
 
 class SecretsClientConfig(BaseSettings):
     """Configuration required for interfacing with the Secrets API"""
@@ -82,10 +98,13 @@ class SecretsClient(SecretsClientPort):
             )
             raise self.SecretsApiError() from err
 
-        if response.status_code != 201:
+        status_code = response.status_code
+        if 400 <= status_code < 500 and (cause := _rejection_cause(response)):
+            raise self.SecretRejectedError(exception_id=cause)
+        if status_code != 201:
             log.error(
                 "Received status code %i while trying to deposit secret.",
-                response.status_code,
+                status_code,
             )
             raise self.SecretsApiError()
 

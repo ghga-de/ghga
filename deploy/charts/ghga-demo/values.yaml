@@ -91,8 +91,8 @@ minio:
   # is still fine: renovate.json5's allowedVersions pins the tag to "latest", so a bump
   # here only ever moves the digest, and every such bump runs through the testbed like
   # any other change before it merges.
-  image: cgr.dev/chainguard/minio:latest@sha256:548147b5fc95a67e3e45285dff7e0e50326c3eb1977c6218039461771156c5e7
-  mcImage: cgr.dev/chainguard/minio-client:latest@sha256:328ad584835c07ff4b28418aa54d9d9a83893b86bc543436c910359cca76ce19
+  image: cgr.dev/chainguard/minio:latest@sha256:a5d54a78afeaed84a5e8b58e68bb19257945156cecf1ed3bf463e9301a514ac4
+  mcImage: cgr.dev/chainguard/minio-client:latest@sha256:2af66a1a935a66ef8d43fbe544fe0eaf3602599b22d34a7dd00ace3826bfd5a7
   rootUser: demo-access-key
   rootPassword: demo-secret-key
   # The S3 API is published on a node port, which kind maps to the host's 9000
@@ -219,6 +219,7 @@ auth-adapter:
       - /api/fis/legacy/*
       - /api/dlqs/*
       - /api/fis/storages/*
+      - /api/fis/rpc/storages/*
       - /api/ucs/boxes/*
     kafka_servers: ["ghga-kafka:9092"]
     service_instance_id: "1"
@@ -918,7 +919,7 @@ dhfs-secondary:
     interrogation_bucket_id: hub2-interrogations
 
 dlqs-consumer:
-  serviceName: dlqs
+  serviceName: dlqs-consumer
   enabled: true
   nameOverride: dlqs-consumer
   executableArgs:

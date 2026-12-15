@@ -65,6 +65,10 @@ We avoid adding complex backend logic to mocks to prevent duplicating server beh
 The same mock layer also serves the Playwright tests, so this decision shapes what those tests are able to prove.
 See [Automated tests](#automated-tests) for the consequences.
 
+The institution search is mocked too, and returns the same three organizations for every query.
+To try it against the real ROR API, set `USE_REAL_ROR` in `src/mocks/data.ts` to `true` while you test by hand.
+A unit test fails while the switch is on, so that it is not committed that way.
+
 ### The four modes
 
 The API and the authentication are two independent switches, giving four modes:

@@ -528,6 +528,11 @@ async def test_get_file_part_upload_url_endpoint_auth(
     response = await rest_client.get(url, headers=good_token_header)
     assert response.status_code == 200
 
+    # Make sure the core got the box ID so it can check the file belongs to the box
+    core_mock.get_part_upload_url.assert_awaited_once_with(
+        box_id=TEST_BOX_ID, file_id=TEST_FILE_ID, part_no=1
+    )
+
     # Make sure the core's refresh_upload_activity() method was called
     core_mock.refresh_upload_activity.assert_awaited_with(file_id=TEST_FILE_ID)
 

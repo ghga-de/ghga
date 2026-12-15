@@ -179,7 +179,7 @@ apiBasePath: /metldata/
 serviceName: metldata
 serviceInstanceId:
   fromPodName: false
-otelExcludedUrls: /health$
+otelExcludedUrls: "://[^/]+/health$"
 otelResource:
   podName: true
 configMap:
@@ -196,6 +196,8 @@ config:
   primary_artifact_name: embedded_public
   primary_dataset_name: EmbeddedDataset
   service_instance_id: 'rest.1'
+  enable_opentelemetry: false
+  kafka_compression_type: zstd
   publishable_artifacts:
   - "added_accessions"
 configPrefix: metldata

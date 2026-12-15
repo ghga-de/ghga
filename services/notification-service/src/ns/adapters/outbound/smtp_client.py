@@ -21,7 +21,15 @@ import ssl
 from collections.abc import Generator
 from contextlib import contextmanager
 from email.message import EmailMessage
-from smtplib import SMTP, SMTPAuthenticationError, SMTPException
+from smtplib import (
+    SMTP,
+    SMTPAuthenticationError,
+    SMTPException,
+    SMTPNotSupportedError,
+    SMTPRecipientsRefused,
+    SMTPResponseException,
+    SMTPServerDisconnected,
+)
 
 from pydantic import BaseModel, Field, PositiveFloat, SecretStr
 from pydantic_settings import BaseSettings
@@ -74,18 +82,21 @@ class SmtpClient(SmtpClientPort):
 
         try:
             log.debug("Attempting to establish SMTP connection (timeout=%s).", timeout)
-            with (
+            server = (
                 SMTP(self._config.smtp_host, self._config.smtp_port, timeout=timeout)
                 if timeout
-                else SMTP(self._config.smtp_host, self._config.smtp_port) as server
-            ):
-                log.debug("STMP connection successfully established.")
-                yield server
+                else SMTP(self._config.smtp_host, self._config.smtp_port)
+            )
         except OSError as err:
             # TimeoutError is a subclass of OSError, but a blocked port can result
             # in a generic OSError without exhausting smtp_timeout
             log.error("Failed to establish SMTP connection.", exc_info=True)
             raise self.ConnectionAttemptError() from err
+        # Errors while sending stay out of the except clause above: SMTPException is
+        # an OSError too, and they are no connection errors
+        with server:
+            log.debug("STMP connection successfully established.")
+            yield server
 
     def send_email_message(self, message: EmailMessage):
         """Send an email message.
@@ -123,6 +134,26 @@ class SmtpClient(SmtpClientPort):
                 log.debug("NOOP successful, sending email.")
                 server.send_message(msg=message)
         except SMTPException as exc:
-            error = self.GeneralSmtpException(error_info=exc.args[0])
-            log.error(error, exc_info=True)
-            raise error from exc
+            error = self.GeneralSmtpException(error_info=_describe_smtp_error(exc))
+            log.error(error)
+            # Without the cause, no traceback shows the addresses it holds
+            raise error from None
+
+
+def _describe_smtp_error(exc: SMTPException) -> str:
+    """Describe an SMTP error by its class and SMTP codes, leaving out its text.
+
+    The text of an SMTP error may contain email addresses: the refused recipients,
+    or the address a server echoes in its reply. The description goes into the log
+    and into the dead letter queue, which must not keep them.
+    """
+    name = type(exc).__name__
+    if isinstance(exc, SMTPRecipientsRefused):
+        codes = sorted({code for code, _ in exc.recipients.values()})
+        return f"{name} ({len(exc.recipients)} recipients, SMTP codes {codes})"
+    if isinstance(exc, SMTPResponseException):
+        return f"{name} (SMTP code {exc.smtp_code})"
+    if isinstance(exc, SMTPNotSupportedError | SMTPServerDisconnected):
+        # smtplib writes these texts itself, and the one for SMTPUTF8 names the cause
+        return f"{name}: {exc}"
+    return name

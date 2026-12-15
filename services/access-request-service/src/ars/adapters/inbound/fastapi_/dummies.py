@@ -22,15 +22,20 @@ from typing import Annotated
 
 from fastapi import Depends
 
+from ars.ports.inbound.contact_emails import ContactEmailRegistryPort
 from ars.ports.inbound.repository import AccessRequestRepositoryPort
 from ghga_service_commons.api.di import DependencyDummy
 from ghga_service_commons.auth.context import AuthContextProtocol
 from ghga_service_commons.auth.ghga import AuthContext
 
 access_request_repo_port = DependencyDummy("access_request_repo_port")
+contact_email_registry_port = DependencyDummy("contact_email_registry_port")
 auth_provider = DependencyDummy("auth_provider")
 
 AccessRequestRepoDummy = Annotated[
     AccessRequestRepositoryPort, Depends(access_request_repo_port)
+]
+ContactEmailRegistryDummy = Annotated[
+    ContactEmailRegistryPort, Depends(contact_email_registry_port)
 ]
 AuthProviderDummy = Annotated[AuthContextProtocol[AuthContext], Depends(auth_provider)]

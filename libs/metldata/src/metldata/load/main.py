@@ -19,6 +19,7 @@
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
+import fastapi
 from fastapi import FastAPI
 
 from ghga_service_commons.api import configure_app
@@ -31,7 +32,10 @@ from metldata.load.config import ArtifactLoaderAPIConfig
 @asynccontextmanager
 async def get_app(config: ArtifactLoaderAPIConfig) -> AsyncGenerator[FastAPI]:
     """Get the FastAPI app for loading artifacts. Performs dependency injection."""
-    app = FastAPI(
+    # When using OpenTelemetry, FastAPI is replaced with an instrumented version on the
+    # module level. Instantiating directly from the imported `FastAPI` would create an
+    # uninstrumented version based on the original class
+    app = fastapi.FastAPI(
         title="Artifacts Loader",
         description="Load artifacts into services for querying via user-accessible API.",
     )

@@ -16,6 +16,7 @@
 """Config Parameter Modeling and Parsing"""
 
 from hexkit.config import config_from_yaml
+from hexkit.opentelemetry import OpenTelemetryConfig
 from metldata.accession_registry.config import Config as AccessionRegistryConfig
 from metldata.artifacts_rest.config import ArtifactsRestConfig
 from metldata.load.config import ArtifactLoaderAPIConfig
@@ -28,7 +29,7 @@ class SubmissionConfig(AccessionRegistryConfig, SubmissionRegistryConfig):
 
 
 @config_from_yaml(prefix="metldata")
-class Config(ArtifactLoaderAPIConfig, ArtifactsRestConfig):
+class Config(ArtifactLoaderAPIConfig, ArtifactsRestConfig, OpenTelemetryConfig):
     """Config parameters and their defaults."""
 
     service_name: str = "metldata"

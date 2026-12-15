@@ -129,6 +129,42 @@ async def test_grant_download_access(full_client: FullClient):
     assert response.json() == {"DS0815": validity["valid_until"]}
 
 
+async def test_get_user_iva(full_client: FullClient):
+    """Test that the IVA of a user is returned with type and value only."""
+    now = now_utc_ms_prec()
+    iva = Iva(
+        id=SOME_IVA_ID,
+        user_id=ID_OF_JOHN,
+        value=PHONE_OF_JOHN,
+        type=IvaType.PHONE,
+        state=IvaState.CODE_CREATED,
+        verification_code_hash="secret-hash",
+        created=now,
+        changed=now,
+    )
+    iva_dao = MockIvaDao([iva])
+    full_client.app.dependency_overrides[get_iva_dao] = lambda: iva_dao
+
+    response = await full_client.get(
+        f"/download-access/users/{ID_OF_JOHN}/ivas/{SOME_IVA_ID}"
+    )
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json() == {"type": "Phone", "value": PHONE_OF_JOHN}
+
+    # the IVA of another user is not found, with the detail that ARS relies on
+    response = await full_client.get(
+        f"/download-access/users/{ID_OF_JANE}/ivas/{SOME_IVA_ID}"
+    )
+    assert response.status_code == status.HTTP_404_NOT_FOUND
+    assert response.json() == {"detail": "The IVA was not found."}
+
+    # an unknown IVA is not found
+    response = await full_client.get(
+        f"/download-access/users/{ID_OF_JOHN}/ivas/{uuid4()}"
+    )
+    assert response.status_code == status.HTTP_404_NOT_FOUND
+
+
 async def test_grant_download_access_with_unverified_iva(full_client: FullClient):
     """Test granting access to a dataset when the IVA is not yet verified."""
     user_dao = MockUserDao()

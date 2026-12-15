@@ -23,6 +23,10 @@ rts_url: /api/rts
 wps_url: /api/wps
 wkvs_url: null
 
+# the ROR API that suggests institutions, queried by the browser
+ror_url: https://api.ror.org/v2
+ror_client_id: null
+
 ribbon_text: 'Staging v$v'
 max_facet_options: 7
 access_upfront_max_days: 180

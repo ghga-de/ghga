@@ -101,6 +101,20 @@ class ConnectorFixture:
         write_keyfile(self.config.user_public_key_path, public_key, "public")
         write_keyfile(self.config.user_private_key_path, private_key, "private")
 
+    @property
+    def private_key_options(self) -> list[str]:
+        """CLI options pointing the connector at the stored private key."""
+        return ["--my-private-key-path", str(self.config.user_private_key_path)]
+
+    @property
+    def key_options(self) -> list[str]:
+        """CLI options pointing the connector at both stored key files."""
+        return [
+            "--my-public-key-path",
+            str(self.config.user_public_key_path),
+            *self.private_key_options,
+        ]
+
 
 @fixture(name="connector", scope="session")
 def connector_fixture(config: Config) -> Generator[ConnectorFixture]:

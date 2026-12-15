@@ -15,6 +15,7 @@
 
 """Unit tests for the secrets client."""
 
+import logging
 from collections.abc import AsyncGenerator
 
 import httpx2
@@ -92,6 +93,70 @@ async def test_deposition_errors(ekss: EkssApiMock, client: SecretsClient):
 
     with pytest.raises(SecretsClient.SecretsApiError):
         await client.deposit_secret(secret=SECRET_BYTES)
+
+
+@pytest.mark.parametrize(
+    "status_code, exception_id",
+    [(403, "decryptionError"), (422, "decodingError")],
+)
+async def test_deposition_rejected(
+    ekss: EkssApiMock,
+    client: SecretsClient,
+    caplog: pytest.LogCaptureFixture,
+    status_code: int,
+    exception_id: str,
+):
+    """Test that an unusable secret raises SecretRejectedError and logs nothing,
+    as the route logs the rejection
+    """
+    description = "Free text from EKSS"
+    ekss.on_deposit_secret = respond(
+        status_code,
+        json={"exception_id": exception_id, "description": description, "data": {}},
+    )
+
+    with (
+        caplog.at_level(logging.ERROR, logger="fis.adapters.outbound.secrets"),
+        pytest.raises(SecretsClient.SecretRejectedError) as exc_info,
+    ):
+        await client.deposit_secret(secret=SECRET_BYTES)
+
+    assert exc_info.value.exception_id == exception_id
+    assert not caplog.records
+
+
+@pytest.mark.parametrize(
+    "status_code, body",
+    [
+        (401, None),
+        (404, {"detail": "Not Found"}),
+        (422, {"detail": [{"msg": "String should have at least 10 characters"}]}),
+        (403, {"exception_id": "secretInsertionError"}),
+        (403, {"exception_id": {"nested": "decryptionError"}}),
+        (403, ["decryptionError"]),
+    ],
+    ids=["no_body", "not_found", "validation", "other_id", "id_not_str", "list"],
+)
+async def test_deposition_other_client_errors(
+    ekss: EkssApiMock, client: SecretsClient, status_code: int, body: object
+):
+    """Test that any other 4xx raises a plain SecretsApiError"""
+    ekss.on_deposit_secret = respond(status_code, json=body)
+
+    with pytest.raises(SecretsClient.SecretsApiError) as exc_info:
+        await client.deposit_secret(secret=SECRET_BYTES)
+
+    assert not isinstance(exc_info.value, SecretsClient.SecretRejectedError)
+
+
+async def test_deposition_rejected_bad_json(ekss: EkssApiMock, client: SecretsClient):
+    """Test that a 4xx without a JSON body raises a plain SecretsApiError"""
+    ekss.on_deposit_secret = bad_json(403)
+
+    with pytest.raises(SecretsClient.SecretsApiError) as exc_info:
+        await client.deposit_secret(secret=SECRET_BYTES)
+
+    assert not isinstance(exc_info.value, SecretsClient.SecretRejectedError)
 
 
 async def test_happy_deletion(ekss: EkssApiMock, client: SecretsClient):

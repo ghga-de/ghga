@@ -102,7 +102,7 @@ def test_collapsing_surfaces_the_most_significant_error():
 def test_lone_uncategorized_error_becomes_a_retry():
     """An error the pipeline does not model schedules a retry rather than escaping.
 
-    Raised as-is it would match no handler and abandon the rest of the batch. DHFS
+    Raised as-is it would match no handler and end the round early. DHFS
     cannot conclude the file is bad from a failure it does not recognise, so the
     attempt is treated as inconclusive - the same call the crypto stages already make.
     """
@@ -115,14 +115,15 @@ def test_lone_uncategorized_error_becomes_a_retry():
 
 
 def test_cancellation_is_not_downgraded_to_a_retry():
-    """A cancelled batch must not be reported as a file that merely needs retrying.
+    """A cancelled interrogation must not be reported as a file that merely needs
+    retrying.
 
     Such a group is a `BaseExceptionGroup`, which is deliberately not caught.
     """
     with pytest.raises(BaseExceptionGroup) as exc_info:
         with _collapsing_error_groups():
             raise BaseExceptionGroup(
-                "batch cancelled", [INCONCLUSIVE, asyncio.CancelledError()]
+                "interrogation cancelled", [INCONCLUSIVE, asyncio.CancelledError()]
             )
 
     # The group passed straight through instead of collapsing to INCONCLUSIVE

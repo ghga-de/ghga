@@ -49,8 +49,9 @@ def get_openapi_schema(app: FastAPI, config: ApiConfigBase) -> dict[str, Any]:
 
 def get_configured_app(*, config: ApiConfigBase) -> FastAPI:
     """Create and configure a FastAPI application."""
-    # The OpenTelemetry setup replaces `fastapi.FastAPI` after this module bound
-    # `FastAPI`, so look the class up here to get the instrumented one.
+    # When using OpenTelemetry, FastAPI is replaced with an instrumented version on the
+    # module level. Instantiating directly from the imported `FastAPI` would create an
+    # uninstrumented version based on the original class
     app = fastapi.FastAPI()
     app.include_router(router)
     configure_app(app, config=config)

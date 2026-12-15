@@ -468,11 +468,6 @@ def check_email_sent_to(
     Wait for an e-mail to be received by the mail server. If it does not appear
     within the given timeout (in seconds), an AssertionError is raised.
     """
-    notification_type = notification_type.lower().replace(" ", "_")
-    url = f"{fixtures.config.mail_url}/api/v1/search"
-    slept: float = 0
-    subject = EXPECTED_NOTIFICATIONS.get(notification_type)
-    assert subject, f"Undefined notification type: {notification_type}"
     if "(" in full_name:
         full_name, note = full_name.split("(", 1)
         full_name, note = full_name.rstrip(), note.rstrip(")")
@@ -481,6 +476,29 @@ def check_email_sent_to(
     email = fixtures.auth.get_email(full_name)
     if "new email" in note:
         email = email.replace("@home", "@new-home")
+    return wait_for_email(
+        notification_type, email, fixtures, timeout=timeout, interval=interval
+    )
+
+
+def wait_for_email(
+    notification_type: str,
+    email: str,
+    fixtures: JointFixture,
+    timeout: float = 15,
+    interval: float = 0.1,
+) -> Notification:
+    """Wait for an e-mail of the given type to the given address, and take it.
+
+    The oldest such e-mail is deleted from the mail server, so the next check of the
+    same type sees only later ones. If it does not appear within the given timeout (in
+    seconds), an AssertionError is raised.
+    """
+    notification_type = notification_type.lower().replace(" ", "_")
+    url = f"{fixtures.config.mail_url}/api/v1/search"
+    slept: float = 0
+    subject = EXPECTED_NOTIFICATIONS.get(notification_type)
+    assert subject, f"Undefined notification type: {notification_type}"
     while slept < timeout:
         response = fixtures.http.get(
             url,
@@ -490,23 +508,71 @@ def check_email_sent_to(
         )  # not possible to filter by email and subject at the same time
         assert response.status_code == 200
         content = response.json()
-        if content["messages_count"] > 0:
-            notifications = parse_notifications(content)
-            notifications = sorted(notifications, key=lambda n: n.created_time)
-            latest_notification = notifications[0]
-            assert email in latest_notification.receiver
-            assert latest_notification.is_recent()
+        notifications = [
+            notification
+            for notification in parse_notifications(content)
+            if email in notification.receiver
+        ]
+        if notifications:
+            # the oldest one, since a later check of the same type takes the next
+            notification = min(notifications, key=lambda n: n.created_time)
+            assert notification.is_recent()
+            message_url = f"{fixtures.config.mail_url}/api/v1/message/{notification.id}"
+            response = fixtures.http.get(message_url, timeout=timeout)
+            assert response.status_code == 200
+            # SMTP sends CRLF line endings, which Mailpit keeps
+            text = response.json()["Text"]
+            notification.body_text = text.replace("\r\n", "\n").strip()
             # delete the notification from the mail server as already seen
-            url = f"{fixtures.config.mail_url}/api/v1/messages"
             # httpx's delete() takes no body, which Mailpit needs for the IDs
             response = fixtures.http.request(
-                "DELETE", url, json={"IDs": [latest_notification.id]}, timeout=timeout
+                "DELETE",
+                f"{fixtures.config.mail_url}/api/v1/messages",
+                json={"IDs": [notification.id]},
+                timeout=timeout,
             )
             assert response.status_code == 200
-            return latest_notification
+            return notification
         sleep(interval)
         slept += interval
     assert False, f"An email notification was not received by {email}."
+
+
+@then(parse('no "{notification_type}" email was sent'))
+def check_no_email_sent(notification_type: str, fixtures: JointFixture):
+    """Check that the mail server holds no e-mail of the given type.
+
+    The check does not wait, so it is meaningful only after an e-mail that was sent
+    later than the one it rules out has arrived.
+    """
+    subject = EXPECTED_NOTIFICATIONS.get(notification_type.lower().replace(" ", "_"))
+    assert subject, f"Undefined notification type: {notification_type}"
+    response = fixtures.http.get(
+        f"{fixtures.config.mail_url}/api/v1/search",
+        headers={"accept": "application/json"},
+        params={"query": f'subject:"{subject}"'},
+    )
+    assert response.status_code == 200
+    assert response.json()["messages_count"] == 0, (
+        f"A {notification_type!r} email was sent."
+    )
+
+
+@then(
+    parse(
+        'the email has "{full_name}" in copy and the helpdesk in blind copy'
+        " and as reply address"
+    )
+)
+def check_email_copies(
+    full_name: str, fixtures: JointFixture, notification: Notification
+):
+    """Check the copy, the blind copy and the reply address of the e-mail."""
+    helpdesk_email = fixtures.auth.get_email("Helpdesk")
+    assert notification.cc == [fixtures.auth.get_email(full_name)]
+    assert helpdesk_email in notification.recipients
+    assert helpdesk_email not in notification.cc
+    assert notification.reply_to == helpdesk_email
 
 
 @then(

@@ -17,17 +17,21 @@
 """Integration test using the REST API of the access request service"""
 
 import json
+from collections.abc import Mapping
 from datetime import datetime, timedelta
-from uuid import uuid4
+from typing import Any
+from uuid import UUID, uuid4, uuid5
 
 import pytest
 
+from ghga_event_schemas.pydantic_ import AccessRequestForm
 from ghga_service_commons.http.mock_api import respond
 from hexkit.custom_types import JsonObject
 from hexkit.providers.mongodb.testutils import MongoDbFixture
 from hexkit.utils import now_utc_ms_prec
-from tests.fixtures import RestFixture
-from tests.fixtures.access_grants import AccessGrantsMock
+from tests.fixtures import AUTH_CLAIMS_DOE, AUTH_CLAIMS_STEWARD, RestFixture
+from tests.fixtures.access_grants import IVA, AccessGrantsMock
+from tests.fixtures.forms import FULL_FORM, form_with
 
 pytestmark = pytest.mark.asyncio()
 
@@ -48,7 +52,7 @@ def isoformat(date: datetime) -> str:
 ID_OF_JOHN_DOE = "55203503-8b51-40db-957e-d1781c7fa8ab"
 ID_OF_ROD_STEWARD = "4de34d83-f07f-4a93-b3f2-2b0a2c6088ba"
 SOME_IVA_ID = "fc273599-cac8-4573-81e7-acfad3bf55b8"
-CREATION_DATA = {
+CREATION_DATA: dict[str, Any] = {
     "user_id": ID_OF_JOHN_DOE,
     "dataset_id": "DS001",
     "iva_id": SOME_IVA_ID,
@@ -56,6 +60,7 @@ CREATION_DATA = {
     "request_text": "Can I access some dataset?",
     "access_starts": isoformat(DATE_NOW),
     "access_ends": isoformat(DATE_NOW + ONE_YEAR),
+    "form": FULL_FORM,
 }
 
 BASE_GRANT_DATA = {
@@ -123,6 +128,29 @@ def test_dataset_fixture(config, mongodb: MongoDbFixture):
     )
 
 
+# John Doe's LS Login e-mail address is john@home.org (see AUTH_CLAIMS_DOE),
+# and he verified me@john-doe.name, the contact e-mail of his requests, a while ago
+CONTACT_EMAIL_VERIFIED_AT = DATE_NOW - timedelta(days=100)
+CONTACT_EMAIL_ID = uuid5(UUID(ID_OF_JOHN_DOE), CREATION_DATA["email"])
+
+
+@pytest.fixture(name="use_verified_contact_email", autouse=True)
+def verified_contact_email_fixture(config, mongodb: MongoDbFixture):
+    """Store the verification of John Doe's contact e-mail address"""
+    user_id = UUID(ID_OF_JOHN_DOE)
+    email = CREATION_DATA["email"]
+    mongodb.client[config.db_name]["contactEmails"].insert_one(
+        {
+            "_id": CONTACT_EMAIL_ID,
+            "user_id": user_id,
+            "email": email,
+            "verified_at": CONTACT_EMAIL_VERIFIED_AT,
+            # far ahead, so that MongoDB does not purge the record during the tests
+            "purge_at": CONTACT_EMAIL_VERIFIED_AT + timedelta(days=1000),
+        }
+    )
+
+
 async def test_health_check(rest: RestFixture):
     """Test that the health check endpoint works."""
     response = await rest.rest_client.get("/health")
@@ -161,7 +189,26 @@ async def test_create_access_request(
     assert payload["dataset_description"] == DATASET_DESCRIPTION
     assert payload["dac_alias"] == DAC_ALIAS
     assert payload["dac_email"] == DAC_EMAIL
+    assert payload["iva_type"] == IVA["type"]
+    assert payload["iva_value"] == IVA["value"]
     assert recorded_event.type_ == "upserted"
+
+
+async def test_create_access_request_with_iva_of_somebody_else(
+    rest: RestFixture, auth_headers_doe: dict[str, str], access_grants: AccessGrantsMock
+):
+    """Test that a request naming an IVA of another user is rejected."""
+    access_grants.on_get_iva = respond(404, json={"detail": "The IVA was not found."})
+    kafka = rest.kafka
+    topic = rest.config.access_request_topic
+    async with kafka.record_events(in_topic=topic) as recorder:
+        response = await rest.rest_client.post(
+            "/access-requests", json=CREATION_DATA, headers=auth_headers_doe
+        )
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == "The IVA does not belong to the requester"
+    assert not recorder.recorded_events
 
 
 async def test_get_access_request(
@@ -191,6 +238,8 @@ async def test_get_access_request(
     assert request["id"] == access_request_id
     assert request["user_id"] == ID_OF_JOHN_DOE
     assert request["iva_id"] == SOME_IVA_ID
+    assert request["iva_type"] == IVA["type"]
+    assert request["iva_value"] == IVA["value"]
     assert request["dataset_id"] == "DS001"
     assert request["status"] == "pending"
 
@@ -216,7 +265,12 @@ async def test_get_access_request_of_other_user(
     # create access request as data steward
     response = await client.post(
         "/access-requests",
-        json={**CREATION_DATA, "user_id": ID_OF_ROD_STEWARD},
+        # the steward has not verified John's contact e-mail, but has an own one
+        json={
+            **CREATION_DATA,
+            "user_id": ID_OF_ROD_STEWARD,
+            "email": AUTH_CLAIMS_STEWARD["email"],
+        },
         headers=auth_headers_steward,
     )
     assert response.status_code == 201
@@ -290,6 +344,90 @@ async def test_create_access_request_that_is_too_long(
     assert response.json()["detail"] == "Access end date is invalid"
 
 
+async def test_create_access_request_with_form(
+    rest: RestFixture, auth_headers_doe: dict[str, str]
+):
+    """Test that the form is stored, returned and published with the request."""
+    client = rest.rest_client
+    kafka = rest.kafka
+    topic = rest.config.access_request_topic
+    async with kafka.record_events(in_topic=topic) as recorder:
+        response = await client.post(
+            "/access-requests",
+            json=CREATION_DATA,
+            headers=auth_headers_doe,
+        )
+    assert response.status_code == 201
+    access_request_id = response.json()
+    # the form as returned, with the optional answers that were left out
+    full_form = AccessRequestForm.model_validate(FULL_FORM).model_dump(mode="json")
+
+    response = await client.get(
+        f"/access-requests/{access_request_id}", headers=auth_headers_doe
+    )
+    assert response.status_code == 200
+    assert response.json()["form"] == full_form
+
+    assert len(recorder.recorded_events) == 1
+    payload = recorder.recorded_events[0].payload
+    # compared as models, since the event writes UTC as +00:00 and the API as Z
+    assert AccessRequestForm.model_validate(
+        payload["form"]
+    ) == AccessRequestForm.model_validate(FULL_FORM)
+    assert payload["iva_id"] == SOME_IVA_ID
+
+
+async def test_create_access_request_without_note(
+    rest: RestFixture, auth_headers_doe: dict[str, str]
+):
+    """Test that the note to the DAC can be left out."""
+    client = rest.rest_client
+    data = {key: value for key, value in CREATION_DATA.items() if key != "request_text"}
+    response = await client.post(
+        "/access-requests", json=data, headers=auth_headers_doe
+    )
+    assert response.status_code == 201
+    access_request_id = response.json()
+
+    response = await client.get(
+        f"/access-requests/{access_request_id}", headers=auth_headers_doe
+    )
+    assert response.status_code == 200
+    assert response.json()["request_text"] == ""
+
+
+async def test_create_access_request_with_unknown_form_key(
+    rest: RestFixture, auth_headers_doe: dict[str, str]
+):
+    """Test that an access request whose form has an unknown key is rejected."""
+    form = form_with(FULL_FORM, "project", motto="Share data")
+    response = await rest.rest_client.post(
+        "/access-requests",
+        json={**CREATION_DATA, "form": form},
+        headers=auth_headers_doe,
+    )
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["type"] == "extra_forbidden"
+
+
+async def test_create_access_request_with_invalid_form(
+    rest: RestFixture, auth_headers_doe: dict[str, str]
+):
+    """Test that an access request with an invalid form is rejected."""
+    form = form_with(FULL_FORM, "data_handling", environment=" ")
+    response = await rest.rest_client.post(
+        "/access-requests",
+        json={**CREATION_DATA, "form": form},
+        headers=auth_headers_doe,
+    )
+    assert response.status_code == 422
+    assert "data_handling.environment is required" in str(response.json()["detail"])
+
+    response = await rest.rest_client.get("/access-requests", headers=auth_headers_doe)
+    assert response.status_code == 200
+    assert response.json() == []
+
+
 async def test_create_access_request_with_invalid_dataset_id(
     rest: RestFixture, auth_headers_doe: dict[str, str]
 ):
@@ -341,7 +479,12 @@ async def test_get_access_requests(
     assert_is_uuid(access_request_id_doe)
     response = await client.post(
         "/access-requests",
-        json={**CREATION_DATA, "user_id": ID_OF_ROD_STEWARD},
+        # the steward has not verified John's contact e-mail, but has an own one
+        json={
+            **CREATION_DATA,
+            "user_id": ID_OF_ROD_STEWARD,
+            "email": AUTH_CLAIMS_STEWARD["email"],
+        },
         headers=auth_headers_steward,
     )
     assert response.status_code == 201
@@ -893,7 +1036,9 @@ async def test_patch_request_whose_access_period_has_passed(
     assert response.json()["detail"] == (
         "The access period has ended; set a new end date before allowing"
     )
-    assert access_grants.last_request is None
+    # no grant was requested, the last call was the IVA lookup at creation
+    assert access_grants.last_request
+    assert access_grants.last_request.method == "GET"
 
     response = await client.patch(
         f"/access-requests/{access_request_id}",
@@ -1379,7 +1524,11 @@ async def test_send_verification_sms(
     event = recorder.recorded_events[0]
     assert event.type_ == config.sms_notification_type
     assert event.key == access_request_id
-    assert event.payload == {"phone": "+4915123456789", "text": SMS_DATA["text"]}
+    assert event.payload == {
+        "phone": "+4915123456789",
+        "text": SMS_DATA["text"],
+        "contains_code": True,
+    }
 
     response = await client.get(
         f"/access-requests/{access_request_id}", headers=auth_headers_steward
@@ -1432,3 +1581,407 @@ async def test_send_verification_sms_with_invalid_phone(
         headers=auth_headers_steward,
     )
     assert response.status_code == 422
+
+
+async def test_create_access_request_with_the_ls_login_email(
+    rest: RestFixture, auth_headers_doe: dict[str, str]
+):
+    """A request whose contact e-mail is the LS Login e-mail needs no verification
+    and gets no verification date.
+    """
+    client = rest.rest_client
+    response = await client.post(
+        "/access-requests",
+        json={**CREATION_DATA, "email": AUTH_CLAIMS_DOE["email"].upper()},
+        headers=auth_headers_doe,
+    )
+    assert response.status_code == 201
+    access_request_id = response.json()
+
+    response = await client.get(
+        f"/access-requests/{access_request_id}", headers=auth_headers_doe
+    )
+    assert response.status_code == 200
+    assert response.json()["contact_email_verified_at"] is None
+    assert response.json()["contact_email_is_login_email"] is True
+
+
+async def test_create_access_request_with_a_verified_email(
+    rest: RestFixture, auth_headers_doe: dict[str, str]
+):
+    """A request whose contact e-mail differs from the LS Login e-mail gets the
+    date on which the requester verified it.
+    """
+    client = rest.rest_client
+    response = await client.post(
+        "/access-requests", json=CREATION_DATA, headers=auth_headers_doe
+    )
+    assert response.status_code == 201
+    access_request_id = response.json()
+
+    response = await client.get(
+        f"/access-requests/{access_request_id}", headers=auth_headers_doe
+    )
+    assert response.status_code == 200
+    request = response.json()
+    assert request["email"] == CREATION_DATA["email"] != AUTH_CLAIMS_DOE["email"]
+    assert request["contact_email_verified_at"] == isoformat(CONTACT_EMAIL_VERIFIED_AT)
+    assert request["contact_email_is_login_email"] is False
+
+
+async def test_create_access_request_with_an_unverified_email(
+    rest: RestFixture, auth_headers_doe: dict[str, str]
+):
+    """A request whose contact e-mail is neither the LS Login e-mail nor verified
+    is rejected with its own error, and nothing is stored.
+    """
+    client = rest.rest_client
+    response = await client.post(
+        "/access-requests",
+        json={**CREATION_DATA, "email": "other@john-doe.name"},
+        headers=auth_headers_doe,
+    )
+    assert response.status_code == 409
+    assert response.json()["detail"] == "The contact e-mail address is not verified"
+
+    response = await client.get("/access-requests", headers=auth_headers_doe)
+    assert response.status_code == 200
+    assert response.json() == []
+
+
+async def test_create_access_request_with_an_expired_email(
+    rest: RestFixture, auth_headers_doe: dict[str, str], mongodb: MongoDbFixture
+):
+    """A request whose contact e-mail verification has expired is rejected."""
+    mongodb.client[rest.config.db_name]["contactEmails"].update_one(
+        {"email": CREATION_DATA["email"]},
+        {"$set": {"verified_at": DATE_NOW - timedelta(days=366)}},
+    )
+    response = await rest.rest_client.post(
+        "/access-requests", json=CREATION_DATA, headers=auth_headers_doe
+    )
+    assert response.status_code == 409
+
+
+async def test_client_cannot_set_the_verification_date(
+    rest: RestFixture, auth_headers_doe: dict[str, str]
+):
+    """The verification date is set by the service, never by the client."""
+    response = await rest.rest_client.post(
+        "/access-requests",
+        json={
+            **CREATION_DATA,
+            "email": "other@john-doe.name",
+            "contact_email_verified_at": isoformat(DATE_NOW),
+        },
+        headers=auth_headers_doe,
+    )
+    assert response.status_code == 422
+
+
+async def _send_code(rest: RestFixture, headers: dict[str, str], email: str) -> str:
+    """Send a code to the given address and return the code from the event."""
+    config = rest.config
+    async with rest.kafka.record_events(
+        in_topic=config.contact_email_code_topic
+    ) as recorder:
+        response = await rest.rest_client.post(
+            "/contact-emails/codes", json={"email": email}, headers=headers
+        )
+        assert response.status_code == 204
+    assert len(recorder.recorded_events) == 1
+    event = recorder.recorded_events[0]
+    assert event.type_ == config.contact_email_code_type
+    code = event.payload["code"]
+    assert isinstance(code, str)
+    return code
+
+
+async def test_verify_contact_email_and_use_it(
+    rest: RestFixture, auth_headers_doe: dict[str, str], mongodb: MongoDbFixture
+):
+    """Test the whole flow: send a code, confirm it, list the address, use it."""
+    client = rest.rest_client
+    config = rest.config
+    email = "Jane.Doe@Example.ORG"
+
+    async with rest.kafka.record_events(
+        in_topic=config.contact_email_code_topic
+    ) as recorder:
+        response = await client.post(
+            "/contact-emails/codes", json={"email": email}, headers=auth_headers_doe
+        )
+        assert response.status_code == 204
+    assert len(recorder.recorded_events) == 1
+    event = recorder.recorded_events[0]
+    assert event.type_ == "contact_email_code"
+    # the key must not hold the address, since keys are more widely visible
+    assert event.key == f"contact-email-{ID_OF_JOHN_DOE}"
+    code = event.payload["code"]
+    assert isinstance(code, str) and len(code) == 6
+    assert event.payload == {
+        "user_id": ID_OF_JOHN_DOE,
+        "email": "jane.doe@example.org",
+        "code": code,
+    }
+
+    # only a salted hash of the code is stored, in no collection the plain code
+    db = mongodb.client[config.db_name]
+    pending = db["contactEmailCodes"].find_one({"email": "jane.doe@example.org"})
+    assert pending
+    assert pending["attempts"] == 0
+    assert len(pending["code_hash"]) > 32
+    for collection in db.list_collection_names():
+        assert code not in str(list(db[collection].find())), collection
+
+    response = await client.post(
+        "/contact-emails",
+        json={"email": email, "code": f" {code.lower()} "},
+        headers=auth_headers_doe,
+    )
+    assert response.status_code == 201
+    verified = response.json()
+    assert verified["email"] == "jane.doe@example.org"
+    assert verified["id"] == str(uuid5(UUID(ID_OF_JOHN_DOE), verified["email"]))
+    assert_same_datetime(verified["verified_at"], isoformat(now_utc_ms_prec()))
+    assert iso2timestamp(verified["valid_until"]) - iso2timestamp(
+        verified["verified_at"]
+    ) == pytest.approx(ONE_YEAR.total_seconds())
+
+    # the code is used up, but sending it again, as by a double click, succeeds
+    assert db["contactEmailCodes"].count_documents({}) == 0
+    response = await client.post(
+        "/contact-emails", json={"email": email, "code": code}, headers=auth_headers_doe
+    )
+    assert response.status_code == 201
+    assert response.json() == verified
+
+    response = await client.get("/contact-emails", headers=auth_headers_doe)
+    assert response.status_code == 200
+    assert response.json() == [
+        verified,
+        {
+            "id": str(CONTACT_EMAIL_ID),
+            "email": CREATION_DATA["email"],
+            "verified_at": isoformat(CONTACT_EMAIL_VERIFIED_AT),
+            "valid_until": isoformat(CONTACT_EMAIL_VERIFIED_AT + ONE_YEAR),
+        },
+    ]
+
+    response = await client.post(
+        "/access-requests",
+        json={**CREATION_DATA, "email": email},
+        headers=auth_headers_doe,
+    )
+    assert response.status_code == 201
+    response = await client.get(
+        f"/access-requests/{response.json()}", headers=auth_headers_doe
+    )
+    assert response.json()["contact_email_verified_at"] == verified["verified_at"]
+
+
+async def test_list_includes_expired_addresses(
+    rest: RestFixture,
+    auth_headers_doe: dict[str, str],
+    auth_headers_steward: dict[str, str],
+    mongodb: MongoDbFixture,
+):
+    """The list holds the user's own addresses, the expired ones included."""
+    expired_at = DATE_NOW - timedelta(days=500)
+    mongodb.client[rest.config.db_name]["contactEmails"].update_one(
+        {"email": CREATION_DATA["email"]}, {"$set": {"verified_at": expired_at}}
+    )
+    response = await rest.rest_client.get("/contact-emails", headers=auth_headers_doe)
+    assert response.status_code == 200
+    assert response.json() == [
+        {
+            "id": str(CONTACT_EMAIL_ID),
+            "email": CREATION_DATA["email"],
+            "verified_at": isoformat(expired_at),
+            "valid_until": isoformat(expired_at + ONE_YEAR),
+        }
+    ]
+
+    response = await rest.rest_client.get(
+        "/contact-emails", headers=auth_headers_steward
+    )
+    assert response.status_code == 200
+    assert response.json() == []
+
+
+async def test_send_code_to_an_address_that_needs_none(
+    rest: RestFixture, auth_headers_doe: dict[str, str]
+):
+    """No code is sent to the LS Login e-mail or to an unexpired verified address."""
+    for email in (AUTH_CLAIMS_DOE["email"].upper(), CREATION_DATA["email"]):
+        response = await rest.rest_client.post(
+            "/contact-emails/codes", json={"email": email}, headers=auth_headers_doe
+        )
+        assert response.status_code == 409
+
+
+async def test_send_too_many_codes(rest: RestFixture, auth_headers_doe: dict[str, str]):
+    """Only the configured number of codes per user can be sent in 24 hours,
+    across all addresses.
+    """
+    per_day = rest.config.contact_email_codes_per_day
+    for n in range(per_day):
+        await _send_code(rest, auth_headers_doe, f"address{n}@example.org")
+    response = await rest.rest_client.post(
+        "/contact-emails/codes",
+        json={"email": "one-more@example.org"},
+        headers=auth_headers_doe,
+    )
+    assert response.status_code == 429
+
+
+async def test_confirm_wrong_and_missing_codes(
+    rest: RestFixture, auth_headers_doe: dict[str, str]
+):
+    """Wrong codes are refused until the code is voided after the last attempt."""
+    client = rest.rest_client
+    email = "jane@example.org"
+
+    response = await client.post(
+        "/contact-emails",
+        json={"email": email, "code": "AB23CD"},
+        headers=auth_headers_doe,
+    )
+    assert response.status_code == 410
+
+    code = await _send_code(rest, auth_headers_doe, email)
+    wrong_code = "AB23CD" if code != "AB23CD" else "AB23CE"
+    max_attempts = rest.config.contact_email_code_max_attempts
+    for _ in range(max_attempts - 1):
+        response = await client.post(
+            "/contact-emails",
+            json={"email": email, "code": wrong_code},
+            headers=auth_headers_doe,
+        )
+        assert response.status_code == 403
+        assert response.json()["detail"] == "The verification code is not correct"
+    response = await client.post(
+        "/contact-emails",
+        json={"email": email, "code": wrong_code},
+        headers=auth_headers_doe,
+    )
+    assert response.status_code == 429
+
+    response = await client.post(
+        "/contact-emails", json={"email": email, "code": code}, headers=auth_headers_doe
+    )
+    assert response.status_code == 410
+
+
+async def test_confirm_an_expired_code(
+    rest: RestFixture, auth_headers_doe: dict[str, str], mongodb: MongoDbFixture
+):
+    """An expired code is refused, even before the database has purged it."""
+    email = "jane@example.org"
+    code = await _send_code(rest, auth_headers_doe, email)
+    mongodb.client[rest.config.db_name]["contactEmailCodes"].update_one(
+        {"email": email}, {"$set": {"expires": DATE_NOW - timedelta(seconds=1)}}
+    )
+    response = await rest.rest_client.post(
+        "/contact-emails", json={"email": email, "code": code}, headers=auth_headers_doe
+    )
+    assert response.status_code == 410
+
+
+async def test_contact_email_endpoints_need_authentication(rest: RestFixture):
+    """All contact e-mail endpoints need an authenticated user."""
+    client = rest.rest_client
+    response = await client.get("/contact-emails")
+    assert response.status_code == 401
+    response = await client.post("/contact-emails/codes", json={"email": "a@b.org"})
+    assert response.status_code == 401
+    response = await client.post(
+        "/contact-emails", json={"email": "a@b.org", "code": "AB23CD"}
+    )
+    assert response.status_code == 401
+    response = await client.delete(f"/contact-emails/{CONTACT_EMAIL_ID}")
+    assert response.status_code == 401
+
+
+async def test_remove_contact_email(
+    rest: RestFixture,
+    auth_headers_doe: dict[str, str],
+    auth_headers_steward: dict[str, str],
+    mongodb: MongoDbFixture,
+):
+    """A user removes an own address by its ID, with the code pending for it,
+    while requests made with the address keep it; another user's ID is not found.
+    """
+    client = rest.rest_client
+    db = mongodb.client[rest.config.db_name]
+    response = await client.post(
+        "/access-requests", json=CREATION_DATA, headers=auth_headers_doe
+    )
+    assert response.status_code == 201
+    access_request_id = response.json()
+    # the verification has expired, and a new code is pending
+    db["contactEmails"].update_one(
+        {"_id": CONTACT_EMAIL_ID},
+        {"$set": {"verified_at": DATE_NOW - timedelta(days=500)}},
+    )
+    await _send_code(rest, auth_headers_doe, CREATION_DATA["email"])
+    assert db["contactEmailCodes"].count_documents({"_id": CONTACT_EMAIL_ID}) == 1
+
+    # neither an ID of another user nor one that does not exist is found
+    for contact_email_id, headers in (
+        (CONTACT_EMAIL_ID, auth_headers_steward),
+        (uuid4(), auth_headers_doe),
+    ):
+        response = await client.delete(
+            f"/contact-emails/{contact_email_id}", headers=headers
+        )
+        assert response.status_code == 404
+        assert response.json()["detail"] == "The contact e-mail address was not found"
+    assert db["contactEmails"].count_documents({"_id": CONTACT_EMAIL_ID}) == 1
+
+    response = await client.delete(
+        f"/contact-emails/{CONTACT_EMAIL_ID}", headers=auth_headers_doe
+    )
+    assert response.status_code == 204
+    assert db["contactEmails"].count_documents({}) == 0
+    assert db["contactEmailCodes"].count_documents({}) == 0
+    response = await client.get("/contact-emails", headers=auth_headers_doe)
+    assert response.json() == []
+    response = await client.delete(
+        f"/contact-emails/{CONTACT_EMAIL_ID}", headers=auth_headers_doe
+    )
+    assert response.status_code == 404
+
+    response = await client.get(
+        f"/access-requests/{access_request_id}", headers=auth_headers_doe
+    )
+    request = response.json()
+    assert request["email"] == CREATION_DATA["email"]
+    assert request["contact_email_verified_at"] == isoformat(CONTACT_EMAIL_VERIFIED_AT)
+
+    response = await client.delete(
+        "/contact-emails/not-an-id", headers=auth_headers_doe
+    )
+    assert response.status_code == 422
+
+
+async def test_contact_email_collections_have_indexes(
+    rest: RestFixture, mongodb: MongoDbFixture
+):
+    """The collections have the unique and the purging indexes."""
+    db = mongodb.client[rest.config.db_name]
+
+    def index_options(collection: str) -> dict[str, Mapping[str, Any]]:
+        return {
+            "+".join(index["key"]): index for index in db[collection].list_indexes()
+        }
+
+    verified = index_options("contactEmails")
+    assert "user_id" in verified
+    assert verified["purge_at"]["expireAfterSeconds"] == 0
+    pending = index_options("contactEmailCodes")
+    assert set(pending) == {"_id", "expires"}
+    assert pending["expires"]["expireAfterSeconds"] == 0
+    sent = index_options("sentContactEmailCodes")
+    assert sent["sent"]["expireAfterSeconds"] == 24 * 60 * 60
+    assert "user_id" in sent

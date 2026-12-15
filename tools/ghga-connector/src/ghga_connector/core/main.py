@@ -123,6 +123,7 @@ async def upload_files(  # noqa: PLR0913
         file_info_list=full_file_info,
         my_private_key=my_private_key,
         max_concurrent_uploads=config.max_concurrent_uploads,
+        max_concurrent_files=config.max_concurrent_files,
         max_retries=max_retries,
         dry_run=dry_run,
         shorten=shorten,
@@ -191,13 +192,13 @@ async def async_download(
         file_stager = FileStager(
             wanted_files=file_ids_with_extension,
             output_dir=output_dir,
-            work_package_client=work_package_client,
             download_client=download_client,
             config=config,
+            overwrite=overwrite,
         )
 
         # Use file stager to manage downloads
-        async for file_info in file_stager.manage_file_downloads(overwrite):
+        async for file_info in file_stager.manage_file_downloads():
             file_id = file_info.file_id
             download_client.check_download_api_is_reachable()
             downloader = Downloader(

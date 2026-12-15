@@ -49,6 +49,9 @@ The executable `dhfs` takes one of these commands:
 - `cleanup` cleans up the S3 interrogation bucket
 - `verify` re-encrypts a dummy file to verify that the service works with the current S3 backend
 
+`cleanup` deletes only the objects that GHGA Central marks as removable, which belong to archived or cancelled files.
+It keeps objects that GHGA Central has no record of, objects whose IDs aren't UUID4s, and open multipart uploads, because GHGA Central can't confirm that they are safe to delete.
+
 [Running a service](../README.md#running-a-service) shows how to start, build and deploy it.
 
 ## Configuration
@@ -267,7 +270,7 @@ The service requires the following configuration parameters:
 - <a id="properties/log_traceback"></a>**`log_traceback`** *(boolean)*: Whether to include exception tracebacks in log messages.
   Default: `true`.
 - <a id="properties/min_run_interval_seconds"></a>**`min_run_interval_seconds`** *(integer)*: The minimum number of seconds to wait before asking the CentralAPI about new files for interrogation.
-  DHFS asks again immediately after a round that concluded at least one file, though.
+  DHFS adds up to 10% at random, so instances started together drift apart, and asks again immediately after a round that claimed a file.
   Default: `60`.
 - <a id="properties/interrogation_bucket_id"></a>**`interrogation_bucket_id`** *(string, required)*: The name for the S3 'interrogation' bucket, which houses re-encrypted files until they are copied to permanent storage by IFRS.
 - <a id="properties/max_concurrent_parts"></a>**`max_concurrent_parts`** *(integer)*: How many file parts to process at the same time.

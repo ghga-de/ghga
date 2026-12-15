@@ -38,8 +38,9 @@ def get_configured_app(*, config: Config) -> FastAPI:
     license_info = {"name": license} if license else None
     version = metadata["Version"]
 
-    # The OpenTelemetry setup replaces `fastapi.FastAPI` after this module bound
-    # `FastAPI`, so look the class up here to get the instrumented one.
+    # When using OpenTelemetry, FastAPI is replaced with an instrumented version on the
+    # module level. Instantiating directly from the imported `FastAPI` would create an
+    # uninstrumented version based on the original class
     app = fastapi.FastAPI(
         contact=contact,
         license_info=license_info,

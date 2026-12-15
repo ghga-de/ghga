@@ -15,6 +15,7 @@
 
 """Test config"""
 
+from datetime import timedelta
 from pathlib import Path
 
 from pydantic_settings import BaseSettings
@@ -41,3 +42,7 @@ def get_config(
     sources_dict.update(**kwargs)
 
     return Config(config_yaml=default_config_yaml, **sources_dict)  # type: ignore
+
+
+# The lease the test config sets, for helpers that lease a file without a fixture
+LEASE_DURATION = timedelta(seconds=get_config().lease_duration_seconds)

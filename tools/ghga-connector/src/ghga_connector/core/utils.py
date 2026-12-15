@@ -30,12 +30,15 @@ import crypt4gh.keys
 from pydantic import SecretBytes
 
 from ghga_connector import exceptions
-from ghga_connector.core.downloading.structs import FileInfo
 from ghga_connector.core.message_display import CLIMessageDisplay
 
 log = logging.getLogger(__name__)
 
 PASSPHRASE_ATTEMPTS = 3
+
+# When listing file names or aliases in a message, show at most this many before
+#  eliding the rest, so a large resume doesn't print a wall of text.
+MAX_LISTED_NAMES = 10
 
 
 def strtobool(value: str) -> bool:
@@ -98,7 +101,8 @@ def get_work_package_token(max_tries: int) -> list[str]:
 
 
 def get_public_key(my_public_key_path: Path) -> bytes:
-    """Get the user's private key from the path supplied"""
+    """Get the user's public key from the path supplied"""
+    my_public_key_path = my_public_key_path.expanduser()
     if not my_public_key_path.is_file():
         raise exceptions.PubKeyFileDoesNotExistError(public_key_path=my_public_key_path)
 
@@ -122,6 +126,7 @@ def get_private_key(my_private_key_path: Path) -> SecretBytes:
     Stderr is suppressed during the call to `crypt4gh.keys.get_private_key` in order
     to suppress the error messages written by the library.
     """
+    my_private_key_path = my_private_key_path.expanduser()
     if not my_private_key_path.is_file():
         raise exceptions.PrivateKeyFileDoesNotExistError(
             private_key_path=my_private_key_path
@@ -149,26 +154,6 @@ def get_private_key(my_private_key_path: Path) -> SecretBytes:
     sys.exit(1)
 
 
-def check_for_existing_file(*, file_info: FileInfo, overwrite: bool):
-    """Check if a file with the given name already exists and conditionally overwrite it."""
-    # check output file
-    output_file = file_info.path_once_complete
-    if output_file.exists():
-        if overwrite:
-            CLIMessageDisplay.display(
-                f"A file with name '{output_file}' already exists and will be overwritten."
-            )
-        else:
-            CLIMessageDisplay.failure(
-                f"A file with name '{output_file}' already exists. Skipping."
-            )
-            return
-
-    output_file_ongoing = file_info.path_during_download
-    if output_file_ongoing.exists():
-        output_file_ongoing.unlink()
-
-
 def parse_file_upload_path(s: str) -> Path:
     """Ensure the specified path points to an existing file for upload"""
     path = Path(s).resolve()
@@ -181,6 +166,14 @@ def detect_duplicates(values: list[Any], field_name: str = ""):
     """Raise an error if there are duplicate values in the list"""
     if len(set(values)) < len(values):
         raise ValueError(f"Duplicate {field_name} values detected.")
+
+
+def summarize_names(names: list[str]) -> str:
+    """Render names as a comma-separated string, eliding long lists."""
+    if len(names) <= MAX_LISTED_NAMES:
+        return ", ".join(names)
+    shown = ", ".join(names[:MAX_LISTED_NAMES])
+    return f"{shown}, ... (+{len(names) - MAX_LISTED_NAMES} more)"
 
 
 def human_readable_size(num_bytes: int | None) -> str:
