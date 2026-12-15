@@ -24,6 +24,7 @@ from typing import Annotated
 from opentelemetry import metrics, trace
 from opentelemetry.exporter.otlp.proto.http.metric_exporter import OTLPMetricExporter
 from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+from opentelemetry.instrumentation.dependencies import get_dependency_conflicts
 from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.metrics.export import (
     MetricReader,
@@ -45,7 +46,8 @@ __all__ = [
 logger = logging.getLogger(__name__)
 
 # Instrumentation modules corresponding to the `opentelemetry-*` optional extras.
-# Each entry is only instrumented if its module is installed.
+# Each entry is only instrumented if both its module and the library it instruments
+# are installed.
 _INSTRUMENTOR_MODULES: tuple[tuple[str, str], ...] = (
     ("opentelemetry.instrumentation.httpx", "HTTPX2ClientInstrumentor"),
     ("opentelemetry.instrumentation.aiokafka", "AIOKafkaInstrumentor"),
@@ -71,7 +73,23 @@ def instrument_installed_libraries() -> None:
                 "Could not instrument '%s' for '%s'.", class_name, module_name
             )
             continue
-        instrumentor_class().instrument()
+        instrumentor = instrumentor_class()
+        conflict = get_dependency_conflicts(instrumentor.instrumentation_dependencies())
+        if conflict:
+            if conflict.found:
+                logger.error(
+                    "Not instrumenting '%s': installed version %s does not satisfy %s.",
+                    class_name,
+                    conflict.found,
+                    conflict.required,
+                )
+            else:
+                logger.debug(
+                    "Library for '%s' not installed, skipping instrumentation.",
+                    class_name,
+                )
+            continue
+        instrumentor.instrument()
         logger.info("Instrumented '%s' for '%s'.", class_name, module_name)
 
 

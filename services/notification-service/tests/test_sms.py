@@ -166,8 +166,8 @@ async def test_send_sms_not_email(
     ):
         await event_subscriber.run(forever=False)
 
-    assert smtp_mock.send_email_message.assert_not_called
-    assert sms_client.send_sms_message.assert_called_once
+    smtp_mock.send_email_message.assert_not_called()
+    sms_client.send_sms_message.assert_called_once()
 
 
 @pytest.mark.parametrize("response", LOX24_STATUS_CODES)

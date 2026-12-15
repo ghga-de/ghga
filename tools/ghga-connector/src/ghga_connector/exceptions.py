@@ -22,7 +22,9 @@ import httpx2
 from pydantic import UUID4
 from tenacity import RetryError
 
-from ghga_connector.constants import MAX_PART_NUMBER
+from ghga_connector.constants import (
+    MAX_PART_NUMBER,
+)
 
 
 def extract_reason(exception: BaseException) -> str:
@@ -416,10 +418,13 @@ class OutputPathIsNotDirectory(RuntimeError):
 
 
 class PrivateKeyFileDoesNotExistError(RuntimeError):
-    """Thrown when the specified private key file does exist."""
+    """Thrown when the specified private key file does not exist."""
 
     def __init__(self, *, private_key_path: Path):
-        message = f"The private key file '{private_key_path}' does not exist."
+        message = (
+            f"The private key file '{private_key_path}' does not exist. Pass"
+            + " --my-private-key-path to use another file."
+        )
         super().__init__(message)
 
 
@@ -427,7 +432,10 @@ class PubKeyFileDoesNotExistError(RuntimeError):
     """Thrown when the specified public key file does not exist."""
 
     def __init__(self, *, public_key_path: Path):
-        message = f"The public key file '{public_key_path}' does not exist."
+        message = (
+            f"The public key file '{public_key_path}' does not exist. Pass"
+            + " --my-public-key-path to use another file."
+        )
         super().__init__(message)
 
 
@@ -439,6 +447,22 @@ class PubKeyMismatchError(RuntimeError):
 
     def __init__(self):
         message = "Provided public key does not match the public key from the metadata."
+        super().__init__(message)
+
+
+class RangeIgnoredError(RuntimeError):
+    """Thrown when a request returns other bytes than specified by its header.
+
+    Without a `content_range`, assume the storage returned the whole file.
+    """
+
+    def __init__(self, *, start: int, end: int, content_range: str | None = None):
+        returned = (
+            "the whole file"
+            if content_range is None
+            else f"Content-Range '{content_range}'"
+        )
+        message = f"The storage returned {returned} instead of bytes {start}-{end}."
         super().__init__(message)
 
 
@@ -491,7 +515,29 @@ class S3UploadMissingError(RuntimeError):
     """
 
     def __init__(self):
-        msg = "According to the Upload API, the expected multipart upload wasn't found in S3"
+        msg = "The expected multipart upload wasn't found in S3"
+        super().__init__(msg)
+
+
+class S3PartUploadError(RuntimeError):
+    """Raised when S3 refuses a part upload for another reason than a missing upload."""
+
+    def __init__(self, reason: str):
+        super().__init__(f"S3 refused the part upload ({reason})")
+
+
+class TooManyOpenUploadsError(RuntimeError):
+    """Raised when the Upload API refuses a new upload because the box already holds
+    the most open uploads it accepts.
+
+    Unlike other 429 answers it is not retried: only an upload that ends frees room.
+    """
+
+    def __init__(self, *, file_alias: str | None):
+        msg = (
+            "The upload box holds the most open uploads it accepts, so the upload for"
+            + f" {file_alias} cannot start until another one ends."
+        )
         super().__init__(msg)
 
 

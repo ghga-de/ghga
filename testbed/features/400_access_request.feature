@@ -16,15 +16,19 @@ Feature: 320 Access Request
 
     When "Dr. John Doe" requests access to the test dataset "DS_A"
     Then the response status code is "201"
-    And "Access Request Created" email was sent to "Central Data Steward"
-    And "Access Request Registered" email was sent to "Dr. John Doe"
+    And "Access Request To DAC" email was sent to "Data Access Committee"
+    And the email has "Dr. John Doe" in copy and the helpdesk in blind copy and as reply address
+    And the email lists the form answers
 
   Scenario: Requesting access to the dataset B
 
     When "Dr. John Doe" requests access to the test dataset "DS_B"
     Then the response status code is "201"
-    And "Access Request Created" email was sent to "Central Data Steward"
-    And "Access Request Registered" email was sent to "Dr. John Doe"
+    And "Access Request To DAC" email was sent to "Data Access Committee"
+    And the email has "Dr. John Doe" in copy and the helpdesk in blind copy and as reply address
+    # NOS would have sent the emails for dataset A before the request for dataset B
+    And no "Access Request Created" email was sent
+    And no "Access Request Registered" email was sent
 
   Scenario: Viewing the pending access requests
 
@@ -36,6 +40,7 @@ Feature: 320 Access Request
 
     And there is one request for test dataset "DS_A" from "Dr. John Doe"
     And the "status" of the request for dataset "DS_A" is "pending"
+    And the request for dataset "DS_A" holds the form answers
 
     And there is one request for test dataset "DS_B" from "Dr. John Doe"
     And the "status" of the request for dataset "DS_B" is "pending"
@@ -50,6 +55,18 @@ Feature: 320 Access Request
     When "Data Steward" fetches the list of access requests for "DS_B"
     Then there is one request for test dataset "DS_B" from "Dr. John Doe"
     And the "ticket id" of the request for dataset "DS_B" is "1357246"
+
+  Scenario: Sending a verification code to the DAC
+
+    When "Data Steward" fetches the list of access requests for "DS_A"
+    Then there is one request for test dataset "DS_A" from "Dr. John Doe"
+    When "Data Steward" sends a verification code to the DAC
+    Then the response status code is "200"
+    And the DAC receives an SMS with the verification code
+
+    When "Data Steward" fetches the list of access requests for "DS_A"
+    Then there is one request for test dataset "DS_A" from "Dr. John Doe"
+    And the internal note of the request records the verification code
 
   Scenario: Granting access to the pending requests
     When "Data Steward" allows the pending requests from "Dr. John Doe"

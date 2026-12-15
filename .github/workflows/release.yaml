@@ -534,7 +534,8 @@ jobs:
   # a whole already guarantees by the time this job's `needs` is satisfied.
   update-image-overviews:
     needs: [resolve, build-images]
-    if: ${{ needs.resolve.outputs.lane == 'platform' && inputs.push }}
+    # a candidate leaves the overviews on the last final release
+    if: ${{ needs.resolve.outputs.lane == 'platform' && inputs.push && needs.resolve.outputs.prerelease == 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -719,8 +720,9 @@ jobs:
       # than the personal-login flow) and authenticates once for the whole batch below,
       # not once per chart. Verified end-to-end against the real ghga/wps-chart repo
       # before landing this.
+      # A candidate leaves the overviews on the last final release.
       - name: Update Docker Hub overviews
-        if: ${{ inputs.push }}
+        if: ${{ inputs.push && needs.resolve.outputs.prerelease == 'false' }}
         env:
           DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}

@@ -68,6 +68,7 @@ class UserDaoPublisherFactory(UserDaoPublisherFactoryPort):
             name=user.name,
             email=user.email,
             title=user.title.value if user.title else None,  # pyright: ignore
+            ext_id=user.ext_id,
         )
         return validated_user.model_dump()
 

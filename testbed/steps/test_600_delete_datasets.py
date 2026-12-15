@@ -148,6 +148,7 @@ def run_the_download_command(fixtures: JointFixture) -> subprocess.CompletedProc
             "download",
             "--output-dir",
             str(connector.config.download_dir),
+            *connector.key_options,
         ],
         cwd=connector.config.work_dir,
         input=download_token,

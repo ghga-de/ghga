@@ -17,7 +17,7 @@ import {
   AccessGrantFilter,
   AccessGrantStatus,
   AccessRequest,
-  AccessRequestDetailData,
+  AccessRequestCreationData,
   AccessRequestFilter,
   AccessRequestStatus,
   VerificationSms,
@@ -59,31 +59,16 @@ export class AccessRequestService {
   #userGrantsContext = volatileCacheContext(this.#userGrantsBucket);
   #allGrantsContext = volatileCacheContext(this.#allGrantsBucket);
 
-  performAccessRequest = (data: AccessRequestDetailData) => {
-    this.#http
-      .post<void>(this.#arsRequestsUrl, {
-        user_id: data.userId,
-        dataset_id: data.datasetID,
-        email: data.email,
-        request_text: data.description,
-        access_starts: data.fromDate?.toISOString(),
-        access_ends: data.untilDate?.toISOString(),
-      })
-      .subscribe({
-        next: () => {
-          this.reloadUserAccessRequests();
-          this.#notification.showSuccess(
-            'Your access request has been submitted successfully.',
-          );
-        },
-        error: (err) => {
-          console.error(err);
-          this.#notification.showError(
-            'Your access request could not be submitted. Please try again later.',
-          );
-        },
-      });
-  };
+  /**
+   * Send a new access request of the current user
+   * @param data - the access request with the answers to the form
+   * @returns an observable that completes when the request has been created
+   */
+  performAccessRequest(data: AccessRequestCreationData): Observable<void> {
+    return this.#http
+      .post<void>(this.#arsRequestsUrl, data)
+      .pipe(tap(() => this.reloadUserAccessRequests()));
+  }
 
   /**
    * Resource for loading the currently logged-in user's access requests

@@ -9,7 +9,7 @@
       <p class="text-base">You do not yet have pending access requests.</p>
     } @else {
       <p class="text-base">You have the following pending access requests:</p>
-      <ul>
+      <ul class="flex flex-col gap-4">
         @for (request of req; track request.id) {
           <li>
             For the dataset
@@ -23,9 +23,25 @@
             {{ request.access_ends | date: friendlyDateFormat }}.
 
             @if (request.note_to_requester) {
-              <p>
+              <p class="mt-1">
                 <span class="font-bold">Note: </span>{{ request.note_to_requester }}
               </p>
+            }
+            @if (request.form; as answers) {
+              <details class="mt-1.5">
+                <summary
+                  class="text-primary cursor-pointer"
+                  data-umami-event="Pending Access Requests List Answers Toggled"
+                >
+                  Your answers in the request form
+                </summary>
+                <!-- framed, so that the answers stay apart from the next request -->
+                <app-access-request-form-answers
+                  class="border-outline mt-2 rounded-lg border bg-white p-4"
+                  [form]="answers"
+                  [noteToDac]="request.request_text"
+                />
+              </details>
             }
           </li>
         }

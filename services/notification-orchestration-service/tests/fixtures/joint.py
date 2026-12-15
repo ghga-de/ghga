@@ -18,7 +18,9 @@
 
 from collections.abc import AsyncGenerator
 from dataclasses import dataclass
+from typing import Any
 
+import pytest
 import pytest_asyncio
 
 from hexkit.providers.akafka import KafkaEventSubscriber
@@ -44,16 +46,26 @@ class JointFixture:
     user_dao: UserDaoPort
 
 
+@pytest.fixture(name="config_overrides")
+def config_overrides_fixture() -> dict[str, Any]:
+    """Config values for the joint fixture; a test sets them by parametrizing this."""
+    return {}
+
+
 @pytest_asyncio.fixture(scope="function")
 async def joint_fixture(
-    mongodb: MongoDbFixture, kafka: KafkaFixture
+    mongodb: MongoDbFixture, kafka: KafkaFixture, config_overrides: dict[str, Any]
 ) -> AsyncGenerator[JointFixture]:
     """A fixture that embeds all other fixtures for API-level integration testing
 
     **Do not call directly** Instead, use get_joint_fixture().
     """
     # merge configs from different sources with the default one:
-    config = get_config(sources=[mongodb.config, kafka.config], kafka_enable_dlq=True)
+    config = get_config(
+        sources=[mongodb.config, kafka.config],
+        kafka_enable_dlq=True,
+        **config_overrides,
+    )
 
     # create a DI container instance:translators
     async with (

@@ -14,6 +14,7 @@
 # limitations under the License.
 """Integration tests for the kafka state management."""
 
+import asyncio
 from contextlib import suppress
 from typing import Any
 from unittest.mock import AsyncMock
@@ -54,6 +55,26 @@ TEST_EVENT3 = {
 TEST_EVENTS = [TEST_EVENT1, TEST_EVENT2, TEST_EVENT3]
 TEST_TOPICS = [TEST_TOPIC1, TEST_TOPIC2]
 
+# How long and how often to poll for a topic config, which the broker applies
+# asynchronously after a topic is created or its config changed
+POLICY_CHANGE_TIMEOUT = 5.0
+POLICY_CHANGE_POLL_INTERVAL = 0.1
+
+
+async def wait_for_policy(
+    events_handler: EventsHandler, topic: str, expected: str
+) -> str | None:
+    """Poll the topic's cleanup policy until it is the expected one or the timeout
+    passes, and return the last value read.
+    """
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + POLICY_CHANGE_TIMEOUT
+    while True:
+        policy = await events_handler._get_cleanup_policy(topic=topic)
+        if policy == expected or loop.time() >= deadline:
+            return policy
+        await asyncio.sleep(POLICY_CHANGE_POLL_INTERVAL)
+
 
 async def test_get_policy(kafka: KafkaFixture):
     """Verify that `_get_cleanup_policy()` returns the current value"""
@@ -82,7 +103,7 @@ async def test_get_policy(kafka: KafkaFixture):
 
         # Retrieve the cleanup policy for each of the topics we just made
         for topic, policy in topic_policies:
-            assigned_policy = await events_handler._get_cleanup_policy(topic=topic)
+            assigned_policy = await wait_for_policy(events_handler, topic, policy)
 
             # Verify that the returned value is correct
             assert assigned_policy == policy
@@ -107,14 +128,14 @@ async def test_set_policy(kafka: KafkaFixture):
             )
 
         # Assert that the cleanup policy is set to 'compact'
-        policy_before = await events_handler._get_cleanup_policy(topic=TEST_TOPIC1)
+        policy_before = await wait_for_policy(events_handler, TEST_TOPIC1, "compact")
         assert policy_before == "compact"
 
         # Assign the new policy
         await events_handler._set_cleanup_policy(topic=TEST_TOPIC1, policy="delete")
 
         # Verify that the policy was updated
-        policy_after = await events_handler._get_cleanup_policy(topic=TEST_TOPIC1)
+        policy_after = await wait_for_policy(events_handler, TEST_TOPIC1, "delete")
         assert policy_after == "delete"
 
 

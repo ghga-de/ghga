@@ -335,7 +335,7 @@ class S3Client(S3ClientPort):
             detail = response.content.decode()
             # The part URL is presigned without checking the bucket or the upload, so
             #  only S3's error code can tell which one is missing: a missing bucket
-            #  must stop the batch, while a missing upload fails only this file.
+            #  must stop DHFS, while a missing upload fails only this file.
             if status_code == 404 and "<Code>NoSuchBucket</Code>" in detail:
                 raise self.BucketNotFoundError(bucket_id=self._interrogation_bucket_id)
             if status_code == 404 and "<Code>NoSuchUpload</Code>" in detail:

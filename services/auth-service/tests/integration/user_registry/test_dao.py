@@ -115,6 +115,7 @@ async def test_user_crud(
         "name": user.name,
         "email": user.email,
         "title": user.title,
+        "ext_id": user.ext_id,
     }
     assert event1.type_ == "upserted"
     assert event1.key == str(user.id)
@@ -124,6 +125,7 @@ async def test_user_crud(
         "name": user.name,
         "email": changed_user.email,
         "title": user.title,
+        "ext_id": user.ext_id,
     }
     assert event2.type_ == "upserted"
     assert event2.key == str(user.id)

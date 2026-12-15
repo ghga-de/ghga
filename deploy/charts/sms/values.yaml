@@ -152,7 +152,7 @@ apiBasePath: /sms/
 serviceName: sms-rest
 serviceInstanceId:
   fromPodName: false
-otelExcludedUrls: /health$
+otelExcludedUrls: "://[^/]+/health$"
 otelResource:
   podName: true
 configMap:

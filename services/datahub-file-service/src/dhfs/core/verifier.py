@@ -22,7 +22,7 @@ from collections.abc import Awaitable, Callable, Generator
 from contextlib import suppress
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import crypt4gh.header
 import crypt4gh.lib
@@ -83,12 +83,15 @@ async def run_dhfs_verification(config: Config, *, file_size: int):
         credential_note="normal DHFS",
     )
 
-    # Ping the Central API to make sure DHFS version is outdated
+    # Ask the Central API whether it accepts this DHFS version
     async with get_configured_httpx_client(config=config) as httpx_client:
-        central_client = CentralClient(config=config, httpx_client=httpx_client)
+        # Verify claims no file, so any claimant ID will do
+        central_client = CentralClient(
+            config=config, httpx_client=httpx_client, claimant_id=uuid4()
+        )
         log.debug("Checking if DHFS version is accepted by Central.")
-        _ = await central_client.fetch_new_uploads()
-    log.info("Verified that DFHS version is accepted by Central.")
+        await central_client.validate_version()
+    log.info("Verified that DHFS version is accepted by Central.")
 
     log.info("Checking for lingering data from any prior runs.")
     try:
@@ -109,22 +112,27 @@ async def run_dhfs_verification(config: Config, *, file_size: int):
         return
 
     # Patch uuid4 so the re-encrypted object ID is set to INTERROGATION_OBJECT_ID. That
-    #  lets us find it more easily. Central hands out the dummy file as a batch of one,
-    #  and the report DHFS would send it is kept by the mock instead.
+    #  lets us find it more easily. The claim hands out the dummy file, not a real one.
+    #  There's no actual lease, so renewals and releases are black-holed, and the
+    #  report DHFS would send is kept by the mock instead.
     with (
         patch.object(
             CentralClient,
-            "fetch_new_uploads",
+            "claim_file",
             new_callable=AsyncMock,
-            return_value=[file_upload],
+            return_value=file_upload,
         ),
+        patch.object(CentralClient, "renew_lease", new_callable=AsyncMock),
+        patch.object(CentralClient, "release_file", new_callable=AsyncMock),
         patch.object(
             CentralClient, "submit_interrogation_report", new_callable=AsyncMock
         ) as submit_report,
         patch("dhfs.core.interrogator.uuid4", return_value=INTERROGATION_OBJECT_ID),
     ):
         log.info("Performing DHFS file processing.")
-        async with prepare_interrogator(config=config) as interrogator:
+        async with prepare_interrogator(
+            config=config, claimant_id=uuid4()
+        ) as interrogator:
             for step in ("_check_file_is_in_inbox", "interrogate_file"):
                 setattr(interrogator, step, _escalate(getattr(interrogator, step)))
             try:
@@ -143,7 +151,9 @@ async def run_dhfs_verification(config: Config, *, file_size: int):
 
 
 def _escalate(step: Callable[..., Awaitable[None]]) -> Callable[..., Awaitable[None]]:
-    """Re-raise an inconclusive error of `step` as one the batch loop does not catch."""
+    """Re-raise an inconclusive error of `step` as one `interrogate_new_files` does
+    not catch.
+    """
 
     async def escalated(*args, **kwargs) -> None:
         try:

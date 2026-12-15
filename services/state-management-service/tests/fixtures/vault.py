@@ -14,7 +14,6 @@
 # limitations under the License.
 """HashiCorp vault fixture for testing"""
 
-import time
 from collections.abc import Generator
 from contextlib import suppress
 
@@ -24,10 +23,10 @@ from hvac.api.auth_methods import Kubernetes
 from hvac.exceptions import InvalidPath
 from testcontainers.core.generic import DockerContainer
 
+from hexkit.providers.vault.testutils import VAULT_IMAGE, vault_wait_strategy
 from sms.core.secrets_handler import VaultConfig
 from tests.fixtures.config import DEFAULT_TEST_CONFIG
 
-DEFAULT_IMAGE = "hashicorp/vault:1.12"
 VAULT_URL = DEFAULT_TEST_CONFIG.vault_url
 DEFAULT_PORT = 8200
 VAULT_PATH = DEFAULT_TEST_CONFIG.vault_path
@@ -129,13 +128,14 @@ class VaultFixture:
 class VaultContainer(DockerContainer):
     """A hashi corp vault container for testing."""
 
-    def __init__(self, image: str = DEFAULT_IMAGE, port: int = DEFAULT_PORT, **kwargs):
+    def __init__(self, image: str = VAULT_IMAGE, port: int = DEFAULT_PORT, **kwargs):
         """Initialize a vault container with default settings."""
         super().__init__(image, **kwargs)
 
         self.with_exposed_ports(port)
         self.with_env("VAULT_ADDR", VAULT_URL)
         self.with_env("VAULT_DEV_ROOT_TOKEN_ID", VAULT_TOKEN)
+        self.waiting_for(vault_wait_strategy(VAULT_TOKEN))
 
 
 class VaultContainerFixture(VaultContainer):
@@ -159,9 +159,6 @@ def vault_container_fixture() -> Generator[VaultContainerFixture]:
             vault_path=VAULT_PATH,
             vault_secrets_mount_point=VAULT_MOUNT_POINT,
         )
-
-        # client needs some time after creation
-        time.sleep(2)
         yield vault_container
 
 
@@ -178,8 +175,6 @@ def vault_fixture(
 def configure_vault(*, host: str, port: int):
     """Configure vault using direct interaction with hvac.Client"""
     client = hvac.Client(url=f"http://{host}:{port}", token=VAULT_TOKEN)
-    # client needs some time after creation
-    time.sleep(2)
 
     # use a non-default secret engine to test configured secrets mount point
     client.sys.move_backend("secret", VAULT_MOUNT_POINT)

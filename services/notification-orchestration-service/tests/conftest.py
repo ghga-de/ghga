@@ -31,7 +31,11 @@ from hexkit.providers.mongodb.testutils import (  # noqa: F401
     mongodb_fixture,
 )
 from nos.adapters.outbound.dao import get_user_dao
-from tests.fixtures.joint import JointFixture, joint_fixture  # noqa: F401
+from tests.fixtures.joint import (  # noqa: F401
+    JointFixture,
+    config_overrides_fixture,
+    joint_fixture,
+)
 
 TEST_USER_ID = UUID("dcc8c67d-78a1-4395-8e84-6e9a57de4a12")
 TEST_USER = event_schemas.User(

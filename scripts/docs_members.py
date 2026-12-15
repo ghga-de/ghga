@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # PEP 723 inline metadata declares the one non-stdlib import, `pyyaml`, which reads the
-# members' great-docs.yml. Run this with `uv run --script`, which resolves the block into a
+# members' docs/great-docs.yml. Run this with `uv run --script`, which resolves the block into a
 # throwaway environment; the callers never `uv sync`, so a bare `python3` has nothing to
 # import.
 # /// script
@@ -12,7 +12,7 @@
 Single source of truth for docs-publish.yaml and the justfile's `docs` recipe, so a
 local build cannot drift from the published one (ADR-0039).
 
-A member is documented iff it carries a `great-docs.yml`. That file is the build's
+A member is documented iff it carries a `docs/great-docs.yml`. That file is the build's
 own config, so presence is the marker — a separate `[tool.ghga]` flag would be a
 second source of truth able to disagree with it.
 
@@ -43,13 +43,17 @@ SITE_URL = "https://ghga-de.github.io/ghga"
 # Same tiers as the uv workspace globs; a documented member can live in any of them.
 TIERS = ("libs", "services", "tools")
 
+# Where great-docs looks for its configuration, relative to the package root.
+CONFIG = "docs/great-docs.yml"
+
 
 def docs_members() -> list[dict]:
-    """Every member carrying a great-docs.yml, ordered by path."""
+    """Every member carrying a docs/great-docs.yml, ordered by path."""
     members = []
     for tier in TIERS:
-        for config in sorted((ROOT / tier).glob("*/great-docs.yml")):
-            member_dir = config.parent
+        # great-docs keeps a package's documentation sources in docs/ beside it.
+        for config in sorted((ROOT / tier).glob(f"*/{CONFIG}")):
+            member_dir = config.parent.parent
             pyproject = member_dir / "pyproject.toml"
             if not pyproject.is_file():
                 continue
@@ -69,7 +73,7 @@ def docs_members() -> list[dict]:
 
 
 def check(members: list[dict]) -> list[str]:
-    """Report members whose great-docs.yml disagrees with its deploy subpath.
+    """Report members whose docs/great-docs.yml disagrees with its deploy subpath.
 
     Two keys have to name the same URL, and great-docs reads them in different
     places: `site_url` drives link and asset resolution, while the SEO pass reads
@@ -81,7 +85,7 @@ def check(members: list[dict]) -> list[str]:
     """
     errors = []
     for member in members:
-        config = ROOT / member["path"] / "great-docs.yml"
+        config = ROOT / member["path"] / CONFIG
         declared = yaml.safe_load(config.read_text(encoding="utf-8")) or {}
         expected = member["site_url"]
         found = {
@@ -93,7 +97,7 @@ def check(members: list[dict]) -> list[str]:
         for key, value in found.items():
             if value != expected:
                 errors.append(
-                    f"{member['path']}/great-docs.yml declares {key} {value!r}, "
+                    f"{member['path']}/{CONFIG} declares {key} {value!r}, "
                     f"but the docs lane deploys it to {expected!r}"
                 )
     return errors

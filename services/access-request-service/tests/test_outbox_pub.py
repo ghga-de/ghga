@@ -33,7 +33,12 @@ from hexkit.providers.akafka.testutils import KafkaFixture
 from hexkit.providers.mongodb.testutils import MongoDbFixture
 from hexkit.providers.mongokafka import MongoKafkaDaoPublisherFactory
 from hexkit.utils import now_utc_ms_prec
-from tests.test_repository import AccessGrantsDummy, SmsNotifierDummy
+from tests.fixtures.forms import MINIMAL_FORM
+from tests.test_repository import (
+    AccessGrantsDummy,
+    SmsNotifierDummy,
+    new_contact_email_registry,
+)
 
 pytestmark = pytest.mark.asyncio()
 
@@ -46,6 +51,7 @@ CREATION_DATA = AccessRequestCreationData(
     request_text="Can I access some dataset?",
     access_starts=datetime(2025, 5, 6, 6, 45, 29, tzinfo=UTC),
     access_ends=datetime(2025, 10, 6, 7, 45, 29, tzinfo=UTC),
+    form=MINIMAL_FORM,
 )
 
 access_request = AccessRequest(
@@ -56,6 +62,7 @@ access_request = AccessRequest(
     dac_alias="Some DAC",
     dac_email="dac@org.dev",
     request_created=now_utc_ms_prec(),
+    contact_email_verified_at=datetime(2025, 5, 1, 12, 0, tzinfo=UTC),
 )
 
 DATASET = Dataset(
@@ -92,6 +99,9 @@ async def test_upsert(config, kafka: KafkaFixture, mongodb: MongoDbFixture):
         assert event.payload["status"] == "pending"
         assert event.payload["ticket_id"] is None
         assert event.payload["contact_email"] == "me@john-doe.name"
+        assert datetime.fromisoformat(
+            str(event.payload["contact_email_verified_at"])
+        ) == datetime(2025, 5, 1, 12, 0, tzinfo=UTC)
 
         # Perform an update to the request
         access_request_update = access_request.model_copy(
@@ -144,6 +154,7 @@ async def test_delete(config, kafka: KafkaFixture, mongodb: MongoDbFixture):
             dataset_dao=dataset_dao,
             access_grants=AccessGrantsDummy(),
             sms_notifier=SmsNotifierDummy(),
+            contact_emails=new_contact_email_registry().registry,
         )
         async with kafka.record_events(
             in_topic=config.access_request_topic

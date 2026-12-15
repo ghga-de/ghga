@@ -24,6 +24,7 @@ from ghga_service_commons.http.mock_api import MockApi, ResponseHandler, respond
 __all__ = [
     "DOWNLOAD_ACCESS_URL",
     "GRANT_ID",
+    "IVA",
     "AccessGrantsMock",
     "access_grants_mock_fixture",
 ]
@@ -34,6 +35,9 @@ DOWNLOAD_ACCESS_URL = "http://access"
 # the ID of the access grant that is created by default
 GRANT_ID = UUID("49be6738-f328-49e9-a7fb-3d266e1cabe9")
 
+# the IVA that every IVA ID points to by default
+IVA = {"type": "Phone", "value": "+49 6221 123456"}
+
 
 class AccessGrantsMock(MockApi):
     """A mock of the internal download access API, answering with success by default."""
@@ -41,6 +45,7 @@ class AccessGrantsMock(MockApi):
     def __init__(self, base_url: str = DOWNLOAD_ACCESS_URL) -> None:
         super().__init__(base_url)
         self.on_grant_access: ResponseHandler = respond(201, json={"id": str(GRANT_ID)})
+        self.on_get_iva: ResponseHandler = respond(200, json=IVA)
         self.on_get_grants: ResponseHandler = respond(200, json=[])
         self.on_revoke_grant: ResponseHandler = respond(204)
         self.route(
@@ -48,6 +53,7 @@ class AccessGrantsMock(MockApi):
             "/users/{user_id}/ivas/{iva_id}/datasets/{dataset_id}",
             "on_grant_access",
         )
+        self.route("GET", "/users/{user_id}/ivas/{iva_id}", "on_get_iva")
         self.route("GET", "/grants", "on_get_grants")
         self.route("DELETE", "/grants/{grant_id}", "on_revoke_grant")
 

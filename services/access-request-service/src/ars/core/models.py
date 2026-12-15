@@ -17,7 +17,8 @@
 in the API.
 """
 
-from uuid import uuid4
+from typing import Any
+from uuid import UUID, uuid4
 
 from pydantic import (
     UUID4,
@@ -29,19 +30,32 @@ from pydantic import (
     model_validator,
 )
 
+from ars.core.form import MAX_NOTE_LENGTH, form_errors, normalize_form
 from ars.core.phone import validate_phone_number
-from ghga_event_schemas.pydantic_ import AccessRequestStatus
+from ghga_event_schemas.pydantic_ import (
+    AccessRequestForm,
+    AccessRequestStatus,
+    IvaType,
+)
 from ghga_service_commons.utils.accessions import DatasetAccession
 from ghga_service_commons.utils.utc_dates import UTCDatetime
 
 __all__ = [
     "AccessRequest",
     "AccessRequestCreationData",
+    "AccessRequestData",
     "AccessRequestPatchData",
     "AccessRequestStatus",
+    "ContactEmail",
+    "ContactEmailCodeData",
+    "ContactEmailData",
     "Dataset",
+    "IvaBasicData",
+    "PendingContactEmailCode",
+    "SentContactEmailCode",
     "VerificationSmsData",
     "VerificationSmsResult",
+    "VerifiedContactEmail",
 ]
 
 
@@ -67,8 +81,8 @@ class Dataset(BaseDto):
     )
 
 
-class AccessRequestCreationData(BaseDto):
-    """All data necessary to create an access request."""
+class AccessRequestData(BaseDto):
+    """The data of an access request that the requester provides."""
 
     user_id: UUID4 = Field(
         default=..., description="ID of the user who requests access"
@@ -85,7 +99,9 @@ class AccessRequestCreationData(BaseDto):
         default=..., description="Contact e-mail address of the requester"
     )
     request_text: str = Field(
-        default=..., description="Text note submitted with the request"
+        default="",
+        description="Note from the requester to the Data Access Committee,"
+        " empty if the requester left none",
     )
     access_starts: UTCDatetime = Field(
         default=..., description="Requested start date of access"
@@ -93,12 +109,68 @@ class AccessRequestCreationData(BaseDto):
     access_ends: UTCDatetime = Field(
         default=..., description="Requested end date of access"
     )
+    form: AccessRequestForm | None = Field(
+        default=None,
+        description="The answers to the access request form,"
+        " absent for requests made before the form existed",
+    )
 
 
-class AccessRequest(AccessRequestCreationData):
+class AccessRequestCreationData(AccessRequestData):
+    """All data necessary to create an access request.
+
+    The rules checked here apply to new requests only, not to stored ones.
+    """
+
+    iva_id: UUID4 = Field(
+        default=..., description="ID of the IVA to be used for this request"
+    )
+    request_text: str = Field(
+        default="",
+        max_length=MAX_NOTE_LENGTH,
+        description="Note from the requester to the Data Access Committee,"
+        " empty if the requester left none",
+    )
+    form: AccessRequestForm = Field(
+        default=..., description="The answers to the access request form"
+    )
+
+    @field_validator("form", mode="before")
+    @classmethod
+    def form_has_no_unknown_keys(cls, form: Any) -> Any:
+        """Reject keys the form does not know, down to its nested sections.
+
+        The form model is shared with the event consumers, which must ignore unknown
+        keys, so a client's form is checked strictly here instead.
+        """
+        if isinstance(form, dict):
+            return AccessRequestForm.model_validate(form, extra="forbid")
+        return form
+
+    @field_validator("form")
+    @classmethod
+    def form_is_complete(cls, form: AccessRequestForm) -> AccessRequestForm:
+        """Validate the answers in the form and drop those that do not apply."""
+        form = normalize_form(form)
+        if errors := form_errors(form):
+            raise ValueError("The form is invalid: " + "; ".join(errors))
+        return form
+
+
+class AccessRequest(AccessRequestData):
     """All data that describes an access request."""
 
     id: UUID4 = Field(default_factory=uuid4, description="ID of the access request")
+    iva_type: IvaType | None = Field(
+        default=None,
+        description="Type of the IVA, as it was when the request was made"
+        " or the IVA was changed",
+    )
+    iva_value: str | None = Field(
+        default=None,
+        description="Value of the IVA, as it was when the request was made"
+        " or the IVA was changed",
+    )
     dataset_title: str = Field(default=..., description="Title of the dataset")
     dataset_description: str | None = Field(
         default=None, description="Description of the dataset"
@@ -139,6 +211,19 @@ class AccessRequest(AccessRequestCreationData):
         default=None,
         description="A note about the access request that is visible to the requester",
     )
+    contact_email_verified_at: UTCDatetime | None = Field(
+        default=None,
+        description="When the requester verified the contact e-mail address with a"
+        " code, as it was when the request was made. None if the contact e-mail"
+        " address is the requester's LS Login e-mail address, and for requests"
+        " made before contact e-mail addresses were verified.",
+    )
+    contact_email_is_login_email: bool = Field(
+        default=False,
+        description="Whether the contact e-mail address was the requester's LS"
+        " Login e-mail address when the request was made. False for requests made"
+        " before contact e-mail addresses were verified.",
+    )
 
 
 class AccessRequestPatchData(BaseDto):
@@ -170,6 +255,13 @@ class AccessRequestPatchData(BaseDto):
         default=None,
         description="A note about the access request that is visible to the requester",
     )
+
+
+class IvaBasicData(BaseDto):
+    """The type and value of an IVA, as the auth service reports them."""
+
+    type: IvaType = Field(default=..., description="The type of the IVA")
+    value: str = Field(default=..., description="The value of the IVA")
 
 
 class BaseAccessGrant(BaseDto):
@@ -287,3 +379,98 @@ class VerificationSmsResult(BaseDto):
         description="The internal note of the access request,"
         " including the record of the sent SMS",
     )
+
+
+class ContactEmailData(BaseDto):
+    """A contact e-mail address that the requester wants to verify."""
+
+    email: EmailStr = Field(
+        default=..., description="The contact e-mail address to send a code to"
+    )
+
+
+class ContactEmailCodeData(ContactEmailData):
+    """A contact e-mail address with the verification code sent to it."""
+
+    email: EmailStr = Field(
+        default=..., description="The contact e-mail address the code was sent to"
+    )
+    code: str = Field(
+        default=...,
+        min_length=1,
+        max_length=32,
+        description="The verification code from the e-mail, in any letter case",
+    )
+
+
+class ContactEmail(BaseDto):
+    """A contact e-mail address that the requester has verified."""
+
+    id: UUID = Field(
+        default=...,
+        description="ID of the verified address, used to remove it"
+        " without putting the address in a URL",
+    )
+    email: EmailStr = Field(
+        default=..., description="The verified e-mail address, in lower case"
+    )
+    verified_at: UTCDatetime = Field(
+        default=..., description="When the address was last verified"
+    )
+    valid_until: UTCDatetime = Field(
+        default=...,
+        description="When the verification expires or has expired;"
+        " after that, the address must be verified again",
+    )
+
+
+class VerifiedContactEmail(BaseDto):
+    """A verified contact e-mail address as stored, one per user and address."""
+
+    id: UUID = Field(
+        default=..., description="ID derived from the user ID and the e-mail address"
+    )
+    user_id: UUID4 = Field(default=..., description="ID of the user")
+    email: EmailStr = Field(
+        default=..., description="The verified e-mail address, in lower case"
+    )
+    verified_at: UTCDatetime = Field(
+        default=..., description="When the address was last verified"
+    )
+    purge_at: UTCDatetime = Field(
+        default=...,
+        description="When the database purges the record, a while after the"
+        " verification expired",
+    )
+
+
+class PendingContactEmailCode(BaseDto):
+    """A verification code sent to a contact e-mail address, as stored.
+
+    Only a salted hash of the code is kept. The record is purged when the code
+    expires, since the address may belong to somebody else.
+    """
+
+    id: UUID = Field(
+        default=..., description="ID derived from the user ID and the e-mail address"
+    )
+    user_id: UUID4 = Field(default=..., description="ID of the user")
+    email: EmailStr = Field(
+        default=..., description="The e-mail address to verify, in lower case"
+    )
+    code_hash: str = Field(default=..., description="Salted hash of the code")
+    expires: UTCDatetime = Field(default=..., description="When the code expires")
+    attempts: int = Field(
+        default=0, ge=0, description="The number of wrong codes entered so far"
+    )
+
+
+class SentContactEmailCode(BaseDto):
+    """The record that a verification code was sent, for limiting codes per user.
+
+    It holds no e-mail address and is purged after a day.
+    """
+
+    id: UUID4 = Field(default_factory=uuid4, description="ID of the record")
+    user_id: UUID4 = Field(default=..., description="ID of the user")
+    sent: UTCDatetime = Field(default=..., description="When the code was sent")

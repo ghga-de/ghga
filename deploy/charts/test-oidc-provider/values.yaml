@@ -148,7 +148,7 @@ apiBasePath: /test/op/
 serviceName: test-oidc-provider
 serviceInstanceId:
   fromPodName: false
-otelExcludedUrls: /health$
+otelExcludedUrls: "://[^/]+/health$"
 otelResource:
   podName: true
 configMap:

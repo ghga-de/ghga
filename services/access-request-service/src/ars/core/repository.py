@@ -34,10 +34,12 @@ from ars.core.models import (
     AccessRequestPatchData,
     AccessRequestStatus,
     Dataset,
+    IvaBasicData,
     VerificationSmsData,
 )
 from ars.core.phone import mask_phone_number
 from ars.core.roles import DATA_STEWARD_ROLE
+from ars.ports.inbound.contact_emails import ContactEmailRegistryPort
 from ars.ports.inbound.repository import AccessRequestRepositoryPort
 from ars.ports.outbound.access_grants import AccessGrantsPort
 from ars.ports.outbound.daos import (
@@ -92,7 +94,7 @@ class AccessRequestRepository(AccessRequestRepositoryPort):
     # how long to wait (in seconds) for reading back a request that may be stored
     _read_back_timeout = 10.0
 
-    def __init__(
+    def __init__(  # noqa: PLR0913
         self,
         *,
         config: AccessRequestConfig,
@@ -100,8 +102,13 @@ class AccessRequestRepository(AccessRequestRepositoryPort):
         dataset_dao: DatasetDaoPort,
         access_grants: AccessGrantsPort,
         sms_notifier: SmsNotifierPort,
+        contact_emails: ContactEmailRegistryPort,
     ):
-        """Initialize with specific configuration and outbound adapters."""
+        """Initialize with specific configuration and outbound adapters.
+
+        The registry of contact e-mail addresses tells whether the contact
+        e-mail address of a new request is verified.
+        """
         self._max_lead_time = timedelta(days=config.access_upfront_max_days)
         self._min_duration = timedelta(days=config.access_grant_min_days)
         self._max_duration = timedelta(days=config.access_grant_max_days)
@@ -112,6 +119,7 @@ class AccessRequestRepository(AccessRequestRepositoryPort):
         self._dataset_dao = dataset_dao
         self._access_grants = access_grants
         self._sms_notifier = sms_notifier
+        self._contact_emails = contact_emails
         # keeps the tasks discarding unused grants alive until they are done
         self._discard_tasks: set[asyncio.Task[None]] = set()
 
@@ -127,7 +135,11 @@ class AccessRequestRepository(AccessRequestRepositoryPort):
         Raises:
         - `AccessRequestAuthorizationError` if the user is not authorized.
         - `AccessRequestInvalidDuration` error if the dates are invalid.
+        - `AccessRequestEmailNotVerified` if the contact e-mail address is
+          not verified.
         - `DatasetNotFoundError` if no dataset with given ID is found.
+        - `AccessRequestInvalidIva` if the IVA does not belong to the requester.
+        - `AccessRequestServerError` if the IVA could not be looked up.
         """
         user_id = auth_context.id
         if not user_id or str(creation_data.user_id) != user_id:
@@ -158,6 +170,16 @@ class AccessRequestRepository(AccessRequestRepositoryPort):
             log.error(invalid_duration_error)
             raise invalid_duration_error
 
+        # the verification counts as it is now, even if it expires later
+        try:
+            contact_email_verified_at = (
+                await self._contact_emails.get_verification_date(
+                    creation_data.email, auth_context=auth_context
+                )
+            )
+        except self._contact_emails.ContactEmailNotVerifiedError as error:
+            raise self.AccessRequestEmailNotVerified() from error
+
         full_user_name = auth_context.name
         if auth_context.title:
             full_user_name = auth_context.title + " " + full_user_name
@@ -165,19 +187,56 @@ class AccessRequestRepository(AccessRequestRepositoryPort):
         # Retrieve the dataset by ID to populate title, description, and DAC alias
         dataset = await self.get_dataset(creation_data.dataset_id)
 
+        # a copy of the IVA, since the requester may change or delete it later
+        iva = await self._get_iva(creation_data.user_id, creation_data.iva_id)
+
         access_request = AccessRequest(
             **creation_data.model_dump(),
+            iva_type=iva.type,
+            iva_value=iva.value,
             full_user_name=full_user_name,
             request_created=request_created,
             dataset_title=dataset.title,
             dataset_description=dataset.description,
             dac_alias=dataset.dac_alias,
             dac_email=dataset.dac_email,
+            contact_email_verified_at=contact_email_verified_at,
+            # only the LS Login e-mail address has no verification date
+            contact_email_is_login_email=contact_email_verified_at is None,
         )
 
         await self._request_dao.insert(access_request)
+        # The answers to the form hold personal data, so only the IDs are logged
+        log.info(
+            "Access request created",
+            extra={
+                "access_request_id": access_request.id,
+                "dataset_id": access_request.dataset_id,
+            },
+        )
 
         return access_request
+
+    async def _get_iva(self, user_id: UUID4, iva_id: UUID4) -> IvaBasicData:
+        """Get the type and value of an IVA that must belong to the given user.
+
+        Raises:
+        - `AccessRequestInvalidIva` if the user has no IVA with this ID.
+        - `AccessRequestServerError` if the IVA could not be looked up.
+        """
+        extra = {"user_id": user_id, "iva_id": iva_id}
+        try:
+            return await self._access_grants.get_iva(user_id, iva_id)
+        except self._access_grants.IvaNotFoundError as error:
+            invalid_iva_error = self.AccessRequestInvalidIva()
+            log.error(invalid_iva_error, extra=extra)
+            raise invalid_iva_error from error
+        except self._access_grants.AccessGrantsError as error:
+            server_error = self.AccessRequestServerError(
+                f"Could not look up the IVA: {error}"
+            )
+            log.error(server_error, extra=extra)
+            raise server_error from error
 
     async def get(
         self,
@@ -278,10 +337,11 @@ class AccessRequestRepository(AccessRequestRepositoryPort):
         - `AccessRequestAuthorizationError` if the user is not authorized
         - `AccessRequestClosed` if the access request was already processed
         - `AccessRequestMissingIva` if an IVA is needed but not provided
+        - `AccessRequestInvalidIva` if a new IVA does not belong to the requester
         - `AccessRequestInvalidDuration` if the end date isn't later than the start date
           or the access period has ended
         - `AccessRequestServerError` if the access grant could not be registered,
-          or the request kept changing concurrently
+          a new IVA could not be looked up, or the request kept changing concurrently
         """
         async for attempt in race_condition_retries(
             description=f"update access request {access_request_id}",
@@ -336,6 +396,10 @@ class AccessRequestRepository(AccessRequestRepositoryPort):
         access_ends = patch_data.access_ends or request.access_ends
 
         update: dict[str, Any] = {"iva_id": iva_id}
+        if patch_data.iva_id and patch_data.iva_id != request.iva_id:
+            # keep the copy of the IVA in line with the IVA ID
+            iva = await self._get_iva(request.user_id, patch_data.iva_id)
+            update.update(iva_type=iva.type, iva_value=iva.value)
 
         # check the period only when it changes or access is granted,
         # so that a request whose period has passed can still be denied
@@ -581,7 +645,10 @@ class AccessRequestRepository(AccessRequestRepositoryPort):
                 )
 
         await self._sms_notifier.send_sms(
-            phone=sms_data.phone, text=sms_data.text, key=str(access_request_id)
+            phone=sms_data.phone,
+            text=sms_data.text,
+            key=str(access_request_id),
+            contains_code=True,
         )
         log.info(
             "Verification SMS sent",

@@ -36,6 +36,7 @@ import { UploadBoxFilesTable } from '../upload-box-files-table/upload-box-files-
     UploadBoxFilesTable,
   ],
   templateUrl: './user-upload-box-details-dialog.html',
+  styleUrl: './user-upload-box-details-dialog.scss',
 })
 export class UserUploadBoxDetailsDialog {
   #uploadBoxService = inject(UploadBoxService);

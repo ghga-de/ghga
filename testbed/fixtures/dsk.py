@@ -47,6 +47,8 @@ class DskConfig(BaseSettings):
         metadata_dir / "metadata_study_a.json",
         metadata_dir / "metadata_study_b.json",
     )
+    # submitted to a reserved study PID with 'submit-pending' instead of 'submit'
+    reserved_metadata_path: Path = metadata_dir / "metadata_study_b.json"
     # a submission accessioned by dskit 5.4.2, before study PIDs, with the accession
     # store as written then, and the metadata that amends it with one more file
     legacy_metadata_path: Path = metadata_dir / "metadata_study_x.json"

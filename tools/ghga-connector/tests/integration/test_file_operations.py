@@ -31,7 +31,7 @@ from ghga_connector.core import (
 )
 from ghga_connector.core.downloading.api_calls import DownloadClient
 from ghga_connector.core.downloading.downloader import Downloader, TaskHandler
-from ghga_connector.exceptions import DownloadError
+from ghga_connector.exceptions import DownloadError, RangeIgnoredError
 from tests.fixtures.config import get_test_config
 from tests.fixtures.mock_api.apis import (
     MockApis,
@@ -216,7 +216,7 @@ async def test_download_file_parts(
                     offset=0,
                 )
             )
-            with pytest.raises(DownloadError):
+            with pytest.raises(DownloadError) as exc_info:
                 try:
                     await task_handler.gather()
                 except:
@@ -224,6 +224,8 @@ async def test_download_file_parts(
                     raise
                 else:
                     await dl_task
+        # LocalStack ignores the malformed range and sends the whole file
+        assert isinstance(exc_info.value.__cause__, RangeIgnoredError)
 
         # test exception at the end
         downloader = Downloader(
@@ -259,7 +261,7 @@ async def test_download_file_parts(
                     offset=0,
                 )
             )
-            with pytest.raises(DownloadError):
+            with pytest.raises(DownloadError) as exc_info:
                 try:
                     await task_handler.gather()
                 except:
@@ -267,3 +269,5 @@ async def test_download_file_parts(
                     raise
                 else:
                     await dl_task
+        # LocalStack ignores the malformed range and sends the whole file
+        assert isinstance(exc_info.value.__cause__, RangeIgnoredError)

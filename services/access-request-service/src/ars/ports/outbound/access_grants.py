@@ -20,7 +20,7 @@ from abc import ABC, abstractmethod
 
 from pydantic import UUID4
 
-from ars.core.models import BaseAccessGrant
+from ars.core.models import BaseAccessGrant, IvaBasicData
 from ghga_service_commons.utils.utc_dates import UTCDatetime
 
 __all__ = ["AccessGrantsPort"]
@@ -38,6 +38,9 @@ class AccessGrantsPort(ABC):
     class AccessGrantNotFoundError(AccessGrantsError):
         """Raised when an expected access grant could not be found."""
 
+    class IvaNotFoundError(AccessGrantsError):
+        """Raised when the user has no IVA with the given ID."""
+
     @abstractmethod
     async def grant_download_access(
         self,
@@ -52,6 +55,15 @@ class AccessGrantsPort(ABC):
         Returns the ID of the created access grant.
 
         May raise an `AccessGrantsInvalidPeriodError` or a general `AccessGrantsError`.
+        """
+        ...
+
+    @abstractmethod
+    async def get_iva(self, user_id: UUID4, iva_id: UUID4) -> IvaBasicData:
+        """Get the type and value of an IVA that belongs to the given user.
+
+        May raise an `IvaNotFoundError` if the user has no such IVA,
+        or a general `AccessGrantsError`.
         """
         ...
 

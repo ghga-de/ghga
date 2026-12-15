@@ -38,6 +38,7 @@ import {
 import { AccessGrantStatusClassPipe } from '@app/access-requests/pipes/access-grant-status-class-pipe';
 import { AccessRequestStatusClassPipe } from '@app/access-requests/pipes/access-request-status-class-pipe';
 import { AccessRequestService } from '@app/access-requests/services/access-request';
+import { contactEmailState } from '@app/access-requests/utils/contact-email';
 import { UserRegisteredData } from '@app/auth/models/user';
 import { Iva, IvaState } from '@app/ivas/models/iva';
 import { IvaStatePipe } from '@app/ivas/pipes/iva-state-pipe';
@@ -57,6 +58,7 @@ import {
   FRIENDLY_DATE_FORMAT,
 } from '@app/shared/utils/date-formats';
 import { html } from '@app/shared/utils/html';
+import { AccessRequestFormAnswers } from '../access-request-form-answers/access-request-form-answers';
 import { AccessRequestDurationEdit } from '../access-request-duration-edit/access-request-duration-edit';
 import { interval, map } from 'rxjs';
 import { AccessRequestFieldEdit } from '../access-request-field-edit/access-request-field-edit';
@@ -88,6 +90,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
     ExternalLink,
     RouterLink,
     AccessRequestDurationEdit,
+    AccessRequestFormAnswers,
   ],
   providers: [IvaTypePipe, CommonDatePipe],
   templateUrl: './access-request-manager-detail.html',
@@ -231,6 +234,12 @@ export class AccessRequestManagerDetail implements OnInit, HasPendingEdits {
     },
     { defaultValue: undefined },
   );
+
+  /** How the contact email was confirmed when the request was made */
+  protected contactEmailState = computed(() => {
+    const request = this.request();
+    return request ? contactEmailState(request) : undefined;
+  });
 
   /**
    * The external ID with a zero-width space before the `@`, so that it can wrap there.

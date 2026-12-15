@@ -217,7 +217,7 @@ async def test_receive_calc_publish():
     the results.
     """
 
-    with KafkaContainer(image=KAFKA_IMAGE) as kafka:
+    with KafkaContainer(image=KAFKA_IMAGE).with_kraft() as kafka:
         kafka_server = kafka.get_bootstrap_server()
 
         await submit_test_problems(CASES, kafka_server=kafka_server)

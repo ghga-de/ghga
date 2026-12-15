@@ -193,6 +193,9 @@ class Config(BaseSettings):
     # ars
     ars_db_name: str = "ars"
     ars_access_requests_collection: str = "accessRequests"
+    ars_contact_emails_collection: str = "contactEmails"
+    ars_contact_email_codes_collection: str = "contactEmailCodes"
+    ars_sent_contact_email_codes_collection: str = "sentContactEmailCodes"
     ars_url: str = "ars"
 
     # ums
@@ -224,7 +227,7 @@ class Config(BaseSettings):
     nos_db_name: str = "nos"
 
     # notifications
-    mail_url: str = "http://mailhog:8025"
+    mail_url: str = "http://mailpit:8025"
 
     # test OP
     op_url: str = "op.test"

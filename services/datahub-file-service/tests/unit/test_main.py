@@ -27,22 +27,19 @@ from tests.fixtures.config import get_config
 pytestmark = pytest.mark.asyncio
 
 
-@pytest.mark.parametrize(
-    "concluded_a_file, waits",
-    [(True, False), (False, True)],
-    ids=["concluded_a_file", "inconclusive"],
-)
-async def test_wait_after_a_round(concluded_a_file: bool, waits: bool):
-    """DHFS waits out the minimum run interval only after an inconclusive round."""
+async def _run_one_round(*, claimed_a_file: bool) -> tuple[AsyncMock, AsyncMock]:
+    """Run the interrogation loop for one round, and return the mocked interrogator
+    and `sleep`.
+    """
     interrogator = AsyncMock(spec=InterrogatorPort)
     # The CriticalError in the second round ends the loop
     interrogator.interrogate_new_files.side_effect = [
-        concluded_a_file,
+        claimed_a_file,
         InterrogatorPort.CriticalError("end the loop"),
     ]
 
     @asynccontextmanager
-    async def prepare_mock_interrogator(*, config):
+    async def prepare_mock_interrogator(*, config, claimant_id):
         yield interrogator
 
     sleep = AsyncMock()
@@ -52,6 +49,54 @@ async def test_wait_after_a_round(concluded_a_file: bool, waits: bool):
         patch("dhfs.main.sleep", sleep),
     ):
         await run_interrogator()
+    return interrogator, sleep
+
+
+@pytest.mark.parametrize(
+    "claimed_a_file, waits",
+    [(True, False), (False, True)],
+    ids=["claimed_a_file", "claimed_nothing"],
+)
+async def test_wait_after_a_round(claimed_a_file: bool, waits: bool):
+    """DHFS waits out the minimum run interval only after a round that claimed nothing."""
+    interrogator, sleep = await _run_one_round(claimed_a_file=claimed_a_file)
 
     assert interrogator.interrogate_new_files.await_count == 2
     assert sleep.await_count == (1 if waits else 0)
+
+
+async def test_wait_has_up_to_ten_percent_jitter():
+    """The wait after a round lasts up to 10% longer than the minimum run interval."""
+    # Draw the largest jitter allowed
+    with patch("dhfs.main.random.uniform", lambda low, high: high):
+        _, sleep = await _run_one_round(claimed_a_file=False)
+
+    min_run_interval_seconds = get_config().min_run_interval_seconds
+    sleep_duration = sleep.await_args_list[0].args[0]
+    assert sleep_duration == pytest.approx(min_run_interval_seconds * 1.1, abs=0.5)
+
+
+async def test_new_claimant_id_per_process():
+    """Every DHFS process claims files with its own claimant ID."""
+    interrogator = AsyncMock(spec=InterrogatorPort)
+    interrogator.interrogate_new_files.side_effect = InterrogatorPort.CriticalError(
+        "end the loop"
+    )
+    claimant_ids = []
+
+    @asynccontextmanager
+    async def prepare_mock_interrogator(*, config, claimant_id):
+        claimant_ids.append(claimant_id)
+        yield interrogator
+
+    with (
+        patch("dhfs.main.Config", get_config),
+        patch("dhfs.main.prepare_interrogator", prepare_mock_interrogator),
+    ):
+        # Each run stands in for one process
+        await run_interrogator()
+        await run_interrogator()
+
+    assert len(claimant_ids) == 2
+    assert claimant_ids[0] != claimant_ids[1]
+    assert all(claimant_id.version == 4 for claimant_id in claimant_ids)

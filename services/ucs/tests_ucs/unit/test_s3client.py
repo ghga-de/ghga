@@ -117,12 +117,13 @@ async def test_get_part_upload_url(s3_client: S3ClientPort):
     assert "part_no_1" in url
 
 
-async def test_get_part_upload_url_when_s3_upload_not_found(s3_client: S3ClientPort):
-    """Test for error handling when S3 can't find the multipart upload."""
+async def test_get_part_upload_url_without_upload_check(s3_client: S3ClientPort):
+    """Test that a part URL is issued without checking that S3 has the upload; S3
+    rejects a part for an upload that does not exist when it arrives.
+    """
     file_upload = make_file_upload(s3_upload_id="not-real")
-
-    with pytest.raises(S3ClientPort.S3UploadNotFoundError):
-        await s3_client.get_part_upload_url(file_upload=file_upload, part_no=123)
+    url = await s3_client.get_part_upload_url(file_upload=file_upload, part_no=123)
+    assert "part_no_123" in url
 
 
 async def test_complete_multipart_upload(
