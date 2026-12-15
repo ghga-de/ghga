@@ -81,6 +81,14 @@ class FileUpload(BaseModel):
         default=...,
         description="The part size used by the submitter when uploading this file.",
     )
+    reencrypted_object_id: UUID4 | None = Field(
+        default=None,
+        description=(
+            "The ID that FIS issued with the claim, under which DHFS writes the"
+            + " re-encrypted object to the interrogation bucket. None if the claim"
+            + " response lacks it, as from a FIS that predates issuing IDs."
+        ),
+    )
 
     @computed_field  # type: ignore[prop-decorator]
     @cached_property

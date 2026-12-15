@@ -249,11 +249,35 @@ async def test_426_response_handling(
 
 
 async def test_claim_file(central_client: CentralClient, central_api: CentralApiMock):
-    """Test that a claim returns the file on a 200 and None on a 204"""
+    """Test that a claim returns the file on a 200, with the issued object ID when
+    the response carries one, and None on a 204
+    """
+    # A claim response carrying the issued object ID
     file_upload = make_file_upload(decrypted_size=100, encrypted_size=128)
-    central_api.on_claim_file = respond(200, json=file_upload.model_dump(mode="json"))
-    assert await central_client.claim_file() == file_upload
+    issued_file_upload = file_upload.model_copy(
+        update={"reencrypted_object_id": uuid4()}
+    )
+    central_api.on_claim_file = respond(
+        200, json=issued_file_upload.model_dump(mode="json")
+    )
 
+    # The claimed file carries the issued object ID
+    claimed_file = await central_client.claim_file()
+    assert claimed_file == issued_file_upload
+    assert claimed_file.reencrypted_object_id is not None
+
+    # A claim response from a FIS that predates issuing IDs lacks the field
+    central_api.on_claim_file = respond(
+        200,
+        json=file_upload.model_dump(mode="json", exclude={"reencrypted_object_id"}),
+    )
+
+    # The claimed file has no object ID
+    claimed_file = await central_client.claim_file()
+    assert claimed_file == file_upload
+    assert claimed_file.reencrypted_object_id is None
+
+    # No file is waiting
     central_api.on_claim_file = respond(204)
     assert await central_client.claim_file() is None
 

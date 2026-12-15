@@ -56,8 +56,15 @@ class CentralApiMock(MockApi):
         self.route("POST", RELEASE_PATH, "on_release_file")
 
     def serve_claims(self, file_uploads: list[FileUpload]) -> None:
-        """Hand out the files one per claim, in order, then answer 204."""
-        waiting = [file_upload.model_dump(mode="json") for file_upload in file_uploads]
+        """Hand out the files one per claim, in order, then answer 204.
+
+        A file without an issued object ID is served without the field, as a FIS
+        that predates issuing IDs does.
+        """
+        waiting = [
+            file_upload.model_dump(mode="json", exclude_none=True)
+            for file_upload in file_uploads
+        ]
 
         def claim(_: httpx2.Request) -> httpx2.Response:
             if not waiting:
