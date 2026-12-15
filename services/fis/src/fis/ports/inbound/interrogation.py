@@ -123,7 +123,9 @@ class InterrogationHandlerPort(ABC):
 
         If the report relays a success, then deposit the secret with EKSS and publish
         an InterrogationSuccess event. Also updates the file in the database with the
-        new object ID, bucket ID, and encrypted_size.
+        new object ID, bucket ID, and encrypted_size. If the object ledger has no
+        record of the object ID yet, as when a DHFS instance drew the ID itself, add
+        one first.
 
         If the report relays a failure, publish an InterrogationFailure event.
 
@@ -173,8 +175,12 @@ class InterrogationHandlerPort(ABC):
     @abstractmethod
     async def claim_file(
         self, *, storage_alias: str, claimant_id: UUID4
-    ) -> models.BaseFileInformation | None:
-        """Lease the next waiting file of a Data Hub to the caller.
+    ) -> models.ClaimedFile | None:
+        """Lease the next waiting file of a Data Hub to the caller, with a new object
+        ID to write the re-encrypted file under.
+
+        The object ID goes into the object ledger before the lease is written, so FIS
+        has a record of every object a DHFS instance may write.
 
         Files are claimed in this order:
         1. By box priority. All files of the top box go first, then the next box's,

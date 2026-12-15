@@ -64,6 +64,11 @@ def get_lease(file: models.FileUnderInterrogation) -> dict:
     return file.model_dump(include=set(CLEARED_LEASE))
 
 
+async def get_ledger(rig: JointRig) -> list[models.ObjectLedgerRecord]:
+    """Return every record in the object ledger"""
+    return [record async for record in rig.object_ledger_dao.find_all(filter_={})]
+
+
 async def test_get_removable_object_ids(
     rig: JointRig, caplog: pytest.LogCaptureFixture
 ):
@@ -269,6 +274,50 @@ async def test_cross_hub_report_handling(
 
     # Verify that no event was published
     assert not rig.event_store.topics.get(rig.config.file_interrogations_topic)
+
+
+@pytest.mark.parametrize(
+    "issued", [True, False], ids=["issued_by_fis", "drawn_by_dhfs"]
+)
+async def test_report_handling_records_object(rig: JointRig, issued: bool):
+    """Test that an accepted success report leaves one record of its object ID in the
+    object ledger, whether FIS issued the ID with a claim or DHFS drew it itself.
+    """
+    # Store a waiting file, and claim it when FIS issues the object ID
+    file = create_file_under_interrogation(HUB1)
+    await rig.file_dao.insert(file)
+    if issued:
+        claimed_file = await rig.interrogation_handler.claim_file(
+            storage_alias=HUB1, claimant_id=uuid4()
+        )
+        assert claimed_file
+        object_id = claimed_file.reencrypted_object_id
+    else:
+        object_id = uuid4()
+
+    # Submit a success report for the object
+    report = models.InterrogationReportWithSecret(
+        file_id=file.id,
+        storage_alias=file.storage_alias,
+        bucket_id="interrogation1",
+        object_id=object_id,
+        interrogated_at=now_utc_ms_prec(),
+        passed=True,
+        secret=b"secret",
+        encrypted_parts_md5=["abc"],
+        encrypted_parts_sha256=["sha"],
+        encrypted_size=1234,
+    )
+    await rig.interrogation_handler.handle_interrogation_report(
+        storage_alias=HUB1, report=report
+    )
+
+    # The ledger holds exactly one record of the object, naming the file
+    assert await get_ledger(rig) == [
+        models.ObjectLedgerRecord(
+            object_id=object_id, file_id=file.id, storage_alias=HUB1
+        )
+    ]
 
 
 async def test_report_handling_ekss_error(rig: JointRig):
@@ -918,7 +967,10 @@ async def test_claim_file(rig: JointRig):
     """
     handler = rig.interrogation_handler
     claimant_id = uuid4()
+
+    # A claim with no waiting file gets nothing and records no object
     assert await handler.claim_file(storage_alias=HUB1, claimant_id=claimant_id) is None
+    assert not await get_ledger(rig)
 
     file = create_file_under_interrogation(HUB1)
     await rig.file_dao.insert(file)
@@ -927,7 +979,18 @@ async def test_claim_file(rig: JointRig):
     claimed_file = await handler.claim_file(storage_alias=HUB1, claimant_id=claimant_id)
     after_claim = now_utc_ms_prec()
 
-    assert claimed_file == models.BaseFileInformation(**file.model_dump())
+    # The claim serves the file with a new object ID, which the ledger records
+    assert claimed_file
+    object_id = claimed_file.reencrypted_object_id
+    assert claimed_file == models.ClaimedFile(
+        **file.model_dump(), reencrypted_object_id=object_id
+    )
+    assert await rig.object_ledger_dao.get_by_id(object_id) == (
+        models.ObjectLedgerRecord(
+            object_id=object_id, file_id=file.id, storage_alias=HUB1
+        )
+    )
+
     stored_file = await rig.file_dao.get_by_id(file.id)
     assert stored_file.claimed_at
     assert before_claim <= stored_file.claimed_at <= after_claim
@@ -953,11 +1016,22 @@ async def test_claim_file(rig: JointRig):
         storage_alias=HUB1, claimant_id=other_claimant_id
     )
 
-    # Check that it was claimed/is the same, and that times_claimed went up
-    assert reclaimed_file == claimed_file
+    # Check that it is the same file under a new object ID, and that times_claimed
+    #  went up
+    assert reclaimed_file
+    new_object_id = reclaimed_file.reencrypted_object_id
+    assert new_object_id != object_id
+    assert reclaimed_file == claimed_file.model_copy(
+        update={"reencrypted_object_id": new_object_id}
+    )
     stored_file = await rig.file_dao.get_by_id(file.id)
     assert stored_file.leased_by == other_claimant_id
     assert stored_file.times_claimed == 2
+
+    # The ledger keeps the records of both claims
+    records = await get_ledger(rig)
+    assert {record.object_id for record in records} == {object_id, new_object_id}
+    assert {record.file_id for record in records} == {file.id}
 
 
 async def test_claim_file_skips_unclaimable_files(rig: JointRig):
@@ -1022,6 +1096,12 @@ async def test_claim_file_after_losing_a_race(
     }
     assert holders[claimed_file.id] == claimant_id
     assert set(holders.values()) == {claimant_id, rival_claimant_id}
+
+    # Each try recorded an object ID, and the claim serves the one of the winning try
+    records = await get_ledger(rig)
+    assert len(records) == 2
+    claimed_record = (claimed_file.reencrypted_object_id, claimed_file.id)
+    assert claimed_record in {(record.object_id, record.file_id) for record in records}
 
 
 async def test_claim_file_after_its_file_is_deleted(
