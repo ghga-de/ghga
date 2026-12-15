@@ -16,9 +16,9 @@ we decided for **a declared workflow step, `split_excluded_files`, that moves ex
 
 and neglected **deleting the file resources, deleting the references to them, and filtering at the loader**
 
-to achieve **one rule that is visible in `metadata_config.yaml` and in the artifacts, with no change to events or services**
+to achieve **one rule that is visible in `metadata_config.yaml` and in the artifacts, with no change to event schemas or to the code of consuming services**
 
-accepting that **the artifact models change on rollout, the loader's global file count filters on `included_in_submission`, the sample and experiment summaries name the `*_excluded` slots, these slot names must not end in `_files`, and the registry service keeps the unmapped accessions it already recorded**.
+accepting that **the artifact models change on rollout, the loader's global file count takes only files that a dataset lists, the sample and experiment summaries name the `*_excluded` slots, these slot names must not end in `_files`, and the registry service keeps the unmapped accessions it already recorded**.
 
 ## Details
 
@@ -39,7 +39,7 @@ A sample, experiment or individual can be linked to the dataset only through an 
 - **A transformation that splits references.**
   `split_references` moves, from a multivalued reference slot of a class, the identifiers whose referenced resource matches a condition into a new slot of the same class.
   The referenced resource is not changed.
-  A referenced resource that lacks the condition's slot stays where it is, so files of older submissions without the flag remain dataset files.
+  A referenced resource that lacks the condition's slot stays where it is.
 - **A step after inference.**
   The GHGA archive workflow runs it as `split_excluded_files`, after `infer_multiway_references` and before `merge_dataset_file_lists`.
   Everything inferred through the files is computed before the step and stays.
@@ -51,8 +51,8 @@ A sample, experiment or individual can be linked to the dataset only through an 
 - **The summaries follow the dataset's lists.**
   The sample and experiment summaries in `aggregate_stats` walk from the file lists, so their input paths also name the `*_excluded` slots.
   The file summary does not: an excluded file is not counted as a file.
-- **The loader's global file count skips excluded files.**
-  Global statistics count file resources, not dataset lists, so this is the one place outside the transform that applies the rule.
+- **The loader's global file count takes only files that a dataset lists.**
+  It reads the lists of the primary dataset class instead of counting file resources, so the loader does not repeat the rule.
 
 ### Consequences
 
