@@ -93,23 +93,23 @@ export class UploadBoxFileStates {
   /** The number of uploads that failed or were deleted and not uploaded again */
   protected notUploadedCount = computed(() => countNotUploaded(this.counts() ?? {}));
 
-  /** The text of the warning about these uploads */
+  /** The label of the warning about these uploads, which itself shows only a number */
   protected notUploadedLabel = computed(
     () => `${this.#format(this.notUploadedCount())} not uploaded`,
   );
 
   /**
-   * How many of these uploads failed and how many were deleted, one per line. They
-   * are called uploads to tell them from the failed re-encryptions next to them.
+   * The label, then how many of these uploads failed and how many were deleted, one
+   * per line. They are called uploads to tell them from the failed re-encryptions
+   * next to them.
    */
   protected notUploadedDetails = computed(() => {
     const counts = this.counts() ?? {};
-    return NOT_UPLOADED_STATES.filter((state) => counts[state])
-      .map((state) => {
-        const noun = counts[state] === 1 ? 'upload' : 'uploads';
-        return `${this.#format(counts[state]!)} ${noun} ${FileUploadStatePrintable[state]}`;
-      })
-      .join('\n');
+    const lines = NOT_UPLOADED_STATES.filter((state) => counts[state]).map((state) => {
+      const noun = counts[state] === 1 ? 'upload' : 'uploads';
+      return `${this.#format(counts[state]!)} ${noun} ${FileUploadStatePrintable[state]}`;
+    });
+    return [`${this.notUploadedLabel()}:`, ...lines].join('\n');
   });
 
   /**

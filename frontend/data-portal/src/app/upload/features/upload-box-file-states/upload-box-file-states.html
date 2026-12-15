@@ -1,5 +1,6 @@
-<!-- The warning wraps below the bar where the table would get too wide otherwise. -->
-<div class="flex flex-wrap items-center gap-x-2">
+<!-- In narrow windows, where the table would get too wide, the warning may wrap below
+     the bar. In wider ones it must not, or other columns would take the space. -->
+<div class="flex flex-wrap items-center gap-x-2 min-[1340px]:flex-nowrap">
   <div class="flex items-center gap-2">
     <!-- Wide enough for 99,999 files, so that the bars line up in all common rows. -->
     <span class="min-w-14 text-right whitespace-nowrap tabular-nums">{{
@@ -57,7 +58,7 @@
       matTooltipClass="whitespace-pre-line"
     >
       <mat-icon fontIcon="warning" class="!size-5 !text-xl !leading-none"></mat-icon>
-      {{ notUploadedLabel() }}
+      {{ notUploadedCount() | number }}
     </span>
   }
 </div>

@@ -93,9 +93,9 @@ describe('UploadBoxFileStates', () => {
     await renderFileStates(2, { interrogated: 2, failed: 1, cancelled: 1200 });
     const warning = screen.getByRole('img', { name: '1,201 not uploaded' });
     expect(warning).toBeVisible();
-    expect(warning).toHaveTextContent('1,201 not uploaded');
+    expect(warning).toHaveTextContent(/1,201$/);
     expect(warning).toHaveAccessibleDescription(
-      '1 upload failed\n1,200 uploads deleted',
+      '1,201 not uploaded:\n1 upload failed\n1,200 uploads deleted',
     );
   });
 
