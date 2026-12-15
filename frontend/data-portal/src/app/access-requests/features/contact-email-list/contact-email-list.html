@@ -1,0 +1,56 @@
+<h3 #heading id="contact-emails-heading" tabindex="-1" class="mb-1 text-lg">
+  Additional verified contact emails
+</h3>
+@if (hasError()) {
+  <p class="text-base">Your verified contact emails could not be loaded.</p>
+} @else if (isLoading()) {
+  <app-stencil></app-stencil>
+} @else {
+  @let list = entries();
+  @if (!list.length) {
+    <p class="text-base">
+      You have not verified any other address. When you give one in an access request,
+      we send it a code to check that it's yours.
+    </p>
+  } @else {
+    <p class="text-base">
+      You have verified these addresses in access requests. Removing one does not change
+      the requests you have made with it.
+    </p>
+    <ul
+      aria-labelledby="contact-emails-heading"
+      class="border-outline-dark mt-2 border-t"
+    >
+      @for (entry of list; track entry.id) {
+        <li
+          class="border-outline-dark flex items-center justify-between gap-2 border-b py-1"
+        >
+          <div class="min-w-0">
+            <span class="block break-all">{{ entry.email }}</span>
+            <span class="text-secondary block text-sm">
+              @if (entry.expired) {
+                Verification expired on
+                {{ entry.valid_until | date: friendlyDateFormat }}
+              } @else {
+                Verified until {{ entry.valid_until | date: friendlyDateFormat }}
+              }
+            </span>
+          </div>
+          <!-- all wait for one removal, and stay focusable, so that the focus is not lost -->
+          <button
+            mat-icon-button
+            type="button"
+            class="shrink-0"
+            [attr.aria-label]="'Remove ' + entry.email"
+            [disabled]="removing()"
+            disabledInteractive
+            data-umami-event="Contact Email List Remove Clicked"
+            (click)="removeWhenConfirmed(entry)"
+          >
+            <mat-icon fontIcon="delete"></mat-icon>
+          </button>
+        </li>
+      }
+    </ul>
+  }
+}

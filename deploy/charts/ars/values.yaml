@@ -149,6 +149,16 @@ _topics:
     kafkaUser:
       operations:
       - Write
+  contactEmailCodeEvent:
+    topic:
+      name: contact_email_code_topic
+      value: contact-email-codes
+    types:
+    - name: contact_email_code_type
+      value: contact_email_code
+    kafkaUser:
+      operations:
+      - Write
   datasetChangeEvent:
     topic:
       name: dataset_change_topic

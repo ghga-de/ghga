@@ -38,6 +38,7 @@ import {
 import { AccessGrantStatusClassPipe } from '@app/access-requests/pipes/access-grant-status-class-pipe';
 import { AccessRequestStatusClassPipe } from '@app/access-requests/pipes/access-request-status-class-pipe';
 import { AccessRequestService } from '@app/access-requests/services/access-request';
+import { contactEmailState } from '@app/access-requests/utils/contact-email';
 import { UserRegisteredData } from '@app/auth/models/user';
 import { Iva, IvaState } from '@app/ivas/models/iva';
 import { IvaStatePipe } from '@app/ivas/pipes/iva-state-pipe';
@@ -233,6 +234,12 @@ export class AccessRequestManagerDetail implements OnInit, HasPendingEdits {
     },
     { defaultValue: undefined },
   );
+
+  /** How the contact email was confirmed when the request was made */
+  protected contactEmailState = computed(() => {
+    const request = this.request();
+    return request ? contactEmailState(request) : undefined;
+  });
 
   /**
    * The external ID with a zero-width space before the `@`, so that it can wrap there.

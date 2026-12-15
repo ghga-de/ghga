@@ -15,6 +15,10 @@
 #
 """Translators that target the event publishing protocol."""
 
+from hashlib import sha256
+
+from pydantic import UUID4
+
 from ghga_event_schemas import pydantic_ as event_schemas
 from ghga_event_schemas.configs import NotificationEventsConfig
 from hexkit.custom_types import JsonObject
@@ -22,7 +26,18 @@ from hexkit.protocols.eventpub import EventPublisherProtocol
 from nos.core.notifications import Notification
 from nos.ports.outbound.notification_emitter import NotificationEmitterPort
 
-__all__ = ["NotificationEmitter", "NotificationEmitterConfig"]
+__all__ = ["NotificationEmitter", "NotificationEmitterConfig", "email_key"]
+
+
+def email_key(email: str) -> str:
+    """Derive the event key for notifications to the given e-mail address.
+
+    The key is a hash, not the address, for two reasons: event keys must be ASCII,
+    which an address need not be, and keys are logged on every publish and consume,
+    where an address does not belong. The full SHA-256 keeps distinct addresses
+    from sharing a key, and lower case keeps one address on one partition.
+    """
+    return sha256(email.strip().lower().encode()).hexdigest()
 
 
 class NotificationEmitterConfig(NotificationEventsConfig):
@@ -53,11 +68,16 @@ class NotificationEmitter(NotificationEmitterPort):
         cc: list[str] | None = None,
         bcc: list[str] | None = None,
         reply_to: str | None = None,
+        contains_code: bool = False,
     ) -> None:
         """Send notification to the specified email address.
 
         Copies go to the addresses in `cc` and blind copies to those in `bcc`.
         Replies go to `reply_to` instead of the sender, if it is given.
+        The event is keyed by a hash of the address, see `email_key`.
+        Set `contains_code` when the text carries a verification code, so that the
+        notification service drops the notification if sending fails instead of
+        keeping it in its dead letter queue.
         """
         payload: JsonObject = event_schemas.EmailNotification(
             recipient_email=email,
@@ -67,25 +87,43 @@ class NotificationEmitter(NotificationEmitterPort):
             recipient_name=full_name,
             subject=notification.subject,
             plaintext_body=notification.text,
+            contains_code=contains_code,
         ).model_dump()
 
         await self._event_publisher.publish(
             payload=payload,
             type_=self._email_notification_type,
-            key=email,
+            # a hash: keys must be ASCII and are logged, unlike addresses
+            key=email_key(email),
             topic=self._event_topic,
         )
 
-    async def sms_notify(self, *, phone: str, notification: Notification) -> None:
-        """Send notification to the specified phone number."""
+    async def sms_notify(
+        self,
+        *,
+        user_id: UUID4,
+        phone: str,
+        notification: Notification,
+        contains_code: bool = False,
+    ) -> None:
+        """Send notification to the specified phone number of the given user.
+
+        The event is keyed by the user, since keys are logged, where a phone number
+        does not belong, and a hash would not hide it: phone numbers are few enough
+        to hash them all.
+        Set `contains_code` when the text carries a verification code, so that the
+        notification service drops the notification if sending fails instead of
+        keeping it in its dead letter queue.
+        """
         payload: JsonObject = event_schemas.SmsNotification(
             phone=phone,
             text=notification.text,
+            contains_code=contains_code,
         ).model_dump()
 
         await self._event_publisher.publish(
             payload=payload,
             type_=self._sms_notification_type,
-            key=phone,
+            key=str(user_id),
             topic=self._event_topic,
         )

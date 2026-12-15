@@ -2,6 +2,41 @@
   "additionalProperties": false,
   "description": "Modifies the original Settings class provided by the user",
   "properties": {
+    "contact_email_code_valid_minutes": {
+      "default": 60,
+      "description": "How many minutes a verification code for a contact e-mail address stays valid",
+      "minimum": 1,
+      "title": "Contact Email Code Valid Minutes",
+      "type": "integer"
+    },
+    "contact_email_code_max_attempts": {
+      "default": 5,
+      "description": "How many wrong codes can be entered before a verification code for a contact e-mail address is voided",
+      "minimum": 1,
+      "title": "Contact Email Code Max Attempts",
+      "type": "integer"
+    },
+    "contact_email_codes_per_day": {
+      "default": 5,
+      "description": "How many verification codes for contact e-mail addresses a user can request in 24 hours, across all addresses",
+      "minimum": 1,
+      "title": "Contact Email Codes Per Day",
+      "type": "integer"
+    },
+    "contact_email_valid_days": {
+      "default": 365,
+      "description": "How many days the verification of a contact e-mail address is valid for new access requests",
+      "minimum": 1,
+      "title": "Contact Email Valid Days",
+      "type": "integer"
+    },
+    "contact_email_keep_expired_days": {
+      "default": 90,
+      "description": "How many days the record of a contact e-mail address is kept after its verification expired, so that users can be told when it expired",
+      "minimum": 0,
+      "title": "Contact Email Keep Expired Days",
+      "type": "integer"
+    },
     "access_upfront_max_days": {
       "default": 180,
       "description": "The maximum lead time in days to request access grants",
@@ -29,6 +64,22 @@
       "minimum": 1,
       "title": "Access Grant Max Extend",
       "type": "number"
+    },
+    "contact_email_code_topic": {
+      "description": "The name of the topic containing contact e-mail code events.",
+      "examples": [
+        "contact-email-codes"
+      ],
+      "title": "Contact Email Code Topic",
+      "type": "string"
+    },
+    "contact_email_code_type": {
+      "description": "The type to use for contact e-mail code events.",
+      "examples": [
+        "contact_email_code"
+      ],
+      "title": "Contact Email Code Type",
+      "type": "string"
     },
     "notification_topic": {
       "description": "Name of the topic used for notification events.",
@@ -570,6 +621,8 @@
     }
   },
   "required": [
+    "contact_email_code_topic",
+    "contact_email_code_type",
     "notification_topic",
     "sms_notification_type",
     "download_access_url",

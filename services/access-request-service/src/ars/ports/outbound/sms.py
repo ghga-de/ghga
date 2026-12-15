@@ -25,10 +25,15 @@ class SmsNotifierPort(ABC):
     """A port for sending a text message to a phone number."""
 
     @abstractmethod
-    async def send_sms(self, *, phone: str, text: str, key: str) -> None:
+    async def send_sms(
+        self, *, phone: str, text: str, key: str, contains_code: bool = False
+    ) -> None:
         """Send the given text to the given phone number in E.164 format.
 
         The key identifies what the SMS is about. It must not contain the phone
         number, since keys are more widely visible than the message itself.
+        Set `contains_code` when the text carries a verification code, so that the
+        notification service drops the SMS if sending fails instead of keeping it
+        in its dead letter queue.
         """
         ...

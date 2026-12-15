@@ -31,6 +31,8 @@ for the full set of configurable values.
 | `config.sms_notification_type` | The type used for SMS notification events. | `"sms_notification"` |
 | `config.access_request_topic` | Name of the event topic containing access request events | `"access-requests"` |
 | `config.user_topic` | The name of the topic containing user events. | `"users"` |
+| `config.contact_email_code_topic` | The name of the topic containing contact e-mail code events. | `"contact-email-codes"` |
+| `config.contact_email_code_type` | The type to use for contact e-mail code events. | `"contact_email_code"` |
 | `config.auth_topic` | The name of the topic containing auth-related events. | `"auth"` |
 | `config.second_factor_recreated_type` | The event type for recreation of the second factor for authentication | `"second_factor_recreated"` |
 | `config.iva_state_changed_topic` | The name of the topic containing IVA events. | `"ivas"` |
