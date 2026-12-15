@@ -100,6 +100,32 @@ test('keeps the box when submission is cancelled and removes it when confirmed',
   await expect(main.getByText(rowTitle)).toHaveCount(0);
 });
 
+test('asks before submitting a box with incomplete and failed uploads', async ({
+  loggedInPage: page,
+}) => {
+  await goToAccountPage(page);
+
+  const main = page.locator('main');
+  const rowTitle = 'Research Data Upload Box 3 of John';
+  await expect(main.getByText(rowTitle)).toBeVisible();
+  await main
+    .getByRole('button', { name: 'Submit this upload box as complete' })
+    .nth(2)
+    .click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Submit' }).click();
+
+  const dialog = page.getByRole('dialog').filter({ hasText: 'uploads detected!' });
+  await expect(dialog).toContainText(
+    'there is still 1 incomplete file upload and 1 file upload that failed or was deleted',
+  );
+  await dialog.getByRole('button', { name: 'Submit anyway' }).click();
+
+  await expect(page.locator('app-custom-snack-bar')).toContainText(
+    /submitted successfully/i,
+  );
+  await expect(main.getByText(rowTitle)).toHaveCount(0);
+});
+
 test('keeps the paginator of a long file list in the box details in view', async ({
   loggedInPage: page,
 }) => {

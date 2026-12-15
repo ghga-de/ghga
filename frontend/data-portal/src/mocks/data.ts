@@ -1321,7 +1321,7 @@ export const uploadBoxes: BoxRetrievalResults = {
       description: 'Upload box for imaging files of study GHGAS12345678901236',
       last_changed: '2025-02-05T09:00:00Z',
       changed_by: 'doe@test.dev',
-      file_count: 1, // without the upload still in progress
+      file_count: 1, // without the running and the failed upload
       size: 5368709120, // 5 GiB
       storage_alias: 'TUE03',
       max_size: 5_497_558_138_880, // 5 TiB
@@ -1843,6 +1843,20 @@ export const uploadBox5FileUploads: FileUploadWithAccession[] = [
     part_size: 16777216,
     accession: null,
   },
+  {
+    id: 'f3d36607a-b53f-49ed-bf3e-a5f2dbc68005',
+    box_id: 'b0f11e00-0000-4000-8000-a5f2dbc68005',
+    alias: 'sample_image_003.tiff',
+    state: 'failed',
+    state_updated: '2026-02-05T09:00:00Z',
+    storage_alias: 'TUE03',
+    bucket_id: 'inbox-tue03',
+    decrypted_sha256: null,
+    decrypted_size: 1073741824, // 1 GiB
+    encrypted_size: 1073780000,
+    part_size: 16777216,
+    accession: null,
+  },
 ];
 
 /**
@@ -1923,7 +1937,7 @@ export const uploadBox3Uploads = uploadsCollection(uploadBox3FileUploads);
 /** File uploads of box 4 (open, 15 files, two failed) */
 export const uploadBox4Uploads = uploadsCollection(uploadBox4FileUploads);
 
-/** File uploads of box 5 (open, 2 files) */
+/** File uploads of box 5 (open, 3 files, one still uploading and one failed) */
 export const uploadBox5Uploads = uploadsCollection(uploadBox5FileUploads);
 
 /** File uploads of box 6 (locked, 3 files, one awaiting a retry) */
