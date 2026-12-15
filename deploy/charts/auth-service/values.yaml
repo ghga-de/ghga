@@ -205,7 +205,7 @@ apiBasePath: /auth-ext/
 serviceName: auth-service
 serviceInstanceId:
   fromPodName: false
-otelExcludedUrls: /health$
+otelExcludedUrls: "://[^/]+/health$"
 otelResource:
   podName: true
 configMap:
