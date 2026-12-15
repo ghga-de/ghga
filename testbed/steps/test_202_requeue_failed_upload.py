@@ -508,10 +508,11 @@ def check_report_discarded(ordinal: str, fixtures: JointFixture):
 
 @then(parse('the "{ordinal}" file is marked as removable in the interrogation service'))
 def check_file_removable(ordinal: str, fixtures: JointFixture):
-    """Assert the deletion reached FIS, which releases the file for cleanup.
+    """Assert the deletion reached FIS.
 
-    FIS keeps its record of a cancelled file and flips `can_remove`, which is what
-    lets DHFS clean up after it.
+    FIS keeps its record of a cancelled file and flips `can_remove` in the same
+    update that stores the 'cancelled' state. That state, not the flag, is what makes
+    the file's objects in the interrogation bucket removable.
     """
     file_id = _target(fixtures, ordinal)["file_id"]
     deadline = time.monotonic() + 60
@@ -562,6 +563,92 @@ def check_object_removed(
         bucket=getattr(storage_config.buckets, bucket),
         object_id=object_id,
     ), f"{object_id} is still in the {bucket} bucket of {storage_name} storage"
+
+
+@given(parse('FIS has marked the replaced upload of the "{ordinal}" file as deleted'))
+def wait_for_replaced_upload_marked(ordinal: str, fixtures: JointFixture):
+    """Wait until FIS has marked every ledger record of the replaced upload.
+
+    Starting the corrupted upload made UCS delete the cancelled upload it replaced,
+    and FIS marks the upload's records when it gets that deletion. Each claim
+    issues a record, so a file claimed more than once has several, but only the
+    claim that DHFS finished has an object in the interrogation bucket.
+    """
+    # The replaced upload is the one deleted before the corrupted upload
+    replaced_file_id = _target(fixtures, ordinal)["deleted_id"]
+    db_name = fixtures.config.fis_db_name
+    collection_name = fixtures.config.fis_object_ledger_collection
+    file_query = {"file_id": {"$uuid": replaced_file_id}}
+
+    # Wait until no record of the upload is left unmarked
+    assert fixtures.mongo.wait_for_removal(
+        db_name=db_name,
+        collection_name=collection_name,
+        query={**file_query, "file_upload_deleted": False},
+        timeout=60,
+        interval=0.5,
+    ), f"FIS hasn't marked every record of the upload {replaced_file_id} as deleted"
+
+    # The upload has records, so the wait didn't end on an empty ledger
+    records = fixtures.mongo.find_documents(
+        db_name=db_name, collection_name=collection_name, query=file_query
+    )
+    assert records, f"FIS doesn't hold a ledger record of the upload {replaced_file_id}"
+
+    # Remember the IDs, which the cleanup checks look the objects up by
+    _remember(
+        fixtures, ordinal, replaced_object_ids=[record["_id"] for record in records]
+    )
+
+
+def _replaced_objects_in_bucket(
+    *, fixtures: JointFixture, ordinal: str, storage_name: str
+) -> list[str]:
+    """Return the IDs of the replaced upload's objects in the interrogation bucket."""
+    storage_config = fixtures.s3.get_storage_config(storage_name)
+    return [
+        object_id
+        for object_id in _target(fixtures, ordinal)["replaced_object_ids"]
+        if fixtures.s3.does_object_exist(
+            storage_alias=storage_config.storage_alias,
+            bucket=storage_config.buckets.staging,
+            object_id=object_id,
+        )
+    ]
+
+
+@given(
+    parse(
+        'the object of the replaced upload of the "{ordinal}" file is in the interrogation bucket of "{storage_name}" storage'
+    )
+)
+def check_replaced_object_kept(ordinal: str, storage_name: str, fixtures: JointFixture):
+    """Assert the object that DHFS wrote for the replaced upload is still there."""
+    # Only the record of the finished claim has an object
+    assert _replaced_objects_in_bucket(
+        fixtures=fixtures, ordinal=ordinal, storage_name=storage_name
+    ), (
+        f"The interrogation bucket of {storage_name} storage doesn't hold an object"
+        " of the replaced upload"
+    )
+
+
+@then(
+    parse(
+        'the object of the replaced upload of the "{ordinal}" file is gone from the interrogation bucket of "{storage_name}" storage'
+    )
+)
+def check_replaced_object_removed(
+    ordinal: str, storage_name: str, fixtures: JointFixture
+):
+    """Assert the cleanup deleted the replaced upload's object."""
+    # None of the replaced upload's records may have an object left
+    remaining = _replaced_objects_in_bucket(
+        fixtures=fixtures, ordinal=ordinal, storage_name=storage_name
+    )
+    assert not remaining, (
+        f"{remaining} are still in the interrogation bucket of {storage_name} storage"
+    )
 
 
 @then(parse('the upload box for "{storage_name}" storage holds "{count:d}" files'))

@@ -165,6 +165,100 @@ def archive_upload_box(full_name: str, storage_name: str, fixtures: JointFixture
     return response
 
 
+def _reencrypted_object_ids(*, fixtures: JointFixture, storage_name: str) -> set[str]:
+    """Return the IDs of the re-encrypted objects of the files uploaded to a storage.
+
+    The upload listing points an interrogated file at its object in the interrogation
+    bucket, and archival leaves it there. A file pointing elsewhere fails the check:
+    its ID is never in the interrogation bucket, so it would pass as removed.
+    """
+    files = fixtures.state.get_state(f"rdub_{storage_name}_files")
+    assert files, f"No rdub_{storage_name}_files found in state"
+    interrogation_bucket = fixtures.s3.get_storage_config(storage_name).buckets.staging
+    elsewhere = [
+        file["alias"] for file in files if file["bucket_id"] != interrogation_bucket
+    ]
+    assert not elsewhere, f"Files not in the {interrogation_bucket} bucket: {elsewhere}"
+    return {file["object_id"] for file in files}
+
+
+def _interrogation_bucket_object_ids(
+    *, fixtures: JointFixture, storage_name: str
+) -> set[str]:
+    """Return the IDs of the objects in the interrogation bucket of a storage."""
+    storage_config = fixtures.s3.get_storage_config(storage_name)
+    return set(
+        fixtures.s3.list_objects(
+            bucket=storage_config.buckets.staging,
+            storage_alias=storage_config.storage_alias,
+        )
+    )
+
+
+@then(parse('FIS holds all files uploaded to "{storage_name}" as archived'))
+def check_fis_files_archived(storage_name: str, fixtures: JointFixture):
+    """Wait until FIS holds every file of the box as archived.
+
+    RS and FIS each learn from UCS that a file is archived, so RS can list it as
+    archived first. Only the state in FIS lets the cleanup remove the file's object.
+    """
+    files = fixtures.state.get_state(f"rdub_{storage_name}_files")
+    assert files, f"No rdub_{storage_name}_files found in state"
+    for file in files:
+        # SMS can't query several IDs at once, so wait for each file
+        document = fixtures.mongo.wait_for_document(
+            db_name=fixtures.config.fis_db_name,
+            collection_name=fixtures.config.fis_files_collection,
+            query={"_id": file["id"], "state": "archived"},
+            timeout=60,
+            interval=0.5,
+        )
+        # FIS has the file as archived
+        assert document is not None, (
+            f"Timed out waiting for FIS to hold file {file['id']!r} as archived"
+        )
+
+
+@then(
+    parse(
+        'the re-encrypted objects of all files uploaded to "{storage_name}" are still in the interrogation bucket'
+    )
+)
+def check_reencrypted_objects_kept(storage_name: str, fixtures: JointFixture):
+    """Check that the cleanup doesn't remove the objects of files not yet archived."""
+    # The box's objects and the objects in the bucket
+    object_ids = _reencrypted_object_ids(fixtures=fixtures, storage_name=storage_name)
+    bucket_object_ids = _interrogation_bucket_object_ids(
+        fixtures=fixtures, storage_name=storage_name
+    )
+    # Every object of the box is still there
+    missing = sorted(object_ids - bucket_object_ids)
+    assert not missing, (
+        f"The cleanup removed {missing} from the interrogation bucket of"
+        f" {storage_name} storage before archival"
+    )
+
+
+@then(
+    parse(
+        'the re-encrypted objects of all files uploaded to "{storage_name}" are gone from the interrogation bucket'
+    )
+)
+def check_reencrypted_objects_removed(storage_name: str, fixtures: JointFixture):
+    """Check that the cleanup removes the objects of archived files."""
+    # The box's objects and the objects in the bucket
+    object_ids = _reencrypted_object_ids(fixtures=fixtures, storage_name=storage_name)
+    bucket_object_ids = _interrogation_bucket_object_ids(
+        fixtures=fixtures, storage_name=storage_name
+    )
+    # No object of the box is left
+    left = sorted(object_ids & bucket_object_ids)
+    assert not left, (
+        f"The cleanup didn't remove {left} from the interrogation bucket of"
+        f" {storage_name} storage after archival"
+    )
+
+
 @when(
     parse('"{full_name}" retrieves the storage overview'),
     target_fixture="response",

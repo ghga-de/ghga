@@ -18,6 +18,7 @@
 
 from typing import Any
 
+import boto3
 from pytest import fixture
 
 from fixtures.config import Config, S3StorageConfig
@@ -65,6 +66,23 @@ class S3Fixture(StateManager):
         # alias or bucket, which is a broken test rather than an absent object.
         assert response.status_code == 200, f"{response.status_code}: {response.text}"
         return response.json() is True
+
+    def put_object(
+        self, *, storage: S3StorageConfig, bucket_id: str, object_id: str
+    ) -> None:
+        """Write a 1-byte object straight to the S3 endpoint of the given storage.
+
+        The state management service can't write objects, so this uses the storage's
+        own credentials, as hexkit's S3ObjectStorage does.
+        """
+        credentials = storage.credentials
+        client = boto3.client(
+            service_name="s3",
+            endpoint_url=credentials.s3_endpoint_url,
+            aws_access_key_id=credentials.s3_access_key_id,
+            aws_secret_access_key=credentials.s3_secret_access_key.get_secret_value(),
+        )
+        client.put_object(Bucket=bucket_id, Key=object_id, Body=b"\0")
 
     def list_objects(self, bucket: str, storage_alias: str) -> list[str]:
         """List all objects in the specified bucket."""

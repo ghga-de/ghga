@@ -24,6 +24,7 @@ from fixtures.auth import TokenGenerator, auth_fixture
 from fixtures.browser import PlaywrightFixture, playwright_fixture
 from fixtures.config import Config
 from fixtures.connector import ConnectorFixture, connector_fixture
+from fixtures.dhfs import DhfsFixture, dhfs_fixture
 from fixtures.dsk import DskFixture, dsk_fixture
 from fixtures.file import file_fixture
 from fixtures.http_client import HttpClient, Response, http_fixture
@@ -45,6 +46,7 @@ __all__ = [
     "auth_fixture",
     "config_fixture",
     "connector_fixture",
+    "dhfs_fixture",
     "dsk_fixture",
     "file_fixture",
     "http_fixture",
@@ -85,6 +87,7 @@ class JointFixture(NamedTuple):
     vault: VaultFixture
     iva: IVAFixture
     playwright: PlaywrightFixture
+    dhfs: DhfsFixture
 
 
 @fixture(name="config", scope="session")  # pyright: ignore
@@ -108,6 +111,7 @@ def joint_fixture(
     vault: VaultFixture,
     iva: IVAFixture,
     playwright: PlaywrightFixture,
+    dhfs: DhfsFixture,
 ) -> JointFixture:
     """A fixture that collects all fixtures for integration testing."""
 
@@ -124,4 +128,5 @@ def joint_fixture(
         vault,
         iva,
         playwright,
+        dhfs,
     )
