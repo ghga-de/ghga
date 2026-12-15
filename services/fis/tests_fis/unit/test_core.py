@@ -1015,6 +1015,56 @@ async def test_report_handling_conflict(rig: JointRig):
         )
 
 
+@pytest.mark.parametrize("ending", ["cancelled", "archived"])
+async def test_report_refused_for_removable_file(rig: JointRig, ending: str):
+    """Test that a report for a file that was cancelled or archived while a DHFS
+    worked on it is refused, so the file keeps its state and the reported object
+    stays removable.
+    """
+    handler = rig.interrogation_handler
+
+    # Store a waiting file and claim it, which issues the object to be reported
+    file = create_file_under_interrogation(HUB1)
+    await rig.file_dao.insert(file)
+    claimed_file = await handler.claim_file(storage_alias=HUB1, claimant_id=uuid4())
+    assert claimed_file
+    reported_object_id = claimed_file.reencrypted_object_id
+
+    # End the file as UCS would while the DHFS is still re-encrypting it
+    stored_file = await rig.file_dao.get_by_id(file.id)
+    ended_file = stored_file.model_copy(
+        update={"state": ending, "state_updated": now_utc_ms_prec()}
+    )
+    await handler.process_file_upload(file=ended_file)
+
+    # Submit the late success report, which is refused
+    report = models.InterrogationReportWithSecret(
+        file_id=file.id,
+        storage_alias=HUB1,
+        bucket_id="interrogation1",
+        object_id=reported_object_id,
+        interrogated_at=now_utc_ms_prec(),
+        passed=True,
+        secret=b"secret",
+        encrypted_parts_md5=["abc"],
+        encrypted_parts_sha256=["sha"],
+        encrypted_size=1234,
+    )
+    with pytest.raises(InterrogationHandlerPort.InterrogationReportConflict):
+        await handler.handle_interrogation_report(report=report)
+
+    # The file keeps its state, and neither the secret nor the report was stored
+    assert (await rig.file_dao.get_by_id(file.id)).state == ending
+    rig.secrets_client.deposit_secret.assert_not_called()
+    with pytest.raises(ResourceNotFoundError):
+        await rig.interrogation_report_dao.get_by_id(file.id)
+
+    # The reported object is still removable
+    assert await handler.get_removable_object_ids(
+        storage_alias=HUB1, object_ids=[reported_object_id]
+    ) == [reported_object_id]
+
+
 @pytest.mark.parametrize("passed", [True, False], ids=["passing", "failing"])
 async def test_report_handling_after_requeue(rig: JointRig, passed: bool):
     """Verify that a report submitted after a requeue is not treated any differently than other reports."""

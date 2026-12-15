@@ -205,7 +205,8 @@ class InterrogationHandler(InterrogationHandlerPort):
         - FileNotFoundError if there's no file with the ID specified in the report.
         - SecretRejected if the EKSS rejects the secret.
         - SecretDepositionError if there's another problem depositing the secret with EKSS.
-        - InterrogationReportConflict if a submitted report contradicts the database.
+        - InterrogationReportConflict if a submitted report contradicts the database,
+          or if the file is cancelled or archived.
         """
         # First make sure we have this file
         file_id = report.file_id
@@ -221,9 +222,18 @@ class InterrogationHandler(InterrogationHandlerPort):
         if await self._check_if_report_is_duplicate(report=report):
             return
 
-        # If this point is reached, it is a new report - proceed normally
+        # Don't accept a report for a removable file (cancelled/failed)
+        if file.state in _REMOVABLE_FILE_STATES:
+            log.info(
+                "Refused a report for file %s, which is %s.",
+                file_id,
+                file.state,
+                extra={"file_id": file_id, "object_id": report.object_id},
+            )
+            raise self.InterrogationReportConflict(file_id=file_id)
 
-        # See if this is a success report or a failure report
+        # If this point is reached, it is a new report - proceed normally, so see
+        #  if this is a success report or a failure report
         if report.passed:
             await self._handle_successful_report(report=report, file=file)
         else:

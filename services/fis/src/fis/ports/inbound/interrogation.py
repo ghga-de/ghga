@@ -127,6 +127,8 @@ class InterrogationHandlerPort(ABC):
         - FileNotFoundError if there's no file with the ID specified in the report.
         - SecretRejected if the EKSS rejects the secret.
         - SecretDepositionError if there's another problem depositing the secret with EKSS.
+        - InterrogationReportConflict if a submitted report contradicts the database,
+          or if the file is cancelled or archived.
         """
 
     @abstractmethod
