@@ -1,6 +1,6 @@
 ---
-status: proposed
-date: 2026-11-24
+status: accepted
+date: 2026-12-15
 tags: [backend, deploy]
 ---
 
@@ -34,16 +34,23 @@ hexkit already sets up OpenTelemetry for tracing, configured through the standar
 ### Decision
 
 Metrics go through the same OpenTelemetry setup as traces.
-`configure_opentelemetry` sets up a `MeterProvider` that pushes via OTLP when `enable_otel_metrics` is on, and it is off by default.
+`configure_opentelemetry` sets up a `MeterProvider` with the tracing resource when `enable_otel_metrics` is on next to `enable_opentelemetry`; it is off by default.
+The provider pushes via OTLP every `OTEL_METRIC_EXPORT_INTERVAL`, 60 seconds unless set.
 Services record metrics through the OpenTelemetry API, which hands out no-op instruments while metrics are off.
 
 Every process gets its own `service.instance.id`, which Prometheus sees as the `instance` label, so replicas and workers never share a series.
-The common chart adds `k8s.pod.name` to the resource.
+The common chart adds `k8s.pod.name` to the resource through `OTEL_RESOURCE_ATTRIBUTES`.
+
+Metric names start with `ghga.`, which Prometheus shows as `ghga_`; `refresh_gauge` adds it, while counters and histograms name it themselves.
+Attributes follow OpenTelemetry's semantic conventions where one fits, such as `messaging.destination.name` for a topic, and start with `ghga.` otherwise.
 
 Counters and histograms are recorded inline where things happen.
-A value read from an async source, such as a database, is reported through `refresh_gauge` from ghga-service-commons: a task on the event loop awaits the read every interval and caches the result with its read time, and an observable gauge's callback, which runs on the exporter thread, only reports that cached result.
-A read returns either one number or one value per set of attributes, such as one per topic, and each set becomes its own series.
+A value read from an async source, such as a database, is reported through `refresh_gauge` from ghga-service-commons (its `metrics` extra).
+It is an async context manager that a service keeps open for its lifetime: a task on the event loop awaits the read every interval, 30 seconds by default, and caches the result with its read time, and an observable gauge's callback, which runs on the exporter thread, only reports that cached result.
+A read returns `GaugeReading`s, one without attributes for a single value or one per set of attributes, such as one per topic, and each set becomes its own series.
+A read that fails or exceeds its timeout, 10 seconds by default, is logged and keeps the previous result.
 The gauge reports nothing before the first read and once the result is older than three intervals, so the series goes absent instead of going stale.
+A service implements the read as an outbound adapter, typically one MongoDB aggregation that counts the documents of a collection per attribute set, and opens the gauge in its `inject` module.
 
 ```mermaid
 sequenceDiagram
@@ -85,7 +92,7 @@ Otherwise FastAPI's telemetry records that app under other metric names and igno
 - A gauge name can be used once per meter and process, since OpenTelemetry cannot remove a gauge; `refresh_gauge` raises on a second one.
 - A series that a read no longer returns goes absent rather than to 0, e.g. a topic whose last dead letter is gone; a read that should show 0 returns it explicitly.
 - HTTP metrics keep contrib's older names, such as `http.server.duration`, unless a deployment sets `OTEL_SEMCONV_STABILITY_OPT_IN=http`.
-- A service whose app misses the instrumentor still exports HTTP metrics, under FastAPI's names and with the health probes, so the mistake shows on dashboards rather than as an error; a test that checks the app's class catches it.
+- A service whose app misses the instrumentor still exports HTTP metrics, under FastAPI's names and with the health probes, so the mistake shows on dashboards rather than as an error; a test that checks the instrumentation scope of a request span catches it.
 - The endpoint approach of #220 is not taken up again.
 
 ### Alternatives
