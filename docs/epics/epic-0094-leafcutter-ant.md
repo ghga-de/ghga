@@ -51,7 +51,8 @@ DHFS:
 
 ### Optional
 
-- Give `S3Cleaner` a minimum object age, which bounds the cleanup race listed under [Known limitations](#known-limitations).
+None.
+The object ledger in [ADR-0050](../adrs/adr-0050-dhfs-instances-coordinate-through-file-leases.md#decision) replaces the minimum object age for `S3Cleaner`.
 
 ### Not included
 
@@ -340,7 +341,7 @@ Set `max_lease_hold_seconds` to the longest single interrogation the team expect
 | One claim per file and immediate re-polling ([ADR-0050](../adrs/adr-0050-dhfs-instances-coordinate-through-file-leases.md#consequences)) | One claim per file instead of one GET per batch, plus one renewal every 4 minutes per working instance | One claim per file, as FIS already takes one report per file |
 | A DHFS that predates leases lists through the GET and ignores leases ([ADR-0050](../adrs/adr-0050-dhfs-instances-coordinate-through-file-leases.md#consequences)) | During a hub's rolling update, the old pod can re-encrypt a file the new pod claimed, as two instances do today | The overlap of old and new pods in that rolling update |
 | `report_success` catches a `CentralAPIError`, and DHFS stops renewing | The file waits for its lease to expire instead of the next poll | One lease, 22 minutes by default, up from one poll interval |
-| Between `complete_upload` and FIS accepting the report, `check_if_removable` answers `True` for the re-encrypted object | A concurrent cleanup run deletes the object; each working instance exposes one | Unbounded until the optional minimum object age in `S3Cleaner` |
+| An interrogation loses its lease or gives up after it wrote its object | The object stays in the interrogation bucket | Until its file is archived, cancelled or deleted, through the object ledger ([ADR-0050](../adrs/adr-0050-dhfs-instances-coordinate-through-file-leases.md#decision)) |
 | `handle_interrogation_report` has no state guard, as today | A success report after a cancellation still publishes `interrogation_success` | Unchanged by leases; more instances make the window easier to hit |
 
 ### Rollout
