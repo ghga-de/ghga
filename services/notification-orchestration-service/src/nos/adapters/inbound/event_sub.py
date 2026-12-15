@@ -155,10 +155,39 @@ class EventSubTranslator(EventSubscriberProtocol):
         key: Ascii,
         event_id: UUID4,
     ) -> None:
-        """Consumes an event"""
+        """Consumes an event.
+
+        A failed IVA code event is dropped like a failed contact email code: the
+        dead letter queue would store the plain code, which is valid for days, and
+        the phone number.
+        Nothing retries a dropped event, so the log names its key, which holds the
+        ID of the IVA whose code was lost.
+        """
         if type_ == self._config.contact_email_code_type:
             await self._send_contact_email_code(payload=payload, event_id=event_id)
             return
+        if type_ != self._config.iva_send_code_type:
+            await self._process(
+                payload=payload, type_=type_, key=key, event_id=event_id
+            )
+            return
+        try:
+            await self._process(
+                payload=payload, type_=type_, key=key, event_id=event_id
+            )
+        except Exception as err:
+            # Only the class: a validation error quotes the payload
+            log.error(
+                "Dropped IVA code event %s with key %s after %s.",
+                event_id,
+                key,
+                type(err).__name__,
+            )
+
+    async def _process(
+        self, *, payload: JsonObject, type_: Ascii, key: Ascii, event_id: UUID4
+    ) -> None:
+        """Handle an event once and record its ID, raising any error."""
         if await self._have_we_seen_this_event(event_id=event_id):
             log.debug(
                 "Event ID %s has already been processed, skipping further handling.",

@@ -564,6 +564,7 @@ async def test_send_code_via_sms(
         text=notifications.IVA_SEND_CODE_TRANSMISSION.text.format(
             code=test_payload["code"]
         ),
+        contains_code=True,
     )
 
     # Build the list of expected events
@@ -579,6 +580,51 @@ async def test_send_code_via_sms(
         in_topic=joint_fixture.config.notification_topic,
     ):
         await joint_fixture.event_subscriber.run(forever=False)
+
+
+async def test_iva_code_failure_is_dropped(
+    joint_fixture: JointFixture, caplog: pytest.LogCaptureFixture
+):
+    """A failed IVA code event is dropped, not sent to the DLQ, and its log is clean.
+
+    The DLQ would store the plain code and the phone number, so neither may reach it
+    or the log.
+    """
+    payload = {
+        "value": "+491234567890",
+        "code": "734591",
+        "type": "Pigeon",
+        "user_id": str(TEST_USER.user_id),
+    }
+    key = f"iva-{uuid4()}"
+    await joint_fixture.kafka.publish_event(
+        payload=payload,
+        type_=joint_fixture.config.iva_send_code_type,
+        topic=joint_fixture.config.iva_state_changed_topic,
+        key=key,
+    )
+
+    # aiokafka's own debug log traces raw records, so it stays at INFO
+    caplog.set_level("INFO")
+    for logger in ("nos", "hexkit"):
+        caplog.set_level("DEBUG", logger=logger)
+    async with (
+        joint_fixture.kafka.record_events(
+            in_topic=joint_fixture.config.kafka_dlq_topic
+        ) as dlq_recorder,
+        joint_fixture.kafka.record_events(
+            in_topic=joint_fixture.config.notification_topic
+        ) as notification_recorder,
+    ):
+        await joint_fixture.event_subscriber.run(forever=False)
+
+    assert not dlq_recorder.recorded_events
+    assert not notification_recorder.recorded_events
+    dropped = [r for r in caplog.records if "Dropped" in r.getMessage()]
+    assert [r.levelname for r in dropped] == ["ERROR"]
+    assert f"with key {key} after EventSchemaValidationError" in caplog.text
+    assert payload["code"] not in caplog.text
+    assert payload["value"] not in caplog.text
 
 
 async def test_access_request_with_form_is_stored(joint_fixture: JointFixture):
@@ -923,6 +969,7 @@ async def test_send_contact_email_code(
             recipient_name=TEST_USER.name,
             subject=notification.subject,
             plaintext_body=notification.text,
+            contains_code=True,
         ).model_dump(),
         type_=joint_fixture.config.email_notification_type,
         key=email_key(code_event.email),
@@ -966,6 +1013,7 @@ async def test_contact_email_code_for_an_unknown_user(joint_fixture: JointFixtur
             recipient_name=NEUTRAL_USER_NAME,
             subject=notification.subject,
             plaintext_body=notification.text,
+            contains_code=True,
         ).model_dump(),
         type_=joint_fixture.config.email_notification_type,
         key=email_key(CONTACT_EMAIL),

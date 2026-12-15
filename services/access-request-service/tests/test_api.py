@@ -1524,7 +1524,11 @@ async def test_send_verification_sms(
     event = recorder.recorded_events[0]
     assert event.type_ == config.sms_notification_type
     assert event.key == access_request_id
-    assert event.payload == {"phone": "+4915123456789", "text": SMS_DATA["text"]}
+    assert event.payload == {
+        "phone": "+4915123456789",
+        "text": SMS_DATA["text"],
+        "contains_code": True,
+    }
 
     response = await client.get(
         f"/access-requests/{access_request_id}", headers=auth_headers_steward
