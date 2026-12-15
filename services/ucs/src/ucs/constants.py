@@ -30,7 +30,7 @@ COUNTED_UPLOAD_STATES = (
     "awaiting_archival",
     "archived",
 )
-# Seconds a box stats refresh waits for the box's lock before it goes on without it
+# How long a box stats refresh waits for the box's lock, in seconds
 BOX_STATS_LOCK_TIMEOUT = 1
 MIN_PART_SIZE = 5 * 1024**2
 MAX_PART_SIZE = 5 * 1024**3

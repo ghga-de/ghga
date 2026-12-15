@@ -71,10 +71,7 @@ class FakeUploadClient(UploadClient):
         return list(self.uploads)
 
     async def delete_file(self, *, file_id, file_alias) -> None:
-        """Record the deletion and drop the file from the box.
-
-        An alias in ``errors`` raises its error instead.
-        """
+        """Record and drop the file, or raise its alias's entry in ``errors``."""
         if file_alias in self.errors:
             raise self.errors[file_alias]
         self.deleted.append((file_id, file_alias))
@@ -698,7 +695,7 @@ async def test_complete_rm_remote_aliases():
 
     assert sorted(await _complete(completer, "rm ")) == ["alpha.vcf", "beta.bam"]
     assert await _complete(completer, "rm al") == ["alpha.vcf"]
-    # Only the first rm argument is completed, so the shell never proposes more files.
+    # Only the first argument is completed.
     assert await _complete(completer, "rm alpha.vcf ") == []
 
 

@@ -131,8 +131,7 @@ class WorkPackageClient:
 
         Returns a 2-tuple containing the RDUB ID and FUB ID, in that order.
 
-        Results from this method are cached per instance: call it as
-        `get_package_box_ids()`.
+        Cached per instance: call it as `get_package_box_ids()`.
 
         Raises:
             NoWorkPackageAccessError: If a 403 is received.

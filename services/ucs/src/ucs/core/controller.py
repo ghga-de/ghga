@@ -77,7 +77,7 @@ async def _held_if_free_soon(
 ) -> AsyncIterator[None]:
     """Hold `lock` if it comes free within `BOX_STATS_LOCK_TIMEOUT` seconds.
 
-    Otherwise go on without it. A wait that times out does not take the lock.
+    Otherwise go on without it.
     """
     acquired = False
     with contextlib.suppress(TimeoutError):
@@ -272,16 +272,14 @@ class UploadController(UploadControllerPort):
 
         This helps mitigate potential state inconsistency arising from a hard crash.
 
-        Refreshes of one box wait for each other in this process, so changes that
-        arrive together, such as a batch of deletes, do not lose the version check to
-        each other and wait out its retry interval. Writes from other processes are
-        still caught by the version check: the retry mechanism waits a brief interval
-        before re-fetching the box and re-calculating the stats, then attempts the
-        update again. The lock is held for one attempt at a time, so that wait does
-        not hold up the other refreshes. An attempt waits at most
-        `BOX_STATS_LOCK_TIMEOUT` seconds for the lock and then goes on without it, so
-        a refresh that stalls, e.g. on the database, does not stall the others; the
-        version check still guards that write.
+        Potential race conditions are mitigated by a basic retry mechanism that waits
+        a brief interval before re-fetching the box and re-calculating the stats, then
+        attempting the update again.
+
+        Within this process, refreshes of one box also take turns, one attempt at a
+        time, so a batch of deletes does not lose the version check to itself. An
+        attempt waits at most `BOX_STATS_LOCK_TIMEOUT` seconds for its turn, so a
+        stalled refresh does not stall the others.
 
         Raises:
         - `BoxNotFoundError` if the box no longer exists.
@@ -299,10 +297,7 @@ class UploadController(UploadControllerPort):
                     await self._refresh_box_stats(box_id=box_id)
 
     async def _refresh_box_stats(self, *, box_id: UUID4) -> None:
-        """Recalculate the box stats once and write them if they changed.
-
-        Called by `_update_box_stats()`, which documents the behavior and errors.
-        """
+        """Recalculate the box stats once and write them if they changed."""
         box = await self._get_box(box_id=box_id, require_unlocked=False)
         file_count, total_size = await self._calc_box_stats(box_id=box_id)
 

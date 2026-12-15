@@ -157,8 +157,7 @@ class UboxCompleter(Completer):
         self, preceding: list[str], current: str
     ) -> AsyncIterator[Completion]:
         """Complete ``rm`` against the remote aliases in the upload box."""
-        # rm takes several aliases, but only the first is completed, so the shell
-        # never proposes further files for deletion.
+        # Complete only the first argument, never proposing more files to delete.
         if len(preceding) > 1:
             return
         for alias in await self._remote_aliases():
@@ -370,10 +369,8 @@ class UboxShell:
     async def _do_rm(self, args: list[str]) -> None:
         """Handle the 'rm' command.
 
-        Like a Unix ``rm``, an argument that matches nothing is reported and the
-        files the other arguments name are deleted anyway. More than one file, or
-        any file a pattern matched, is deleted only after the user confirms the
-        list. Files that fail to delete are listed at the end, grouped by reason.
+        Arguments that match nothing are reported, the rest deleted anyway. Several
+        files, or any pattern match, are deleted only after confirmation.
         """
         if not args:
             CLIMessageDisplay.failure("Usage: rm ALIAS [ALIAS ...]")
@@ -392,9 +389,8 @@ class UboxShell:
             CLIMessageDisplay.display(f"'{alias}' is already deleted.")
 
         files = resolved.files
-        # A pattern can match a file the user did not mean: 's[1].bam' matches
-        # 's1.bam' once 's[1].bam' itself is gone. So what a pattern matched is
-        # confirmed even when it is a single file.
+        # Even one pattern match is confirmed: 's[1].bam' matches 's1.bam' once
+        # 's[1].bam' itself is gone.
         if len(files) > 1 or resolved.by_pattern:
             listing = "\n".join(f"  {file.alias}" for file in files)
             CLIMessageDisplay.display(f"This deletes {len(files)} file(s):\n{listing}")
@@ -402,10 +398,8 @@ class UboxShell:
                 CLIMessageDisplay.display("Nothing was deleted.")
                 return
 
-        # Each delete makes several requests, which the transport paces in arrival
-        # order. Started all at once, every delete would wait behind the first
-        # request of all others, and none would finish until near the end; a bound
-        # as large as the connection pool keeps them finishing at a steady rate.
+        # The transport paces requests in arrival order: unbounded, each delete would
+        # wait behind the first request of all others, and none would finish early.
         in_flight = asyncio.Semaphore(get_config().max_concurrent_uploads)
         errors = await asyncio.gather(*(self._delete(f, in_flight) for f in files))
         _report_rm_errors(files, errors)
@@ -413,11 +407,7 @@ class UboxShell:
     async def _delete(
         self, target: UploadedFileInfo, in_flight: asyncio.Semaphore
     ) -> Exception | None:
-        """Delete one file once ``in_flight`` admits it.
-
-        A success is reported right away. An error is returned rather than raised,
-        so the other deletes of a batch go on.
-        """
+        """Delete one file, returning its error rather than raising it."""
         error: Exception | None = None
         try:
             async with in_flight:
@@ -425,8 +415,7 @@ class UboxShell:
                     file_id=target.file_id, file_alias=target.alias
                 )
         except BoxStatsUnavailableError as err:
-            # The Upload API deletes the file before it refreshes the box's stats:
-            # only the refresh failed.
+            # The file is deleted; only the box stats refresh after it failed.
             error = err
         except Exception as err:
             return err
@@ -459,18 +448,12 @@ class _RmTargets(NamedTuple):
 
 
 def _resolve_rm_targets(args: list[str], uploads: list[UploadedFileInfo]) -> _RmTargets:
-    """Resolve ``rm`` arguments to the uploads they name.
+    """Resolve ``rm`` arguments to the uploads they name, in the order named.
 
-    An argument equal to an alias names only that upload, so an alias holding
-    ``[`` can still be removed: as a pattern it would not match itself. If that
-    upload is deleted already, the argument lands in ``already_deleted`` rather
-    than ``files``. Any other argument with a wildcard is matched with
-    ``fnmatchcase`` against the uploads that are not deleted, case-sensitively on
-    every OS, as aliases are; ``*`` matches ``/`` too.
-
-    ``files`` holds the uploads in the order they were first named, each once,
-    ``unmatched`` the arguments that named nothing, and ``by_pattern`` whether a
-    pattern matched any file.
+    An argument equal to an alias names only that upload, so an alias holding ``[``
+    can still be removed; an upload deleted already goes to ``already_deleted``.
+    Other arguments with a wildcard match the live uploads case-sensitively, with
+    ``*`` matching ``/`` too.
     """
     by_alias = {upload.alias: upload for upload in uploads}
     live = sorted(_visible_uploads(uploads), key=lambda upload: upload.alias)
@@ -500,11 +483,7 @@ def _resolve_rm_targets(args: list[str], uploads: list[UploadedFileInfo]) -> _Rm
 def _report_rm_errors(
     files: list[UploadedFileInfo], errors: list[Exception | None]
 ) -> None:
-    """Print the errors of the deletes of one ``rm`` command, after all have run.
-
-    Grouped by reason, an error that hits the whole box, such as a locked box, shows
-    once rather than once per file.
-    """
+    """Print the failed deletes grouped by reason, so a box-wide error shows once."""
     failed: dict[str, list[str]] = {}
     stale_stats = False
     for file, error in zip(files, errors, strict=True):
@@ -527,10 +506,9 @@ def _report_rm_errors(
 
 
 def _failure_reason(error: Exception) -> str:
-    """Word why a delete failed the same way for every file the error hit.
+    """Say why a delete failed, in words that group failures by cause.
 
-    Failures are grouped by this text, so it leaves out what differs per file: the
-    alias a not-found error names and the file's URL in a failed request.
+    It leaves out what differs per file: the alias and the request URL.
     """
     match error:
         case FileNotInBoxError():

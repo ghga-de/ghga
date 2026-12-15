@@ -412,8 +412,7 @@ async def test_completion_recomputes_box_stats_from_truth(rig: JointRig):
 async def test_concurrent_box_stats_refreshes_do_not_race(rig: JointRig):
     """Test that refreshes of one box wait for each other instead of racing.
 
-    Each refresh yields while it calculates, so if they ran side by side, all but the
-    first would lose the version check and wait out the retry interval.
+    Each refresh yields while it calculates, so without the lock they would race.
     """
     box_id = await rig.create_default_box()
     for index in range(5):
@@ -453,11 +452,7 @@ async def test_concurrent_box_stats_refreshes_do_not_race(rig: JointRig):
 
 
 async def test_failed_box_stats_refresh_releases_the_lock(rig: JointRig):
-    """Test that a refresh that fails lets the next refresh of the box run.
-
-    The second refresh waits for the lock while the first one fails, so it would
-    hang if the failure kept the lock.
-    """
+    """Test that a refresh that fails releases the lock for the next one."""
     box_id = await rig.create_default_box()
     file_upload = make_file_upload(state="inbox")
     file_upload.box_id = box_id
@@ -494,10 +489,9 @@ async def test_failed_box_stats_refresh_releases_the_lock(rig: JointRig):
 async def test_box_stats_refresh_goes_on_past_a_stalled_one(
     rig: JointRig, monkeypatch: pytest.MonkeyPatch
 ):
-    """Test that a refresh waits only briefly for a refresh that stalls holding the lock.
+    """Test that a refresh goes on without the lock when a stalled refresh holds it.
 
-    It then refreshes without the lock, and the stalled refresh, once it goes on,
-    loses the version check and finds the stats already written.
+    The stalled refresh then finds the stats already written.
     """
     monkeypatch.setattr("ucs.core.controller.BOX_STATS_LOCK_TIMEOUT", 0.01)
     box_id = await rig.create_default_box()
