@@ -230,7 +230,11 @@ class InterrogationHandler(InterrogationHandlerPort):
                 file.state,
                 extra={"file_id": file_id, "object_id": report.object_id},
             )
-            raise self.InterrogationReportConflict(file_id=file_id)
+            raise self.InterrogationReportConflict(
+                file_id=file_id,
+                reason=f"File {file_id} is {file.state}, so FIS doesn't accept a"
+                + " report for it.",
+            )
 
         # If this point is reached, it is a new report - proceed normally, so see
         #  if this is a success report or a failure report
@@ -273,7 +277,11 @@ class InterrogationHandler(InterrogationHandlerPort):
                     file_id,
                     extra={"file_id": file_id, "differing_fields": different_fields},
                 )
-                raise self.InterrogationReportConflict(file_id=file_id)
+                raise self.InterrogationReportConflict(
+                    file_id=file_id,
+                    reason=f"Already received an InterrogationReport for file {file_id}"
+                    + " and this one does not match.",
+                )
 
             # We've already seen this report, so don't do anything
             log.info(

@@ -488,13 +488,7 @@ async def post_interrogation_report(
             status_code=404, detail=f"File {report.file_id} not found."
         ) from err
     except InterrogationHandlerPort.InterrogationReportConflict as err:
-        raise HTTPException(
-            status_code=409,
-            detail=(
-                f"Already received an InterrogationReport for file {report.file_id}"
-                + " and this one does not match."
-            ),
-        ) from err
+        raise HTTPException(status_code=409, detail=err.reason) from err
     except InterrogationHandlerPort.SecretRejected as err:
         log.error(
             "EKSS rejected the secret for file %s from %s (%s).",

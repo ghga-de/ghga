@@ -58,10 +58,10 @@ class InterrogationHandlerPort(ABC):
     class InterrogationReportConflict(RuntimeError):
         """Raised when a submitted InterrogationReport conflicts with the database state."""
 
-        def __init__(self, *, file_id: UUID4):
+        def __init__(self, *, file_id: UUID4, reason: str):
+            self.reason = reason
             msg = (
-                f"File {file_id} has already been interrogated, but the new"
-                + " InterrogationReport contradicts what is stored in the database."
+                f"Refused the InterrogationReport for file {file_id}. Reason: {reason}"
             )
             super().__init__(msg)
 

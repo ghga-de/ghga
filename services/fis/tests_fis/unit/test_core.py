@@ -1050,7 +1050,9 @@ async def test_report_refused_for_removable_file(rig: JointRig, ending: str):
         encrypted_parts_sha256=["sha"],
         encrypted_size=1234,
     )
-    with pytest.raises(InterrogationHandlerPort.InterrogationReportConflict):
+    with pytest.raises(
+        InterrogationHandlerPort.InterrogationReportConflict, match=f"is {ending}"
+    ):
         await handler.handle_interrogation_report(report=report)
 
     # The file keeps its state, and neither the secret nor the report was stored
