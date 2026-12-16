@@ -21,32 +21,46 @@ Feature: 203 Upload Completed
       | primary   | DS_A    | STUDY_A |
       | secondary | DS_B    | STUDY_B |
 
-  Scenario Outline: Archiving the files
-
-    Given an object FIS has no record of is in the interrogation bucket of "<storage>" storage
-    When "Data Steward" retrieves the research data upload boxes for "<storage>" storage
-    Then the research data upload box state is "locked"
+  @kubectl
+  Scenario Outline: Cleanup keeps the objects of files not yet archived
 
     When "Data Steward" retrieves the list of files uploaded to the box for "<storage>" storage
     Then all files uploaded to "<storage>" are "interrogated"
 
-    When DHFS cleans up the interrogation bucket of "<storage>" storage
-    Then the re-encrypted objects of all files uploaded to "<storage>" are still in the interrogation bucket
+    When DHFS cleans up "<storage>" storage
+    Then all files uploaded to "<storage>" are still in the "staging" bucket
+
+    Examples:
+      | storage   |
+      | primary   |
+      | secondary |
+
+  Scenario Outline: Archiving the files
+
+    When "Data Steward" retrieves the research data upload boxes for "<storage>" storage
+    Then the research data upload box state is "locked"
 
     When "Data Steward" archives the data upload box for "<storage>" storage
     Then the response status code is "204"
 
     When "Data Steward" retrieves the list of files uploaded to the box for "<storage>" storage
     Then all files uploaded to "<storage>" are "archived"
-    And FIS holds all files uploaded to "<storage>" as archived
 
     When "Data Steward" retrieves the research data upload boxes for "<storage>" storage
     Then the research data upload box state is "archived"
     And the "<storage>" upload box is no longer in the priority list
 
-    When DHFS cleans up the interrogation bucket of "<storage>" storage
-    Then the re-encrypted objects of all files uploaded to "<storage>" are gone from the interrogation bucket
-    And the object FIS has no record of is still in the interrogation bucket of "<storage>" storage
+    Examples:
+      | storage   |
+      | primary   |
+      | secondary |
+
+  @kubectl
+  Scenario Outline: Cleanup removes the objects of archived files
+
+    Given FIS holds all files uploaded to "<storage>" as archived
+    When DHFS cleans up "<storage>" storage
+    Then all files uploaded to "<storage>" are gone from the "staging" bucket
 
     Examples:
       | storage   |

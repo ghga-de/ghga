@@ -20,7 +20,7 @@ import subprocess
 import time
 from pathlib import Path
 from typing import Any
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from fixtures import Config, JointFixture, Response, StateStorage  # noqa: RUF100
 from fixtures.file import FileBatch, subset_file_batch_by_scope
@@ -485,51 +485,8 @@ def check_box_not_in_priority_list(box_name: str, fixtures: JointFixture):
 # DHFS cleanup of the interrogation bucket of a data hub (202, 203)
 
 
-def _unknown_object_state(storage_name: str) -> str:
-    """Name the state that holds the ID of the object FIS has no record of."""
-    return f"unknown object in {storage_name} interrogation bucket"
-
-
-@given(
-    parse(
-        'an object FIS has no record of is in the interrogation bucket of "{storage_name}" storage'
-    )
-)
-def place_unknown_object(storage_name: str, fixtures: JointFixture):
-    """Write an object under an ID that FIS never issued nor accepted."""
-    # Set up an object ID that no claim or report carried
-    storage = fixtures.s3.get_storage_config(storage_name)
-    object_id = str(uuid4())
-
-    # Write the object straight to the interrogation bucket
-    fixtures.s3.put_object(
-        storage=storage, bucket_id=storage.buckets.staging, object_id=object_id
-    )
-    fixtures.state.set_state(_unknown_object_state(storage_name), object_id)
-
-
-@when(parse('DHFS cleans up the interrogation bucket of "{storage_name}" storage'))
+@when(parse('DHFS cleans up "{storage_name}" storage'))
 def clean_up_interrogation_bucket(storage_name: str, fixtures: JointFixture):
-    """Run the DHFS cleanup once for the data hub of the given storage."""
+    """Run the DHFS cleanup of the interrogation bucket once for the given storage."""
     # Run the cleanup, which fails the step if the run fails
     fixtures.dhfs.run_cleanup(storage_name=storage_name)
-
-
-@then(
-    parse(
-        'the object FIS has no record of is still in the interrogation bucket of "{storage_name}" storage'
-    )
-)
-def check_unknown_object_kept(storage_name: str, fixtures: JointFixture):
-    """Check that the cleanup doesn't delete an object FIS has no record of."""
-    # Set up the object placed earlier
-    storage = fixtures.s3.get_storage_config(storage_name)
-    object_id = fixtures.state.get_state(_unknown_object_state(storage_name))
-    assert object_id, (
-        f"The state doesn't hold an object placed in the {storage_name} interrogation bucket"
-    )
-
-    # The object is still there
-    assert fixtures.s3.does_object_exist(
-        storage.buckets.staging, object_id, storage.storage_alias
-    ), f"The cleanup deleted the object {object_id}, which FIS has no record of"

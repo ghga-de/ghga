@@ -40,7 +40,8 @@ dskit 5.4.2 from `main` at `8dd922f86` (release 15.3.1) wrote both; to change th
   - Enable black box testing by setting `black_box_mode` to `true`, as `tb.kind.yaml` does, so `just testbed` runs in this mode.
     Without the setting, white box testing is the default mode.
 - **White Box Testing:** Here, the Test Bed also accesses foundational services (e.g., S3, Kafka, Mongo, Vault) to verify their states, including intermediate ones.
-- In either mode, the DHFS cleanup steps need the cluster and S3 directly: they run `dhfs cleanup` in a DHFS deployment with `kubectl exec` in the context `kube_context`, and write to an interrogation bucket with the credentials in `object_storages`.
+- In either mode, the DHFS cleanup scenarios need the cluster directly: they run `dhfs cleanup` in a DHFS deployment with `kubectl exec` in the context `kube_context`.
+  They carry the `kubectl` tag, so `-m "not kubectl"` skips them where the suite can't reach the cluster.
 
 ### Configuration
 

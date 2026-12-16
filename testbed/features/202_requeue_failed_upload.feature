@@ -23,12 +23,13 @@ Feature: 202 Requeue Failed Upload
     And the object of the "second" file is still in the "inbox" bucket of "primary" storage
     And the file states of the box for "primary" storage are "interrogated: 4, failed_interrogation: 3"
 
+  @kubectl
   Scenario: Cleanup removes the object of a replaced upload
 
     Given FIS has marked the replaced upload of the "second" file as deleted
-    And the object of the replaced upload of the "second" file is in the interrogation bucket of "primary" storage
-    When DHFS cleans up the interrogation bucket of "primary" storage
-    Then the object of the replaced upload of the "second" file is gone from the interrogation bucket of "primary" storage
+    And the replaced object of the "second" file is in the "staging" bucket of "primary" storage
+    When DHFS cleans up "primary" storage
+    Then the replaced object of the "second" file is gone from the "staging" bucket of "primary" storage
 
   Scenario: The box can neither be locked nor archived while files need attention
 

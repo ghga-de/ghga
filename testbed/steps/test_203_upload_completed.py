@@ -165,37 +165,35 @@ def archive_upload_box(full_name: str, storage_name: str, fixtures: JointFixture
     return response
 
 
-def _reencrypted_object_ids(*, fixtures: JointFixture, storage_name: str) -> set[str]:
-    """Return the IDs of the re-encrypted objects of the files uploaded to a storage.
+def _file_object_ids(
+    *, fixtures: JointFixture, bucket_id: str, storage_name: str
+) -> set[str]:
+    """Return the IDs of the objects of the files uploaded to a storage.
 
     The upload listing points an interrogated file at its object in the interrogation
-    bucket, and archival leaves it there. A file pointing elsewhere fails the check:
-    its ID is never in the interrogation bucket, so it would pass as removed.
+    bucket, and archival leaves it there. A file pointing at another bucket fails the
+    check: its ID is never in the given bucket, so it would pass as removed.
     """
     files = fixtures.state.get_state(f"rdub_{storage_name}_files")
     assert files, f"No rdub_{storage_name}_files found in state"
-    interrogation_bucket = fixtures.s3.get_storage_config(storage_name).buckets.staging
-    elsewhere = [
-        file["alias"] for file in files if file["bucket_id"] != interrogation_bucket
-    ]
-    assert not elsewhere, f"Files not in the {interrogation_bucket} bucket: {elsewhere}"
+    elsewhere = [file["alias"] for file in files if file["bucket_id"] != bucket_id]
+    assert not elsewhere, f"Files not in the {bucket_id} bucket: {elsewhere}"
     return {file["object_id"] for file in files}
 
 
-def _interrogation_bucket_object_ids(
-    *, fixtures: JointFixture, storage_name: str
+def _bucket_object_ids(
+    *, fixtures: JointFixture, bucket_id: str, storage_name: str
 ) -> set[str]:
-    """Return the IDs of the objects in the interrogation bucket of a storage."""
+    """Return the IDs of the objects in the given bucket of a storage."""
     storage_config = fixtures.s3.get_storage_config(storage_name)
     return set(
         fixtures.s3.list_objects(
-            bucket=storage_config.buckets.staging,
-            storage_alias=storage_config.storage_alias,
+            bucket=bucket_id, storage_alias=storage_config.storage_alias
         )
     )
 
 
-@then(parse('FIS holds all files uploaded to "{storage_name}" as archived'))
+@given(parse('FIS holds all files uploaded to "{storage_name}" as archived'))
 def check_fis_files_archived(storage_name: str, fixtures: JointFixture):
     """Wait until FIS holds every file of the box as archived.
 
@@ -220,41 +218,43 @@ def check_fis_files_archived(storage_name: str, fixtures: JointFixture):
 
 
 @then(
-    parse(
-        'the re-encrypted objects of all files uploaded to "{storage_name}" are still in the interrogation bucket'
-    )
+    parse('all files uploaded to "{storage_name}" are still in the "{bucket}" bucket')
 )
-def check_reencrypted_objects_kept(storage_name: str, fixtures: JointFixture):
+def check_file_objects_kept(storage_name: str, bucket: str, fixtures: JointFixture):
     """Check that the cleanup doesn't remove the objects of files not yet archived."""
     # The box's objects and the objects in the bucket
-    object_ids = _reencrypted_object_ids(fixtures=fixtures, storage_name=storage_name)
-    bucket_object_ids = _interrogation_bucket_object_ids(
-        fixtures=fixtures, storage_name=storage_name
+    bucket_id = getattr(fixtures.s3.get_storage_config(storage_name).buckets, bucket)
+    object_ids = _file_object_ids(
+        fixtures=fixtures, bucket_id=bucket_id, storage_name=storage_name
+    )
+    bucket_object_ids = _bucket_object_ids(
+        fixtures=fixtures, bucket_id=bucket_id, storage_name=storage_name
     )
     # Every object of the box is still there
     missing = sorted(object_ids - bucket_object_ids)
     assert not missing, (
-        f"The cleanup removed {missing} from the interrogation bucket of"
+        f"The cleanup removed {missing} from the {bucket} bucket of"
         f" {storage_name} storage before archival"
     )
 
 
 @then(
-    parse(
-        'the re-encrypted objects of all files uploaded to "{storage_name}" are gone from the interrogation bucket'
-    )
+    parse('all files uploaded to "{storage_name}" are gone from the "{bucket}" bucket')
 )
-def check_reencrypted_objects_removed(storage_name: str, fixtures: JointFixture):
+def check_file_objects_removed(storage_name: str, bucket: str, fixtures: JointFixture):
     """Check that the cleanup removes the objects of archived files."""
     # The box's objects and the objects in the bucket
-    object_ids = _reencrypted_object_ids(fixtures=fixtures, storage_name=storage_name)
-    bucket_object_ids = _interrogation_bucket_object_ids(
-        fixtures=fixtures, storage_name=storage_name
+    bucket_id = getattr(fixtures.s3.get_storage_config(storage_name).buckets, bucket)
+    object_ids = _file_object_ids(
+        fixtures=fixtures, bucket_id=bucket_id, storage_name=storage_name
+    )
+    bucket_object_ids = _bucket_object_ids(
+        fixtures=fixtures, bucket_id=bucket_id, storage_name=storage_name
     )
     # No object of the box is left
     left = sorted(object_ids & bucket_object_ids)
     assert not left, (
-        f"The cleanup didn't remove {left} from the interrogation bucket of"
+        f"The cleanup didn't remove {left} from the {bucket} bucket of"
         f" {storage_name} storage after archival"
     )
 

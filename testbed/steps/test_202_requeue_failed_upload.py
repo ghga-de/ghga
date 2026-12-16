@@ -602,16 +602,16 @@ def wait_for_replaced_upload_marked(ordinal: str, fixtures: JointFixture):
 
 
 def _replaced_objects_in_bucket(
-    *, fixtures: JointFixture, ordinal: str, storage_name: str
+    *, fixtures: JointFixture, ordinal: str, bucket: str, storage_name: str
 ) -> list[str]:
-    """Return the IDs of the replaced upload's objects in the interrogation bucket."""
+    """Return the IDs of the replaced upload's objects in the given bucket."""
     storage_config = fixtures.s3.get_storage_config(storage_name)
     return [
         object_id
         for object_id in _target(fixtures, ordinal)["replaced_object_ids"]
         if fixtures.s3.does_object_exist(
             storage_alias=storage_config.storage_alias,
-            bucket=storage_config.buckets.staging,
+            bucket=getattr(storage_config.buckets, bucket),
             object_id=object_id,
         )
     ]
@@ -619,35 +619,37 @@ def _replaced_objects_in_bucket(
 
 @given(
     parse(
-        'the object of the replaced upload of the "{ordinal}" file is in the interrogation bucket of "{storage_name}" storage'
+        'the replaced object of the "{ordinal}" file is in the "{bucket}" bucket of "{storage_name}" storage'
     )
 )
-def check_replaced_object_kept(ordinal: str, storage_name: str, fixtures: JointFixture):
+def check_replaced_object_kept(
+    ordinal: str, bucket: str, storage_name: str, fixtures: JointFixture
+):
     """Assert the object that DHFS wrote for the replaced upload is still there."""
     # Only the record of the finished claim has an object
     assert _replaced_objects_in_bucket(
-        fixtures=fixtures, ordinal=ordinal, storage_name=storage_name
+        fixtures=fixtures, ordinal=ordinal, bucket=bucket, storage_name=storage_name
     ), (
-        f"The interrogation bucket of {storage_name} storage doesn't hold an object"
+        f"The {bucket} bucket of {storage_name} storage doesn't hold an object"
         " of the replaced upload"
     )
 
 
 @then(
     parse(
-        'the object of the replaced upload of the "{ordinal}" file is gone from the interrogation bucket of "{storage_name}" storage'
+        'the replaced object of the "{ordinal}" file is gone from the "{bucket}" bucket of "{storage_name}" storage'
     )
 )
 def check_replaced_object_removed(
-    ordinal: str, storage_name: str, fixtures: JointFixture
+    ordinal: str, bucket: str, storage_name: str, fixtures: JointFixture
 ):
     """Assert the cleanup deleted the replaced upload's object."""
     # None of the replaced upload's records may have an object left
     remaining = _replaced_objects_in_bucket(
-        fixtures=fixtures, ordinal=ordinal, storage_name=storage_name
+        fixtures=fixtures, ordinal=ordinal, bucket=bucket, storage_name=storage_name
     )
     assert not remaining, (
-        f"{remaining} are still in the interrogation bucket of {storage_name} storage"
+        f"{remaining} are still in the {bucket} bucket of {storage_name} storage"
     )
 
 

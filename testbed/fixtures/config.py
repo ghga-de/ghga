@@ -93,17 +93,14 @@ class Config(BaseSettings):
         "rs",
     ]
 
-    # The DHFS cleanup steps write to an interrogation bucket with these credentials,
-    # since the state management service can't write objects. kind serves both hubs
-    # from one MinIO, published on the host's port 9000, with the demo chart's keys.
     object_storages: ObjectStoragesConfig = ObjectStoragesConfig(
         **{
             "primary": {
                 "storage_alias": "primary",
                 "credentials": {
-                    "s3_endpoint_url": "http://localhost:9000",
-                    "s3_access_key_id": "demo-access-key",
-                    "s3_secret_access_key": "demo-secret-key",
+                    "s3_endpoint_url": "http://localstack-1:4566",
+                    "s3_access_key_id": "testbed-key",
+                    "s3_secret_access_key": "testbed-secret",
                 },
                 "buckets": {
                     "inbox": "hub1-inbox",
@@ -115,9 +112,9 @@ class Config(BaseSettings):
             "secondary": {
                 "storage_alias": "secondary",
                 "credentials": {
-                    "s3_endpoint_url": "http://localhost:9000",
-                    "s3_access_key_id": "demo-access-key",
-                    "s3_secret_access_key": "demo-secret-key",
+                    "s3_endpoint_url": "http://localstack-2:4566",
+                    "s3_access_key_id": "testbed-key",
+                    "s3_secret_access_key": "testbed-secret",
                 },
                 "buckets": {
                     "inbox": "hub2-inbox",
