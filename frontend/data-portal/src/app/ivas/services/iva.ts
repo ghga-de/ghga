@@ -4,7 +4,7 @@
  * @license Apache-2.0
  */
 
-import { HttpClient, httpResource } from '@angular/common/http';
+import { HttpClient, httpResource, HttpResourceRef } from '@angular/common/http';
 import { computed, inject, Service, signal, untracked } from '@angular/core';
 import { AuthService } from '@app/auth/services/auth';
 import { ConfigService } from '@app/shared/services/config';
@@ -202,6 +202,26 @@ export class IvaService {
   });
 
   /**
+   * Apply a change to a loaded list of IVAs, so that no reload is required.
+   * While the list is loading, the request is started again instead: its response may
+   * lack the change, and setting a value would abort it and leave an incomplete list.
+   * @param resource - the resource holding the list
+   * @param update - the function that applies the change to the list
+   */
+  #updateListLocally<T extends Iva>(
+    resource: HttpResourceRef<T[]>,
+    update: (ivas: T[]) => T[],
+  ): void {
+    if (resource.isLoading()) {
+      // a resource ignores a reload while it is loading, so abort the request first
+      resource.value.set(resource.hasValue() ? resource.value() : []);
+      resource.reload();
+    } else if (!resource.error()) {
+      resource.value.set(update(resource.value()));
+    }
+  }
+
+  /**
    * Add an IVA locally
    * The user name is added properly if added for the current user
    * (the UI does not allow adding IVAs for other users anyway).
@@ -222,6 +242,7 @@ export class IvaService {
     value: string;
     userId?: string;
   }): void {
+    this.#httpCache.delete(this.#ivasBucket);
     const iva: Iva = {
       id,
       type,
@@ -229,19 +250,15 @@ export class IvaService {
       state: IvaState.Unverified,
       changed: new Date().toISOString(),
     };
-    if (!this.userIvas.error()) {
-      this.userIvas.value.set([...this.userIvas.value(), iva]);
-    }
-    if (!this.allIvas.error()) {
-      const user = this.#auth.user();
-      const userWithIva: UserWithIva = {
-        ...iva,
-        user_id: userId ?? user?.id ?? '',
-        user_name: user?.name ?? '',
-        user_email: user?.email ?? '',
-      };
-      this.allIvas.value.set([...this.allIvas.value(), userWithIva]);
-    }
+    this.#updateListLocally(this.userIvas, (ivas) => [...ivas, iva]);
+    const user = this.#auth.user();
+    const userWithIva: UserWithIva = {
+      ...iva,
+      user_id: userId ?? user?.id ?? '',
+      user_name: user?.name ?? '',
+      user_email: user?.email ?? '',
+    };
+    this.#updateListLocally(this.allIvas, (ivas) => [...ivas, userWithIva]);
   }
 
   /**
@@ -281,14 +298,11 @@ export class IvaService {
    * @param ivaId - the ID of the IVA to delete
    */
   #deleteIvaLocally(ivaId: string): void {
+    this.#httpCache.delete(this.#ivasBucket);
     const update = <T extends { id: string }>(ivas: T[]): T[] =>
       ivas.filter((iva) => iva.id !== ivaId);
-    if (!this.userIvas.error()) {
-      this.userIvas.value.set(update(this.userIvas.value()));
-    }
-    if (!this.allIvas.error()) {
-      this.allIvas.value.set(update(this.allIvas.value()));
-    }
+    this.#updateListLocally(this.userIvas, update);
+    this.#updateListLocally(this.allIvas, update);
   }
 
   /**
@@ -320,14 +334,11 @@ export class IvaService {
    * @param state - the new state of the IVA
    */
   #updateIvaStateLocally(ivaId: string, state: IvaState): void {
+    this.#httpCache.delete(this.#ivasBucket);
     const update = <T extends { id: string }>(ivas: T[]): T[] =>
       ivas.map((iva) => (iva.id === ivaId ? { ...iva, state } : iva));
-    if (!this.userIvas.error()) {
-      this.userIvas.value.set(update(this.userIvas.value()));
-    }
-    if (!this.allIvas.error()) {
-      this.allIvas.value.set(update(this.allIvas.value()));
-    }
+    this.#updateListLocally(this.userIvas, update);
+    this.#updateListLocally(this.allIvas, update);
   }
 
   /**

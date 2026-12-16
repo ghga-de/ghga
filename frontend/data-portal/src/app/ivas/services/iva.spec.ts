@@ -20,7 +20,7 @@ import { allIvas, allIvasOfDoe, allIvasOfRoe } from '@app/../mocks/data';
 import { AuthService } from '@app/auth/services/auth';
 import { ConfigService } from '@app/shared/services/config';
 import { httpCacheInterceptor } from '@app/shared/utils/http-cache';
-import { firstValueFrom } from 'rxjs';
+import { firstValueFrom, Observable } from 'rxjs';
 import { IvaType } from '../models/iva';
 import { IvaService } from './iva';
 
@@ -218,6 +218,44 @@ describe('IvaService', () => {
     expect(service.allIvas.value()).toEqual(allIvas);
   });
 
+  it.each([
+    [
+      'created',
+      (): Observable<unknown> =>
+        service.createIva({
+          type: IvaType.Phone,
+          value: '123',
+          userId: 'doe@test.dev',
+        }),
+    ],
+    [
+      'deleted',
+      (): Observable<unknown> =>
+        service.deleteIva({ ivaId: 'iva-1', userId: 'doe@test.dev' }),
+    ],
+    ['updated', (): Observable<unknown> => service.createCodeForIva('iva-1')],
+  ])('should fetch the IVAs again after one has been %s', async (_, change) => {
+    const flush = async (url: string) => {
+      testBed.tick();
+      httpMock.expectOne(`http://mock.dev/auth/${url}`).flush([]);
+      await Promise.resolve(); // wait for loader to return
+    };
+    service.loadAllIvas();
+    await flush('ivas');
+    service.loadUserIvas('doe@test.dev');
+    await flush('users/doe@test.dev/ivas');
+
+    change().subscribe();
+    httpMock.expectOne((req) => req.method !== 'GET').flush({ id: 'iva-1' });
+
+    // reloadAllIvas() and reloadUserIvas() would clear the cache themselves,
+    // and so would hide that the change has not cleared it
+    service.allIvas.reload();
+    await flush('ivas');
+    service.loadUserIvas('doe@test.dev');
+    await flush('users/doe@test.dev/ivas');
+  });
+
   it('should fetch the IVAs of the same user again when the cache has expired', async () => {
     const url = 'http://mock.dev/auth/users/doe@test.dev/ivas';
     const load = async () => {
@@ -257,6 +295,27 @@ describe('IvaService', () => {
       .flush(allIvasOfRoe);
     await Promise.resolve(); // wait for loader to return
     expect(service.userIvas.value()).toEqual(allIvasOfRoe);
+  });
+
+  it('should request lists again that were loading when an IVA was changed', async () => {
+    const urls = ['ivas', 'users/doe@test.dev/ivas'].map(
+      (path) => `http://mock.dev/auth/${path}`,
+    );
+    service.loadAllIvas();
+    service.loadUserIvas('doe@test.dev');
+    testBed.tick();
+    const oldRequests = urls.map((url) => httpMock.expectOne(url));
+
+    service.deleteIva({ ivaId: 'iva-1', userId: 'doe@test.dev' }).subscribe();
+    httpMock.expectOne((req) => req.method === 'DELETE').flush(null);
+    testBed.tick();
+
+    expect(oldRequests.every((req) => req.cancelled)).toBe(true);
+    httpMock.expectOne(urls[0]).flush(allIvas);
+    httpMock.expectOne(urls[1]).flush(allIvasOfDoe);
+    await Promise.resolve(); // wait for loader to return
+    expect(service.allIvas.value()).toEqual(allIvas);
+    expect(service.userIvas.value()).toEqual(allIvasOfDoe);
   });
 
   it('should pass server errors when getting all IVAs', async () => {
