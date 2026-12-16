@@ -13,6 +13,7 @@ import {
   OnInit,
   output,
   signal,
+  untracked,
   viewChild,
 } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
@@ -32,7 +33,7 @@ import { MatSelectModule } from '@angular/material/select';
 import { MatSort, MatSortModule } from '@angular/material/sort';
 import { MatTableDataSource, MatTableModule } from '@angular/material/table';
 import { RouterLink } from '@angular/router';
-import { forkJoin, map, of, startWith, switchMap } from 'rxjs';
+import { catchError, forkJoin, map, of, startWith, switchMap } from 'rxjs';
 
 import { EmFile } from '@app/metadata/models/dataset-information';
 import { MetadataService } from '@app/metadata/services/metadata';
@@ -226,18 +227,29 @@ export class UploadBoxMapping implements OnInit {
   /** Whether the studies list is still loading */
   studiesLoading = computed<boolean>(() => this.#studiesResource.isLoading());
 
+  /** Whether the studies list could not be loaded */
+  studiesError = computed<boolean>(() => !!this.#studiesResource.error());
+
   /** Studies as a sorted array for the dropdown */
   studiesArray = computed<Study[]>(() =>
-    [...this.#studiesResource.value()].sort((a, b) => a.id.localeCompare(b.id)),
-  );
-
-  /** The currently selected Study object */
-  selectedStudy = computed<Study | undefined>(() =>
-    this.#studiesResource.value().find((study) => study.id === this.selectedStudyId()),
+    this.studiesError()
+      ? []
+      : [...this.#studiesResource.value()].sort((a, b) => a.id.localeCompare(b.id)),
   );
 
   /**
-   * Unmapped metadata files of the selected study. `null` while loading.
+   * The currently selected Study object.
+   * Compared by ID, so that the files of the study are not fetched a second time
+   * when the list of studies is loaded again.
+   */
+  selectedStudy = computed<Study | undefined>(
+    () => this.studiesArray().find((study) => study.id === this.selectedStudyId()),
+    { equal: (a, b) => a?.id === b?.id },
+  );
+
+  /**
+   * Unmapped metadata files of the selected study. `null` while loading,
+   * `undefined` if they could not be loaded.
    *
    * File display metadata (accession, name, alias, format) comes from metldata
    * via `filesOfStudyId`, while the unmapped status comes from rs via
@@ -264,12 +276,13 @@ export class UploadBoxMapping implements OnInit {
               map(({ files, fileIds }) =>
                 files.filter((file) => fileIds[file.accession] === null),
               ),
+              catchError(() => of(undefined)),
               startWith(null),
             )
           : of([] as EmFile[]),
       ),
     ),
-    { initialValue: null as EmFile[] | null },
+    { initialValue: null as EmFile[] | null | undefined },
   );
 
   /** Files from the selected study in metadata */
@@ -312,6 +325,13 @@ export class UploadBoxMapping implements OnInit {
     this.#uploadBoxService.allBoxFileUploads.isLoading(),
   );
 
+  /** Whether the files of the study or of the upload box could not be loaded */
+  filesError = computed<boolean>(
+    () =>
+      this.#metadataFilesOrNull() === undefined ||
+      !!this.#uploadBoxService.allBoxFileUploads.error(),
+  );
+
   /** Whether all files are mapped already, so that the box only needs archiving */
   allFilesMapped = computed<boolean>(
     () =>
@@ -332,12 +352,29 @@ export class UploadBoxMapping implements OnInit {
   );
 
   /**
+   * Manual mappings whose metadata file and box file can still be mapped.
+   * Others can be left over in a saved snapshot, when one of the files was mapped or
+   * deleted in the meantime.
+   */
+  #validManualMappings = computed<Map<string, string | null>>(() => {
+    const accessions = new Set(this.metadataFiles().map((file) => file.accession));
+    const boxFileIds = new Set(this.boxFiles().map((file) => file.id));
+    return new Map(
+      [...this.manualMappings()].filter(
+        ([accession, boxFileId]) =>
+          accessions.has(accession) &&
+          (boxFileId === null || boxFileIds.has(boxFileId)),
+      ),
+    );
+  });
+
+  /**
    * Effective mapping: manual entries override auto entries.
    * `null` values in manualMappings explicitly clear an auto-match.
    */
   effectiveMappings = computed<Map<string, string>>(() => {
     const auto = this.autoMappings();
-    const manual = this.manualMappings();
+    const manual = this.#validManualMappings();
     const result = new Map(auto);
     for (const [acc, boxId] of manual) {
       if (boxId === null) {
@@ -377,7 +414,7 @@ export class UploadBoxMapping implements OnInit {
   exactMatchCount = computed(() => {
     let count = 0;
     const auto = this.autoMappings();
-    const manual = this.manualMappings();
+    const manual = this.#validManualMappings();
     for (const [acc, boxId] of auto) {
       // still effectively mapped by auto (not overridden by manual)
       if (!manual.has(acc) || manual.get(acc) === boxId) count++;
@@ -389,7 +426,7 @@ export class UploadBoxMapping implements OnInit {
   manualMappingCount = computed(() => {
     let count = 0;
     const auto = this.autoMappings();
-    const manual = this.manualMappings();
+    const manual = this.#validManualMappings();
     for (const [acc, boxId] of manual) {
       if (boxId !== null && auto.get(acc) !== boxId) count++;
     }
@@ -409,7 +446,7 @@ export class UploadBoxMapping implements OnInit {
   mappingRows = computed<MappingRow[]>(() => {
     const effective = this.effectiveMappings();
     const auto = this.autoMappings();
-    const manual = this.manualMappings();
+    const manual = this.#validManualMappings();
     const byId = this.#boxFileById();
 
     return this.metadataFiles().map((meta) => {
@@ -540,6 +577,24 @@ export class UploadBoxMapping implements OnInit {
        */
       sort.sortChange.emit({ active: sort.active, direction: sort.direction });
     }
+  });
+
+  /**
+   * Start over when the study in a restored snapshot is not offered any more, for
+   * instance because its files have been mapped to another box in the meantime.
+   */
+  #resetMissingStudyEffect = effect(() => {
+    if (!this.selectedStudyId() || this.selectedStudy()) return;
+    if (this.studiesLoading() || this.studiesError()) return;
+    // the study is not needed any more when the box only needs to be archived
+    if (this.boxFilesLoading() || this.allFilesMapped()) return;
+    untracked(() => {
+      this.#resetForm();
+      this.#notificationService.showWarning(
+        'The study selected earlier has no unmapped files any more.' +
+          ' Please select a study again.',
+      );
+    });
   });
 
   /** Persist mapping state whenever the three persistent signals change */
@@ -888,8 +943,11 @@ export class UploadBoxMapping implements OnInit {
   /** Whether the "Confirm and archive" button should be enabled */
   canConfirmAndArchive = computed<boolean>(
     () =>
-      !!this.selectedStudyId() &&
+      !!this.selectedStudy() &&
       !!this.committedMappedField() &&
+      !this.metadataFilesLoading() &&
+      !this.boxFilesLoading() &&
+      !this.filesError() &&
       !this.isSubmitting() &&
       !this.archiveBlockedReason(),
   );

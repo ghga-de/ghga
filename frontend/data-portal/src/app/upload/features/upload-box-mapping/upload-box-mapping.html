@@ -53,6 +53,10 @@
         @if (studiesLoading()) {
           <!-- Studies still loading -->
           <mat-progress-bar mode="indeterminate" class="my-[1em]" />
+        } @else if (studiesError()) {
+          <p class="text-error"
+            >There was an error loading the studies. Please try again later.</p
+          >
         } @else if (selectedStudy(); as study) {
           <!-- Study details with change button -->
           <p class="flex items-center">
@@ -106,7 +110,7 @@
     </mat-card>
 
     <!-- File Mapping card (only shown when a study is selected) -->
-    @if (selectedStudyId()) {
+    @if (selectedStudy()) {
       <mat-card>
         <mat-card-header>
           <mat-card-title><h2>File Mapping</h2></mat-card-title>
@@ -132,6 +136,10 @@
               @if (metadataFilesLoading() || boxFilesLoading()) {
                 <!-- Files still loading -->
                 <mat-progress-bar mode="indeterminate" class="my-[0.5em]" />
+              } @else if (filesError()) {
+                <p class="text-error"
+                  >There was an error loading the files. Please try again later.</p
+                >
               }
               <div class="flex text-base">
                 <span class="w-1/2 pl-4"

@@ -24,7 +24,7 @@ import {
 } from '@app/upload/services/upload-box-mapping-state';
 import { screen } from '@testing-library/angular';
 import userEvent from '@testing-library/user-event';
-import { of, throwError } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { UploadBoxMapping } from './upload-box-mapping';
 import { UploadBoxMappingConfirmDialog } from './upload-box-mapping-confirm-dialog';
 
@@ -132,8 +132,8 @@ class MockUploadBoxService {
   #allBoxFiles = signal<FileUploadWithAccession[]>([]);
 
   allBoxFileUploads = {
-    isLoading: () => false,
-    error: () => undefined,
+    isLoading: signal(false),
+    error: signal<Error | undefined>(undefined),
   };
 
   allBoxFiles = this.#allBoxFiles.asReadonly();
@@ -155,12 +155,17 @@ class MockUploadBoxService {
  * Minimal mock of StudyService for mapping component tests.
  */
 class MockStudyService {
-  #studies = signal<Study[]>([TEST_STUDY]);
+  studyList = signal<Study[]>([TEST_STUDY]);
+  #error = signal<Error | undefined>(undefined);
 
   studies = {
-    value: this.#studies.asReadonly(),
-    isLoading: () => false,
-    error: () => undefined,
+    // like a resource, this throws when the request has failed
+    value: () => {
+      if (this.#error()) throw this.#error();
+      return this.studyList();
+    },
+    isLoading: signal(false),
+    error: this.#error,
   };
 
   loadStudies = vitest.fn();
@@ -180,6 +185,7 @@ const mockNotificationService = {
   showError: vitest.fn(),
   showInfo: vitest.fn(),
   showSuccess: vitest.fn(),
+  showWarning: vitest.fn(),
 };
 const mockNavigationService = { back: vitest.fn() };
 const mockDialog = { open: vitest.fn() };
@@ -212,6 +218,7 @@ describe('UploadBoxMapping', () => {
     mockNotificationService.showError.mockReset();
     mockNotificationService.showInfo.mockReset();
     mockNotificationService.showSuccess.mockReset();
+    mockNotificationService.showWarning.mockReset();
     mockNavigationService.back.mockReset();
     mockMappingStateService.snapshotFor.mockReset();
     mockMappingStateService.saveSnapshot.mockReset();
@@ -505,6 +512,117 @@ describe('UploadBoxMapping', () => {
       'This box cannot be archived yet because there is still 1 incomplete file upload' +
         ' and 1 file that failed re-encryption.',
     );
+  });
+
+  describe('when the data has changed since the tool was opened before', () => {
+    const SNAPSHOT: MappingSnapshot = {
+      studyId: TEST_STUDY.id,
+      mappedField: 'alias',
+      manualMappings: [['meta-3', 'file-3']],
+    };
+    let studyService: MockStudyService;
+
+    beforeEach(() => {
+      studyService = TestBed.inject(StudyService) as unknown as MockStudyService;
+      studyService.loadFileIds.mockClear();
+    });
+
+    it('should start over when the study is not offered any more', async () => {
+      studyService.studies.isLoading.set(true);
+      studyService.studyList.set([]);
+      await createComponent(SNAPSHOT);
+      expect(component.selectedStudyId()).toBe(TEST_STUDY.id);
+
+      studyService.studies.isLoading.set(false);
+      await fixture.whenStable();
+
+      expect(component.selectedStudyId()).toBeUndefined();
+      expect(component.manualMappings()).toEqual(new Map());
+      expect(mockNotificationService.showWarning).toHaveBeenCalledOnce();
+      expect(screen.queryByRole('heading', { name: 'File Mapping' })).toBeNull();
+    });
+
+    it('should not ask for a study when the box only needs to be archived', async () => {
+      studyService.studyList.set([]);
+      uploadBoxService.setBoxFileUploads(
+        TEST_BOX_FILES.map((file) => ({ ...file, accession: `meta-of-${file.id}` })),
+      );
+      await createComponent(SNAPSHOT);
+
+      expect(mockNotificationService.showWarning).not.toHaveBeenCalled();
+    });
+
+    it('should keep the selection and show an error when the studies cannot be loaded', async () => {
+      studyService.studies.error.set(new Error('studies failed'));
+      await createComponent(SNAPSHOT);
+
+      expect(screen.getByText(/error loading the studies/)).toBeVisible();
+      expect(component.selectedStudyId()).toBe(TEST_STUDY.id);
+      expect(component.canConfirmAndArchive()).toBe(false);
+    });
+
+    it('should show an error when the files of the study cannot be loaded', async () => {
+      studyService.loadFileIds.mockReturnValue(
+        throwError(() => new Error('file IDs failed')),
+      );
+      await createComponent(SNAPSHOT);
+
+      expect(screen.getByText(/error loading the files/)).toBeVisible();
+      expect(component.canConfirmAndArchive()).toBe(false);
+    });
+
+    it('should show an error when the files of the box cannot be loaded', async () => {
+      uploadBoxService.allBoxFileUploads.error.set(new Error('files failed'));
+      uploadBoxService.setBoxFileUploads([]);
+      await createComponent(SNAPSHOT);
+
+      expect(screen.getByText(/error loading the files/)).toBeVisible();
+      expect(component.canConfirmAndArchive()).toBe(false);
+    });
+
+    it('should ignore manual mappings of files that cannot be mapped any more', async () => {
+      studyService.loadFileIds.mockReturnValue(
+        of({ ...TEST_FILE_IDS, 'meta-3': 'file-of-other-box' }),
+      );
+      await createComponent({
+        ...SNAPSHOT,
+        manualMappings: [
+          ['meta-2', 'deleted-file'],
+          ['meta-3', 'file-3'],
+        ],
+      });
+
+      expect(component.effectiveMappings()).toEqual(
+        new Map([
+          ['meta-1', 'file-1'],
+          ['meta-2', 'file-2'],
+        ]),
+      );
+      expect(component.unusedBoxFileIds()).toEqual(new Set(['file-3']));
+      expect(component.manualMappingCount()).toBe(0);
+    });
+
+    it('should fetch the files only once when the studies are loaded again', async () => {
+      await createComponent(SNAPSHOT);
+      studyService.studyList.set([{ ...TEST_STUDY }]);
+      await fixture.whenStable();
+
+      expect(studyService.loadFileIds).toHaveBeenCalledOnce();
+    });
+
+    it('should not allow submitting before all files are loaded', async () => {
+      const fileIds = new Subject<FileIdMap>();
+      studyService.loadFileIds.mockReturnValue(fileIds);
+      await createComponent(SNAPSHOT);
+      expect(component.canConfirmAndArchive()).toBe(false);
+
+      fileIds.next(TEST_FILE_IDS);
+      fileIds.complete();
+      expect(component.canConfirmAndArchive()).toBe(true);
+
+      uploadBoxService.allBoxFileUploads.isLoading.set(true);
+      expect(component.canConfirmAndArchive()).toBe(false);
+    });
   });
 
   describe('when a mapping was submitted before, but the box was not archived', () => {
