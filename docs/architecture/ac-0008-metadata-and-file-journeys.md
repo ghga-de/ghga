@@ -112,6 +112,7 @@ The test bed runs the same sequence against a deployment, in `testbed/steps/test
 - Engine: `AccessionRegistry` in `accession_registry/accession_registry.py`.
   A study gets the PID `GHGA.YY.XXX.1`: `YY` is the two-digit UTC year, `XXX` three random RFC 4648 base32 characters, unique within the year.
   A study that supersedes a single study with a study PID (`submit --replaces`) continues its lineage: same root, version raised by one, nothing registered in the accession store.
+  A merge, which supersedes several studies, continues the lineage of the one the data steward picks, or gets a new root if the steward picks none; dskit offers only the predecessors with a study PID.
   Any other study gets a new root at `.1`.
 - A dataset gets `{study_pid}.DS.xxx`, unique within its lineage: `xxx` is drawn against the dataset blocks the accession store holds under the study's `XXX`, which every version shares, and saved there.
   From version 2 on, a dataset whose files equal those of a dataset in an earlier version of the lineage gets that dataset's `xxx` instead (`file_sets.py`, called by `SubmissionRegistry`).
@@ -128,7 +129,9 @@ The test bed runs the same sequence against a deployment, in `testbed/steps/test
 - Persisted in **one JSON file** (`accession_store.py`): `years` holds the minted `XXX` blocks per `YY`, each with the dataset blocks `xxx` minted under it, and `legacy` holds the flat accessions (`GHGAS…`, `GHGAF…`), those minted before study PIDs, those dskit's `amend` and `submit-legacy` mint, and the study accessions given to `submit-legacy`.
   Alias accessions are not stored there, since one is unique once the study PID is.
   The file is an index; the submission store holds which study and dataset PID belongs to which entity, and every accession of a flat-accessioned submission.
-- Alias↔accession stability (`generate_accession_map` in `submission_registry/identifiers.py`): within one submission object, re-upserting the same dataset alias **reuses** its PID; new aliases get new ones; dropped aliases fall out.
+- Alias↔accession stability (`generate_accession_map` in `submission_registry/identifiers.py`): given an existing accession map, a dataset alias that is still in the content **keeps** its PID; new aliases get new ones; dropped aliases fall out.
+  `amend` relies on this.
+  The upsert passes no existing map, so every run of `submit` or `submit-pending` accessions the datasets anew, as said above.
   Every other accession follows from the study PID and the alias, so it stays the same as long as both do.
   `submit` always calls `init_submission` (fresh UUID, empty map), so a new `submit` run of the same aliases mints *fresh* accessions.
   **`dskit metadata amend --submission-id <id>` extends a submission accessioned in the flat scheme**, whose study accession is `GHGA`, one letter and 14 digits.
@@ -156,7 +159,8 @@ The test bed runs the same sequence against a deployment, in `testbed/steps/test
   A pending submission that already has content is accepted too, so a run that stopped before completing can be repeated, keeping its study PID while its datasets are accessioned anew; this also finishes a `metadata submit` run that stopped before completing, which a second `submit` would give a second study PID.
   `list-pending` prints every pending submission with its study PID, ID and title, through the registry's `get_pending_submissions`, so a reservation or a stopped run can be found again.
   The commands live in dskit (`ghga_datasteward_kit/study_pid_reservation.py` and `submit_pending.py`) and only chain `SubmissionRegistry` steps; the PID keeps the year of its reservation.
-  There is still no accession stability *across* submissions. → [changed by the feature](../epics/epic-0093-giraffe.md).
+  Across submissions, only a dataset block carries over: within a lineage, a dataset with the same files as a dataset of an earlier version gets that dataset's block back, under the new study PID.
+  Every other accession changes with the study PID.
 
 ### The LinkML model (current testbed model)
 
