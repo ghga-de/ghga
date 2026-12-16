@@ -26,6 +26,7 @@ from ghga_service_commons.utils.utc_dates import now_as_utc
 from metldata.accession_registry.accession_registry_utils import (
     choose_unused_pid,
     is_study_pid,
+    split_root_and_version,
     split_study_pid,
 )
 from metldata.accession_registry.accession_store import (
@@ -75,8 +76,8 @@ class AccessionRegistry:
                 f"'{study_pid}' is not a study PID, so its lineage cannot be continued."
             )
 
-        root, version = study_pid.rsplit(".", 1)
-        return self._compose_study_pid(root=root, version=int(version) + 1)
+        root, version = split_root_and_version(study_pid)
+        return self._compose_study_pid(root=root, version=version + 1)
 
     def generate_study_accession(
         self, *, predecessor_to_continue: str | None = None
@@ -114,11 +115,11 @@ class AccessionRegistry:
         return self._compose_study_pid(root=root, version=1)
 
     def generate_dataset_accession(
-        self, *, study_pid: str, reused_random_block: DatasetRandomBlock | None = None
+        self, *, study_pid: str, reused_dataset_block: DatasetRandomBlock | None = None
     ) -> str:
         """Generate the PID '{study_pid}.DS.XXX' of a dataset.
 
-        With `reused_random_block`, the PID is built from that block, which a dataset
+        With `reused_dataset_block`, the PID is built from that block, which a dataset
         of an earlier version in the lineage holds already, so nothing is drawn or
         registered. Otherwise the random block 'XXX' must be unique in the lineage,
         across all versions of the study, so it is drawn against the dataset random
@@ -134,9 +135,9 @@ class AccessionRegistry:
                 + " under it."
             )
 
-        if reused_random_block is not None:
+        if reused_dataset_block is not None:
             return self._compose_dataset_pid(
-                study_pid=study_pid, random_block=reused_random_block
+                study_pid=study_pid, random_block=reused_dataset_block
             )
 
         year, study_random_block = split_study_pid(study_pid)
@@ -175,20 +176,12 @@ class AccessionRegistry:
         """
         return self.is_study_class(class_name) or self.is_dataset_class(class_name)
 
-    def generate_accession(
-        self,
-        *,
-        class_name: str,
-        alias: str,
-        study_pid: str,
-        reused_random_block: DatasetRandomBlock | None = None,
-    ) -> str:
+    def generate_accession(self, *, class_name: str, alias: str, study_pid: str) -> str:
         """Get the accession of a resource of the given class within a study.
 
-        The study entity takes the study PID, and datasets get a PID unique in the
-        lineage, or one built from `reused_random_block` if given. Every other
-        resource is accessioned from the study PID and its alias by the
-        `add_accessions` transformation, so it gets none here.
+        The study entity takes the study PID, and datasets get a new PID unique in
+        the lineage. Every other resource is accessioned from the study PID and its
+        alias by the `add_accessions` transformation, so it gets none here.
 
         Raises:
             AccessionGenerationError: If the class is neither the study nor the
@@ -198,9 +191,7 @@ class AccessionRegistry:
             return study_pid
 
         if self.is_dataset_class(class_name):
-            return self.generate_dataset_accession(
-                study_pid=study_pid, reused_random_block=reused_random_block
-            )
+            return self.generate_dataset_accession(study_pid=study_pid)
 
         raise self.AccessionGenerationError(
             f"The class '{class_name}' is neither the study nor the dataset class, so"

@@ -21,7 +21,10 @@ from typing import NamedTuple
 
 from ghga_service_commons.utils.utc_dates import now_as_utc
 from metldata.accession_registry.accession_registry import AccessionRegistry
-from metldata.accession_registry.accession_registry_utils import is_study_pid
+from metldata.accession_registry.accession_registry_utils import (
+    is_study_pid,
+    split_root_and_version,
+)
 from metldata.accession_registry.accession_store import DatasetRandomBlock
 from metldata.custom_types import SubmissionContent
 from metldata.document_index import DocumentIndex
@@ -38,8 +41,8 @@ from metldata.submission_registry.file_sets import (
 from metldata.submission_registry.identifiers import (
     generate_accession_map,
     generate_submission_id,
+    get_study_pid,
     lookup_study_pid,
-    settle_study_pid,
 )
 from metldata.submission_registry.submission_store import SubmissionStore
 from metldata.submission_registry.supersede import (
@@ -349,8 +352,8 @@ class SubmissionRegistry:
         """
         if not is_study_pid(study_pid):
             return {}
-        root, version = study_pid.rsplit(".", 1)
-        if version == "1":
+        root, version = split_root_and_version(study_pid)
+        if version == 1:
             return {}
 
         lineage_document_indices = [
@@ -363,7 +366,7 @@ class SubmissionRegistry:
                 )
             )
             and is_study_pid(other_pid)
-            and other_pid.rsplit(".", 1)[0] == root
+            and split_root_and_version(other_pid)[0] == root
         ]
 
         return match_dataset_blocks(
@@ -452,19 +455,19 @@ class SubmissionRegistry:
             )
 
         # settled first, since its lineage decides which dataset blocks are reused
-        study_pid = settle_study_pid(
+        study_pid = get_study_pid(
             content=content,
-            existing_accession_map=submission.accession_map,
+            accession_map=submission.accession_map,
             accession_registry=self._accession_registry,
             anchor_points_by_target=self._anchor_points_by_target,
             predecessor_to_continue=predecessor_to_continue,
         )
 
-        # only the study PID is kept: the content may differ from an earlier run of
-        # this pending submission, so every dataset is accessioned again
+        # no existing map: the content may differ from an earlier run of this
+        # pending submission, so every dataset is accessioned again
         updated_accession_map = generate_accession_map(
             content=content,
-            existing_accession_map={self._study_anchor: {study_pid: study_pid}},
+            study_pid=study_pid,
             accession_registry=self._accession_registry,
             anchor_points_by_target=self._anchor_points_by_target,
             reused_dataset_blocks=(

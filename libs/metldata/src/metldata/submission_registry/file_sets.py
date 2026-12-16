@@ -24,6 +24,7 @@ from collections import defaultdict
 from collections.abc import Iterable, Iterator
 from typing import Any, NamedTuple, TypeAlias
 
+from metldata.accession_registry.accession_registry_utils import split_dataset_pid
 from metldata.accession_registry.accession_store import DatasetRandomBlock
 from metldata.document_index import DocumentIndex
 from metldata.model_utils.essentials import FILE_DATASET_SLOT, REUSED_ACCESSION_SLOT
@@ -235,8 +236,7 @@ def match_dataset_blocks(
             dataset_pid = dataset_pids[identifier]
             if not file_set or dataset_pid is None:
                 continue
-            # the random block is the last part of '{study_pid}.DS.XXX'
-            block = dataset_pid.rsplit(".", 1)[1]
+            _, block = split_dataset_pid(dataset_pid)
             known_block = block_by_file_set.setdefault(file_set, block)
             if known_block != block:
                 raise DatasetRandomBlockConflictError(blocks={known_block, block})

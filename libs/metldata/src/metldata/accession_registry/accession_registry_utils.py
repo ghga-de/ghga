@@ -20,7 +20,11 @@ import re
 import secrets
 
 from ghga_service_commons.utils.accessions import STUDY_PID_PATTERN
-from metldata.accession_registry.accession_store import StudyRandomBlock, Year
+from metldata.accession_registry.accession_store import (
+    DatasetRandomBlock,
+    StudyRandomBlock,
+    Year,
+)
 
 MAX_RANDOM_ATTEMPTS = 100
 
@@ -39,6 +43,24 @@ def split_study_pid(study_pid: str) -> tuple[Year, StudyRandomBlock]:
     """
     _, year, study_random_block, _ = study_pid.split(".")
     return year, study_random_block
+
+
+def split_root_and_version(study_pid: str) -> tuple[str, int]:
+    """Return the root 'PREFIX.YY.XXX' and the version of a study PID
+    'PREFIX.YY.XXX.V'.
+
+    The caller checks with `is_study_pid` first, since a flat accession has neither.
+    """
+    root, version = study_pid.rsplit(".", 1)
+    return root, int(version)
+
+
+def split_dataset_pid(dataset_pid: str) -> tuple[str, DatasetRandomBlock]:
+    """Return the study PID and the random block of a dataset PID
+    '{study_pid}.DS.XXX'.
+    """
+    study_pid, _, random_block = dataset_pid.rsplit(".", 2)
+    return study_pid, random_block
 
 
 def generate_random_block(alphabet: str, random_block_length: int) -> str:

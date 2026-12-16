@@ -22,7 +22,10 @@ from metldata.accession_registry.accession_registry import AccessionRegistry
 from metldata.accession_registry.accession_store import AccessionStore
 from metldata.config import SubmissionConfig
 from metldata.model_utils.anchors import AnchorPoint
-from metldata.submission_registry.identifiers import generate_accession_map
+from metldata.submission_registry.identifiers import (
+    generate_accession_map,
+    get_study_pid,
+)
 from tests.fixtures.config import config_sub_fixture  # noqa: F401
 
 
@@ -53,22 +56,10 @@ class FakeAccessionRegistry:
             return f"{predecessor_to_continue}.continued"
         return "generated_study_pid"
 
-    def generate_accession(
-        self,
-        *,
-        class_name: str,
-        alias: str,
-        study_pid: str,
-        reused_random_block: str | None = None,
-    ) -> str:
-        """Generate the accession of a resource of the specified class in a study,
-        built from the reused random block if given.
-        """
+    def generate_accession(self, *, class_name: str, alias: str, study_pid: str) -> str:
+        """Generate the accession of a resource of the specified class in a study."""
         if self.is_study_class(class_name):
             return study_pid
-
-        if reused_random_block is not None:
-            return f"{study_pid}.reused_{reused_random_block}"
 
         accession = (
             f"{study_pid}.generated_{class_name.lower()}_accession{self._counter}"
@@ -197,27 +188,36 @@ def test_new_study_alias_keeps_pid():
 def generate_map_continuing_abc(
     existing_accession_map: dict[str, dict[str, str]],
 ) -> dict[str, dict[str, str]]:
-    """Generate the accession map of a study with one dataset, continuing the
-    predecessor 'GHGA.24.ABC.1', with the fake registry.
+    """Get the study PID continuing the predecessor 'GHGA.24.ABC.1' unless the
+    existing map holds one, then generate the accession map of a study with one
+    dataset from it, as the upsert does, with the fake registry.
     """
-    return generate_accession_map(
-        content={
-            "study_anchor": [{"alias": "test_study"}],
-            "dataset_anchor": [{"alias": "DS_A"}],
-        },
-        existing_accession_map=existing_accession_map,
-        accession_registry=FakeAccessionRegistry(),  # type: ignore
-        anchor_points_by_target={
-            "Study": AnchorPoint(
-                root_slot="study_anchor", target_class="Study", identifier_slot="alias"
-            ),
-            "Dataset": AnchorPoint(
-                root_slot="dataset_anchor",
-                target_class="Dataset",
-                identifier_slot="alias",
-            ),
-        },
+    content = {
+        "study_anchor": [{"alias": "test_study"}],
+        "dataset_anchor": [{"alias": "DS_A"}],
+    }
+    anchor_points_by_target = {
+        "Study": AnchorPoint(
+            root_slot="study_anchor", target_class="Study", identifier_slot="alias"
+        ),
+        "Dataset": AnchorPoint(
+            root_slot="dataset_anchor", target_class="Dataset", identifier_slot="alias"
+        ),
+    }
+    accession_registry = FakeAccessionRegistry()
+
+    study_pid = get_study_pid(
+        content=content,
+        accession_map=existing_accession_map,
+        accession_registry=accession_registry,  # type: ignore
+        anchor_points_by_target=anchor_points_by_target,
         predecessor_to_continue="GHGA.24.ABC.1",
+    )
+    return generate_accession_map(
+        content=content,
+        accession_registry=accession_registry,  # type: ignore
+        anchor_points_by_target=anchor_points_by_target,
+        study_pid=study_pid,
     )
 
 

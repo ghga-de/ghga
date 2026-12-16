@@ -29,10 +29,7 @@ from metldata.accession_registry.accession_registry_utils import (
     MAX_RANDOM_ATTEMPTS,
     generate_random_block,
 )
-from metldata.accession_registry.accession_store import (
-    AccessionStore,
-    DatasetRandomBlock,
-)
+from metldata.accession_registry.accession_store import AccessionStore
 from metldata.custom_types import Json
 from metldata.metadata_utils import lookup_self_id
 from metldata.model_utils.anchors import AnchorPoint
@@ -133,19 +130,11 @@ class LegacyAccessionRegistry(AccessionRegistry):
         """
         return True
 
-    def generate_accession(
-        self,
-        *,
-        class_name: str,
-        alias: str,
-        study_pid: str,
-        reused_random_block: DatasetRandomBlock | None = None,
-    ) -> str:
+    def generate_accession(self, *, class_name: str, alias: str, study_pid: str) -> str:
         """Get the flat accession of a resource of the given class.
 
         The study keeps its accession, which `generate_accession_map` passes as
         `study_pid`. Every other resource gets a new one, registered in the store.
-        `reused_random_block` is ignored, since a flat accession has no random block.
 
         Raises:
             AccessionGenerationError: If the class has no flat prefix, or no unused

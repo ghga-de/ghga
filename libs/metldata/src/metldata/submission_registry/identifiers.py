@@ -16,7 +16,7 @@
 
 """Logic for handling identifiers and accessions."""
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from uuid import uuid4
 
@@ -73,14 +73,14 @@ def get_accession(
     alias: str,
     params: SubmissionParams,
     study_pid: str,
-    reused_random_block: DatasetRandomBlock | None = None,
+    reused_dataset_blocks: Mapping[str, DatasetRandomBlock],
 ) -> str:
     """Get the accession of the resource with the given alias, in the class under
     the given anchor.
 
-    The accession in the existing map is kept. An alias without one gets an
-    accession from the accession registry, built from `reused_random_block` if the
-    resource is a dataset that reuses a block of its lineage.
+    The accession in the existing map is kept. A dataset whose alias is in
+    `reused_dataset_blocks` gets a PID built from that block. Any other alias gets
+    an accession from the accession registry.
 
     Raises:
         AccessionGenerationError: If the accession registry finds no unused accession.
@@ -94,11 +94,15 @@ def get_accession(
     class_name = lookup_class_by_anchor_point(
         root_slot=anchor, target_by_anchor_point=params.target_by_anchor_point
     )
+    if params.accession_registry.is_dataset_class(class_name):
+        reused_dataset_block = reused_dataset_blocks.get(alias)
+        if reused_dataset_block is not None:
+            return params.accession_registry.generate_dataset_accession(
+                study_pid=study_pid, reused_dataset_block=reused_dataset_block
+            )
+
     return params.accession_registry.generate_accession(
-        class_name=class_name,
-        alias=alias,
-        study_pid=study_pid,
-        reused_random_block=reused_random_block,
+        class_name=class_name, alias=alias, study_pid=study_pid
     )
 
 
@@ -135,7 +139,9 @@ def lookup_study_pid(*, anchor: str, accession_map: AccessionMap) -> str | None:
 def get_study_pid(
     *,
     content: SubmissionContent,
-    params: SubmissionParams,
+    accession_map: AccessionMap,
+    accession_registry: AccessionRegistry,
+    anchor_points_by_target: dict[str, AnchorPoint],
     predecessor_to_continue: str | None = None,
 ) -> str:
     """Get the PID of the study in the provided content.
@@ -144,55 +150,29 @@ def get_study_pid(
     in the provided accession map is kept, whatever its alias, so re-upserting a
     submission never changes it. Otherwise one is requested from the accession
     registry: the next version of `predecessor_to_continue` if given, else a new
-    lineage.
+    root.
 
     Raises:
         MissingStudyError: If the content holds no study.
         AccessionGenerationError: If no study PID can be generated.
     """
+    target_by_anchor_point = invert_anchor_points_by_target(
+        anchor_points_by_target=anchor_points_by_target
+    )
     for anchor, resources in content.items():
         class_name = lookup_class_by_anchor_point(
-            root_slot=anchor, target_by_anchor_point=params.target_by_anchor_point
+            root_slot=anchor, target_by_anchor_point=target_by_anchor_point
         )
-        if not params.accession_registry.is_study_class(class_name) or not resources:
+        if not accession_registry.is_study_class(class_name) or not resources:
             continue
 
         return lookup_study_pid(
-            anchor=anchor, accession_map=params.accession_map
-        ) or params.accession_registry.generate_study_accession(
+            anchor=anchor, accession_map=accession_map
+        ) or accession_registry.generate_study_accession(
             predecessor_to_continue=predecessor_to_continue
         )
 
     raise MissingStudyError("The submission content holds no study.")
-
-
-def settle_study_pid(
-    *,
-    content: SubmissionContent,
-    existing_accession_map: AccessionMap,
-    accession_registry: AccessionRegistry,
-    anchor_points_by_target: dict[str, AnchorPoint],
-    predecessor_to_continue: str | None = None,
-) -> str:
-    """Get the PID of the study in the provided content before any other accession,
-    as `get_study_pid` does: the PID the existing map holds, else the next version of
-    `predecessor_to_continue` if given, else a new root.
-
-    Raises:
-        MissingStudyError: If the content holds no study.
-        AccessionGenerationError: If no study PID can be generated.
-    """
-    return get_study_pid(
-        content=content,
-        params=SubmissionParams(
-            accession_registry=accession_registry,
-            target_by_anchor_point=invert_anchor_points_by_target(
-                anchor_points_by_target=anchor_points_by_target
-            ),
-            accession_map=existing_accession_map,
-        ),
-        predecessor_to_continue=predecessor_to_continue,
-    )
 
 
 def get_pid_anchors(
@@ -216,8 +196,8 @@ def generate_accession_map(  # noqa: PLR0913
     existing_accession_map: AccessionMap | None = None,
     accession_registry: AccessionRegistry,
     anchor_points_by_target: dict[str, AnchorPoint],
-    predecessor_to_continue: str | None = None,
-    reused_dataset_blocks: dict[str, DatasetRandomBlock] | None = None,
+    study_pid: str | None = None,
+    reused_dataset_blocks: Mapping[str, DatasetRandomBlock] | None = None,
 ) -> AccessionMap:
     """Generate an accession map for the provided content, holding the study PID
     and the dataset PIDs only. Every other accession is composed from the study PID
@@ -227,14 +207,14 @@ def generate_accession_map(  # noqa: PLR0913
     new accessions are added for new content resources. Existing accessions are kept if
     the corresponding content resource still exists, otherwise they are removed.
 
-    The study PID is settled first, since every other accession derives from it. A
-    new one continues the lineage of `predecessor_to_continue` if given.
+    The study gets `study_pid` if given, else the PID the existing map holds, else
+    a new root.
 
     `reused_dataset_blocks` maps the alias of a dataset to the random block it
     reuses from its lineage; such a dataset gets a PID built from that block.
 
     Raises:
-        MissingStudyError: If the content holds no study.
+        MissingStudyError: If no `study_pid` is given and the content holds no study.
         AccessionGenerationError: If the accession registry finds no unused accession.
     """
     if existing_accession_map is None:
@@ -248,11 +228,13 @@ def generate_accession_map(  # noqa: PLR0913
         accession_map=existing_accession_map,
     )
 
-    study_pid = get_study_pid(
-        content=content,
-        params=params,
-        predecessor_to_continue=predecessor_to_continue,
-    )
+    if study_pid is None:
+        study_pid = get_study_pid(
+            content=content,
+            accession_map=existing_accession_map,
+            accession_registry=accession_registry,
+            anchor_points_by_target=anchor_points_by_target,
+        )
 
     # the anchors of the study and dataset classes, such as 'studies' and 'datasets',
     # since the map holds the accessions of these two classes only
@@ -268,7 +250,7 @@ def generate_accession_map(  # noqa: PLR0913
                 alias=alias,
                 params=params,
                 study_pid=study_pid,
-                reused_random_block=(reused_dataset_blocks or {}).get(alias),
+                reused_dataset_blocks=reused_dataset_blocks or {},
             )
             for alias in get_aliases_for_resources(
                 resources=resources,
