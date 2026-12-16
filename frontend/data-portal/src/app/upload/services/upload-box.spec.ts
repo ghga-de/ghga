@@ -17,6 +17,7 @@ import { TestBed } from '@angular/core/testing';
 import { AuthService } from '@app/auth/services/auth';
 import { ConfigService } from '@app/shared/services/config';
 import { httpCacheInterceptor } from '@app/shared/utils/http-cache';
+import { Observable } from 'rxjs';
 import {
   BoxRetrievalResults,
   FileStateCountsByBox,
@@ -1440,6 +1441,39 @@ describe('UploadBoxService with the HTTP cache in place', () => {
     const locked = { ...BOX, state: UploadBoxState.locked, version: BOX.version + 1 };
     await loadBox(locked);
     expect(service.uploadBox.value()).toEqual(locked);
+  });
+
+  it.each([
+    [
+      'created',
+      'POST',
+      (): Observable<unknown> =>
+        service.createUploadBox({
+          title: 'New box',
+          description: 'A new upload box',
+          storage_alias: 'TUE01',
+          max_size: 1,
+        }),
+    ],
+    [
+      'deleted',
+      'DELETE',
+      (): Observable<unknown> => service.deleteUploadBox(BOX.id, BOX.version),
+    ],
+  ])('should drop the cached lists when a box is %s', async (_, method, change) => {
+    await flushUserGrants();
+    await loadBoxList();
+
+    change().subscribe();
+    httpMock.expectOne((req) => req.method === method).flush('new-box');
+
+    service.boxRetrievalResults.reload();
+    service.fileStateCounts.reload();
+    service.userGrants.reload();
+    testBed.tick();
+    httpMock.expectOne(BOXES_URL).flush(TEST_BOX_RETRIEVAL_RESULTS);
+    httpMock.expectOne(ALPHA_AND_BETA_COUNTS_URL).flush(TEST_FILE_STATE_COUNTS);
+    httpMock.expectOne(USER_GRANTS_URL).flush([]);
   });
 
   it('should fetch the grants of a box again when reloaded or revoked', async () => {

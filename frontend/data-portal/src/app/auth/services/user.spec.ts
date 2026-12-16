@@ -4,7 +4,7 @@
  * @license Apache-2.0
  */
 
-import { provideHttpClient, withInterceptors } from '@angular/common/http';
+import { HttpClient, provideHttpClient, withInterceptors } from '@angular/common/http';
 import {
   HttpTestingController,
   provideHttpClientTesting,
@@ -80,6 +80,9 @@ describe('UserService', () => {
   it('should request the users when reloading before the first load', async () => {
     // Reloading is what the User Manager does on initialization, so it must
     // start the first load instead of reloading a still idle resource.
+    // Another route's UserService may have cached the users already.
+    TestBed.inject(HttpClient).get(USERS_URL).subscribe();
+    httpMock.expectOne(USERS_URL).flush([]);
     service.reloadUsers();
     expect(service.users.isLoading()).toBe(true);
     testBed.tick();

@@ -273,4 +273,17 @@ describe('AccessRequestService with the HTTP cache in place', () => {
     service.loadAccessRequest('ar-1');
     await flush(`${REQUESTS_URL}/ar-1`);
   });
+
+  it('should drop all cached requests and grants when a grant is revoked', async () => {
+    await loadLists();
+
+    service.revokeAccessGrant('grant-1').subscribe();
+    httpMock.expectOne(`${GRANTS_URL}/grant-1`).flush(null);
+
+    service.allAccessRequests.reload();
+    service.allAccessGrantsResource.reload();
+    service.userAccessRequests.reload();
+    service.userAccessGrants.reload();
+    await flush(REQUESTS_URL, GRANTS_URL, USER_REQUESTS_URL, USER_GRANTS_URL);
+  });
 });
