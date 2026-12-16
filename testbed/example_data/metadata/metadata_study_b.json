@@ -119,6 +119,15 @@
       "sample": "SAMPLE_2",
       "title": "Experiment 2",
       "type": "Experiment Type 2"
+    },
+    {
+      "alias": "EXP_3",
+      "description": "Experiment 3 is done like this.",
+      "ega_accession": "EGAEXP12347",
+      "experiment_method": "EXP_METHOD_1",
+      "sample": "SAMPLE_3",
+      "title": "Experiment 3",
+      "type": "Experiment Type 2"
     }
   ],
   "individual_supporting_files": [],
@@ -228,6 +237,19 @@
       "name": "SAMPLE_2_SPECIMEN_1_FILE_9.fastq.gz",
       "sequencing_lane_id": "LANE_131",
       "technical_replicate": 6
+    },
+    {
+      "alias": "RESEARCH_DATA_FILE_10",
+      "dataset": "DS_B",
+      "ega_accession": "EGAFILE12355",
+      "experiments": [
+        "EXP_3"
+      ],
+      "format": "FASTQ",
+      "included_in_submission": false,
+      "name": "SAMPLE_3_SPECIMEN_1_FILE_10.fastq.gz",
+      "sequencing_lane_id": "LANE_132",
+      "technical_replicate": 7
     }
   ],
   "samples": [
@@ -249,6 +271,27 @@
       "ega_accession": "EGASAMPLE12346",
       "individual": "INDV_1",
       "name": "GHGAS_tissue_sample1",
+      "storage": "ULTRA_LOW_FREEZER",
+      "type": "CF_DNA"
+    },
+    {
+      "alias": "SAMPLE_3",
+      "biological_replicate": 2,
+      "biospecimen_age_at_sampling": "66_TO_70",
+      "biospecimen_description": "Subcutaneous fat biospecimen",
+      "biospecimen_isolation": "SURGICAL_REMOVAL",
+      "biospecimen_name": "Another biospecimen material",
+      "biospecimen_storage": "REFRIGERATOR",
+      "biospecimen_tissue_id": "BTO:0004042",
+      "biospecimen_tissue_term": "subcutaneous adipose tissue",
+      "biospecimen_type": "Subcutaneous fat",
+      "biospecimen_vital_status_at_sampling": "ALIVE",
+      "case_control_status": "CONTROL",
+      "description": "white adipose tissue sample 2",
+      "disease_or_healthy": "HEALTHY",
+      "ega_accession": "EGASAMPLE12347",
+      "individual": "INDV_1",
+      "name": "GHGAS_tissue_sample2",
       "storage": "ULTRA_LOW_FREEZER",
       "type": "CF_DNA"
     }

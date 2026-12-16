@@ -466,3 +466,36 @@ async def test_file_slot_transformation(joint_fixture: JointFixture):  # noqa: F
     }
     for file_info in convert_file_information(file_slots=file_slots):
         assert extension_mapping[file_info.accession] == file_info.file_extension
+
+
+async def test_global_stats_count_only_listed_files(joint_fixture: JointFixture):  # noqa: F811
+    """A file that no dataset lists is kept as a resource, but the global summary
+    does not count it as a file.
+    """
+    artifacts_to_load = {
+        "embedded_public": deepcopy(joint_fixture.artifact_resources["embedded_public"])
+    }
+    content = artifacts_to_load["embedded_public"][0]["content"]
+    assert len(content["study_files"]) == 3
+    unlisted_file = content["embedded_dataset"][0]["study_files"].pop()
+    content["datasets"][0]["study_files"].remove(unlisted_file["accession"])
+
+    response = await joint_fixture.client.post(
+        "/rpc/load-artifacts",
+        json=artifacts_to_load,
+        headers={"Authorization": f"Bearer {joint_fixture.token}"},
+    )
+    assert response.status_code == 204
+
+    # the file that no dataset lists is still served as a resource
+    db = joint_fixture.mongodb.client[joint_fixture.config.db_name]
+    assert db["art_embedded_public_class_StudyFile"].count_documents({}) == 3
+
+    stats_dao = await joint_fixture.mongodb.dao_factory.get_dao(
+        name=STATS_COLLECTION_NAME, dto_model=GlobalStats, id_field="id"
+    )
+    global_stats = await stats_dao.get_by_id("global")
+    assert global_stats.resource_stats["StudyFile"] == {
+        "count": 2,
+        "stats": {"format": [{"value": "FASTQ", "count": 2}]},
+    }

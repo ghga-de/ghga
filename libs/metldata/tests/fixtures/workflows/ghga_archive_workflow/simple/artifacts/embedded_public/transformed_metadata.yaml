@@ -13,8 +13,11 @@ datasets:
     sample_files:
       - TESTF0000000001
       - TESTF0000000002
+    sample_files_excluded:
+      - TESTF0000000005
     samples:
       - TESTS0000000001
+      - TESTS0000000002
 embedded_dataset:
   - accession: TESTD0000000001
     experiment_files:
@@ -86,8 +89,11 @@ embedded_dataset:
             - TESTF0000000001
             - TESTF0000000002
         size: 234243
+    sample_files_excluded:
+      - TESTF0000000005
     samples:
       - TESTS0000000001
+      - TESTS0000000002
 experiment_files:
   - accession: TESTF0000000003
     experiment: TESTE0000000001
@@ -115,6 +121,11 @@ sample_files:
     format: fastq
     sample: TESTS0000000001
     size: 234243
+  - accession: TESTF0000000005
+    format: fastq
+    included_in_submission: false
+    sample: TESTS0000000002
+    size: 187654
 samples:
   - accession: TESTS0000000001
     description: A tests sample.
@@ -125,4 +136,5 @@ samples:
   - accession: TESTS0000000002
     description: A tests sample.
     experiment: TESTE0000000001
-    files: []
+    files:
+      - TESTF0000000005

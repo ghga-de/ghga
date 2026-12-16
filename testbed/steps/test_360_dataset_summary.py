@@ -36,11 +36,12 @@ EXPECTED_SUMMARIES = {
         "dac_email": "dac_institute_a@dac.dac",
         "types": ["And another Type"],
         "description": "An interesting dataset B of complete example set",
+        # SAMPLE_3 and EXP_3 are reached only through an excluded file
         "samples_summary": {
-            "count": 1,
+            "count": 2,
             "stats": {
                 "sex": [{"value": "MALE", "count": 1}],
-                "tissues": [{"value": "subcutaneous adipose tissue", "count": 1}],
+                "tissues": [{"value": "subcutaneous adipose tissue", "count": 2}],
                 "phenotypic_features": [{"value": "Leukemia", "count": 1}],
             },
         },
@@ -49,8 +50,8 @@ EXPECTED_SUMMARIES = {
             "stats": {"accessions": 1, "titles": "The B Study"},
         },
         "experiments_summary": {
-            "count": 1,
-            "stats": {"experiment_methods": [{"value": "454_GS", "count": 1}]},
+            "count": 2,
+            "stats": {"experiment_methods": [{"value": "454_GS", "count": 2}]},
         },
         "files_summary": {
             "count": 7,
