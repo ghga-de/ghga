@@ -388,7 +388,7 @@ The directory `/tmp/.X11-unix` should exist in the container and should be mount
 If you run `ls /tmp/.X11-unix`, it should show `X0`.
 You may also need to add `/tmp/.X11-unix` to the virtual file shares in Docker Desktop under Linux, and run `xhost +local:docker` on the host system.
 
-Note that a headed run is rarely the shortest way to see what a failing test saw: the HTML report and the Playwright trace it embeds are available from a plain headless run, and neither needs a display.
+Note that a headed run is rarely the shortest way to see what a failing test saw: a headless run with `pnpm e2e --trace=retain-on-failure` writes an HTML report that includes the Playwright trace, and neither needs a display.
 
 ## Analytics
 
