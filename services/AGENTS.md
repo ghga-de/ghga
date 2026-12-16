@@ -21,6 +21,9 @@ Before changing a model a service stores in MongoDB, read [the migrations rule](
 - A day without a time, such as an access period's end or an approval date, is a `UTCDatetime`, never a `date`: the start of that day in Europe/Berlin, or its last millisecond for an end.
   MongoDB has no type for a plain date, and the portal sends picked days this way; emails and other output convert it back to Europe/Berlin, since a start of day falls on the day before in UTC.
 - The chart sets the database from `mongodb.dbName` in `chart-values.yaml` and drops any `config.db_name` there.
+- Log an error's traceback once, where the error is handled: in a route's catch-all for a request, in hexkit's subscriber for an event that goes to the DLQ.
+  Code below them raises without logging and puts the IDs a reader needs into the error's message, or, where its log adds a level or fields the boundary lacks, logs without `exc_info`.
+  A route that maps an error to a specific HTTP error without logging leaves the lower layer's log as the only one, so keep that log.
 - A service whose DAO publishes through the outbox offers `publish-events`, which runs `publish_pending()` or, with `--all`, `republish()`.
 - An endpoint that checks its own token, or none, must be in the auth adapter's `allow_read_paths` or `allow_write_paths` (`deploy/charts/ghga-demo/values.yaml`), or the ext-auth response blanks its `Authorization` header.
 - A consumer is a second deployment of the image: an `alias` in `deploy/charts/ghga-demo/Chart.yaml` and its values block, such as `wps-consumer`.

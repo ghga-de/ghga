@@ -202,7 +202,6 @@ class AccessClient(AccessClientPort):
                 "Failed to extract the ID of the newly created access grant"
                 " from the response body."
             )
-            log.error(msg, exc_info=True)
             raise self.AccessAPIError(msg) from err
 
     async def revoke_upload_access(self, *, grant_id: UUID4) -> None:
@@ -270,8 +269,7 @@ class AccessClient(AccessClientPort):
         try:
             return [UploadGrant.model_validate(grant) for grant in response.json()]
         except Exception as err:
-            msg = "Failed to extract grant information from response."
-            log.error(msg, exc_info=True, extra=params)
+            msg = f"Failed to extract grant information from response ({params})."
             raise self.AccessAPIError(msg) from err
 
     async def get_accessible_upload_boxes(self, user_id: UUID4) -> list[UUID4]:
@@ -300,8 +298,7 @@ class AccessClient(AccessClientPort):
             box_ids = response.json()
             return [UUID(box_id) for box_id in box_ids]
         except Exception as err:
-            msg = "Failed to extract box IDs from response."
-            log.error(msg, exc_info=True, extra={"user_id": user_id})
+            msg = f"Failed to extract box IDs from response for user {user_id}."
             raise self.AccessAPIError(msg) from err
 
     async def check_box_access(self, *, user_id: UUID4, box_id: UUID4) -> bool:
@@ -546,7 +543,6 @@ class FileBoxClient(FileBoxClientPort):
             return UUID(box_id)
         except Exception as err:
             msg = "Failed to extract box ID from response body."
-            log.error(msg, exc_info=True)
             raise self.OperationError(msg) from err
 
     async def lock_file_upload_box(
@@ -703,7 +699,6 @@ class FileBoxClient(FileBoxClientPort):
             total_count = page["total_count"]
         except Exception as err:
             msg = "Failed to extract list of file uploads from response body."
-            log.error(msg, exc_info=True)
             raise self.OperationError(msg) from err
 
         return file_uploads, total_count
@@ -783,7 +778,6 @@ class FileBoxClient(FileBoxClientPort):
             return _file_state_counts_adapter.validate_json(response.content)
         except Exception as err:
             msg = "Failed to extract file state counts from response body."
-            log.error(msg, exc_info=True)
             raise self.OperationError(msg) from err
 
     async def archive_file_upload_box(self, *, box_id: UUID4, version: int) -> None:
@@ -1090,7 +1084,6 @@ class FileBoxClient(FileBoxClientPort):
                 return BoxRequeueResult(**response.json())
             except Exception as err:
                 msg = "Failed to extract the requeue results from the response body."
-                log.error(msg, exc_info=True)
                 raise self.OperationError(msg) from err
 
         extra: dict[str, Any] = {

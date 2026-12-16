@@ -26,6 +26,7 @@ import base64
 import json
 import logging
 import ssl
+import traceback
 from collections import defaultdict
 from collections.abc import Callable, Sequence
 from contextlib import asynccontextmanager
@@ -786,6 +787,27 @@ class KafkaEventSubscriber(InboundProviderBase):
             args.pop("headers")
         await self._translator.consume(**args)
 
+    def _log_failure_for_dlq(self, *, event: ExtractedEventInfo, exc: Exception):
+        """Log the error that sends an event to the DLQ, with its traceback.
+
+        This is the one log of a failed event that carries the traceback, so the
+        code that raised the error does not need to log it as well.
+        """
+        log.error(
+            "Failed to consume event, sending it to the DLQ topic (%s)."
+            + " Topic=%s, type=%s, key=%s, event_id=%s, error: %s",
+            self._dlq_topic,
+            event.topic,
+            event.type_,
+            event.key,
+            event.event_id,
+            exc,
+            exc_info=exc,
+        )
+        # A handler that keeps the record, as a test's log capture does, would keep
+        # the frames alive, and with them the connections their locals hold
+        traceback.clear_frames(exc.__traceback__)
+
     async def _handle_consumption(self, *, event: ExtractedEventInfo):
         """Try to pass the event to the translator.
 
@@ -814,6 +836,7 @@ class KafkaEventSubscriber(InboundProviderBase):
             if not self._max_retries:
                 if not self._enable_dlq:
                     raise  # re-raise Exception
+                self._log_failure_for_dlq(event=event, exc=underlying_error)
                 await self._publish_to_dlq(event=event, exc=underlying_error)
                 return
 
@@ -827,6 +850,7 @@ class KafkaEventSubscriber(InboundProviderBase):
                 log.warning(retry_error)
                 if not self._enable_dlq:
                     raise retry_error from underlying_error
+                self._log_failure_for_dlq(event=event, exc=underlying_error)
                 await self._publish_to_dlq(event=event, exc=underlying_error)
 
     def _extract_info(
@@ -1023,6 +1047,7 @@ class KafkaEventSubscriber(InboundProviderBase):
                 event_info.type_,
                 event_info.key,
                 event_info.event_id,
+                exc_info=True,
             )
             raise
         else:

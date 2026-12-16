@@ -387,6 +387,19 @@ async def test_send_to_dlq_after_retries_exhausted(
         dlq_event_id = published_event.event_id
         assert dlq_event_id != TEST_EVENT_ID  # should have new ID for DLQ
 
+        # The error that sent the event to the DLQ is logged once, with its traceback
+        failure_logs = [
+            record
+            for record in caplog_debug.records
+            if record.levelname == "ERROR"
+            and record.getMessage().startswith(
+                "Failed to consume event, sending it to the DLQ topic (dlq)."
+                + f" Topic=test-topic, type=test_type, key=key, event_id={TEST_EVENT_ID}"
+            )
+        ]
+        assert len(failure_logs) == 1
+        assert failure_logs[0].exc_info is not None
+
         assert_logged(
             "INFO",
             f"Published event to DLQ topic 'dlq'. DLQ event_id={dlq_event_id},"

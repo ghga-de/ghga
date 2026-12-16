@@ -105,7 +105,6 @@ class FileRegistry(FileRegistryPort):
             log.critical(
                 alias_not_configured,
                 extra={"storage_alias": storage_alias},
-                exc_info=True,
             )
             raise alias_not_configured from error
 
@@ -138,7 +137,6 @@ class FileRegistry(FileRegistryPort):
             log.error(
                 content_not_in_staging,
                 extra={"file_id": file.id, "object_id": file.object_id},
-                exc_info=True,
             )
             raise content_not_in_staging from exc
 
@@ -177,7 +175,6 @@ class FileRegistry(FileRegistryPort):
             )
             log.critical(
                 obj_error,
-                exc_info=True,
                 extra={
                     "file_id": file.id,
                     "interrogation_bucket_id": file.bucket_id,
@@ -303,7 +300,6 @@ class FileRegistry(FileRegistryPort):
             )
             log.critical(
                 obj_error,
-                exc_info=True,
                 extra={
                     "file_id": file_id,
                     "bucket_id": permanent_bucket_id,

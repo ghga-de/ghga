@@ -96,7 +96,7 @@ class GridFSDao[InputType: Any, OutputType: Any]:
             serialized_data = self._serialize_fn(data)
         except Exception as err:
             error = self.SerializationError(filename)
-            log.error(error, exc_info=True)
+            log.error(error)
             raise error from err
 
         # Delete the file if it already exists
@@ -127,7 +127,7 @@ class GridFSDao[InputType: Any, OutputType: Any]:
             deserialized_data = self._deserialize_fn(serialized_data)
         except Exception as err:
             error = self.DeserializationError(filename)
-            log.error(error, exc_info=True)
+            log.error(error)
             raise error from err
         return deserialized_data
 
@@ -139,7 +139,7 @@ class GridFSDao[InputType: Any, OutputType: Any]:
                 deserialized_data = self._deserialize_fn(file_bytes)
             except Exception as err:
                 error = self.DeserializationError(file.filename)
-                log.error(error, exc_info=True)
+                log.error(error)
                 raise error from err
             yield deserialized_data
 

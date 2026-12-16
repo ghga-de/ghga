@@ -39,17 +39,18 @@ def handle_bucket_and_general_s3_errors(
     """Consolidate the uniform logic for BucketNotFound and catch-all S3 errors.
 
     Any error handling performed within the yield takes priority.
+    The errors raised here are not logged: the route or the event subscriber that
+    gets them logs them once, so the IDs from `extra` go into the message instead.
     """
     try:
         yield
     except ObjectStorageProtocol.BucketNotFoundError as err:
-        error: Exception = S3ClientPort.BucketNotFoundError(bucket_id=bucket_id)
-        log.error(error, extra=extra)
-        raise error from err
+        raise S3ClientPort.BucketNotFoundError(bucket_id=bucket_id) from err
     except ObjectStorageProtocol.ObjectStorageProtocolError as err:
-        error = S3ClientPort.S3OperationError(operation=op_name, details=str(err))
-        log.error(error, exc_info=True, extra=extra)
-        raise error from err
+        ids = ", ".join(f"{key}={value}" for key, value in extra.items())
+        raise S3ClientPort.S3OperationError(
+            operation=op_name, details=f"{err} ({ids})"
+        ) from err
 
 
 class S3Client(S3ClientPort):

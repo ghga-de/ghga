@@ -122,7 +122,6 @@ class Lox24Client(SmsClientPort):
             log.error(
                 "Received a %i status code when trying to send SMS.",
                 response.status_code,
-                exc_info=True,
             )
             raise err
         uuid = response.json().get("uuid", "unknown")

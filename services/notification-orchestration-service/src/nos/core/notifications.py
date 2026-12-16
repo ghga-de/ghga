@@ -66,7 +66,7 @@ class Notification(NamedTuple):
             )
         except KeyError as err:
             interpolation_error = NotificationInterpolationError(kwargs)
-            log.error(interpolation_error, exc_info=True)
+            log.error(interpolation_error)
             raise interpolation_error from err
 
 

@@ -90,7 +90,7 @@ class SmtpClient(SmtpClientPort):
         except OSError as err:
             # TimeoutError is a subclass of OSError, but a blocked port can result
             # in a generic OSError without exhausting smtp_timeout
-            log.error("Failed to establish SMTP connection.", exc_info=True)
+            log.error("Failed to establish SMTP connection.")
             raise self.ConnectionAttemptError() from err
         # Errors while sending stay out of the except clause above: SMTPException is
         # an OSError too, and they are no connection errors

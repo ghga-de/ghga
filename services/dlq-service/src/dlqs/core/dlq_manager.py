@@ -230,9 +230,7 @@ class DLQManager(DLQManagerPort):
             if events:
                 return events[0]
         except Exception as err:
-            error = self.DLQFetchNextError(service=service, topic=topic)
-            log.error(error)
-            raise error from err
+            raise self.DLQFetchNextError(service=service, topic=topic) from err
 
         log.debug("No DLQ events found for service %s and topic %s", service, topic)
         return None
@@ -317,10 +315,11 @@ class DLQManager(DLQManagerPort):
             self._raise_insertion_error(dlq_id=stored_event.dlq_id, err=err)
 
     def _raise_insertion_error(self, *, dlq_id: UUID, err: Exception) -> NoReturn:
-        """Log and raise a `DLQInsertionError` caused by the given error."""
-        error = self.DLQInsertionError(dlq_id=dlq_id, already_exists=False)
-        log.error(error, exc_info=True)
-        raise error from err
+        """Raise a `DLQInsertionError` caused by the given error.
+
+        It is not logged here: the event subscriber logs it once, with its traceback.
+        """
+        raise self.DLQInsertionError(dlq_id=dlq_id, already_exists=False) from err
 
     async def get_service_topic_summary(self) -> dict[str, Counter[str]]:
         """Returns a dictionary containing an overview of the contents of the DLQS
@@ -377,9 +376,7 @@ class DLQManager(DLQManagerPort):
         except ValueError as err:
             raise self.DLQPaginationError() from err
         except Exception as err:
-            error = self.DLQPreviewError(service=service, topic=topic)
-            log.error(error)
-            raise error from err
+            raise self.DLQPreviewError(service=service, topic=topic) from err
 
     async def process_event(
         self,
@@ -477,6 +474,4 @@ class DLQManager(DLQManagerPort):
                 await self._dao.delete(dlq_id)
                 log.debug("Deleted DLQ event with ID '%s'", dlq_id)
         except Exception as err:
-            error = self.DLQDeletionError(dlq_id=dlq_id)
-            log.error(error)
-            raise error from err
+            raise self.DLQDeletionError(dlq_id=dlq_id) from err

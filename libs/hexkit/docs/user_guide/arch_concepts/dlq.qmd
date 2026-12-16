@@ -176,6 +176,7 @@ The basic retry logic is straightforward:
 3. The backoff time doubles with each retry attempt: `backoff_time = retry_backoff * 2^(retry_number - 1)`
 4. If retries are exhausted and an error still occurs, the behavior depends on whether the DLQ is enabled.
    If the DLQ is enabled, the error bubbles up to the level of the hexkit provider, which publishes the event to the DLQ along with the error information.
+   Before publishing, the provider logs the error at ERROR with its traceback, so the code that raised it need not log it as well.
    If the DLQ is not enabled, the error is re-raised as a `RetriesExhaustedError`.
    If this error is unhandled at the service level, the service will crash.
    In order to handle `RetriesExhaustedError` instances, the `try/except` must be placed around the `.run()` call on the subscriber.
