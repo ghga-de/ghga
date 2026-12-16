@@ -37,7 +37,7 @@ Working with it involves three pieces:
 ## How Versioning Works
 
 The framework stores its bookkeeping in a dedicated collection of the service's database, named by the `db_version_collection` config option.
-Every completed migration run inserts a record there with the reached `version`, a `completed` timestamp, whether the run was `backward`, and its duration.
+Every migration inserts a record there as soon as it finishes, with the reached `version`, a `completed` timestamp, whether the run was `backward`, and the migration's duration.
 The current database version is the `version` of the most recently completed record — not simply the highest number, so rollbacks (see [Reversible Migrations](#reversible-migrations)) are handled correctly.
 
 **Version 1 is reserved by the framework**: it marks the point where versioning was initialized.
@@ -203,11 +203,12 @@ From those, `migrate_or_wait()` determines what to do:
 
 - **Database already at the target version**: return immediately.
   This is the steady-state cost of the mechanism — a single read of the version collection.
-- **Database behind the target version**: acquire the migration lock and apply the missing migrations in ascending order (for a database at version 2 and a target of 5, that is versions 3, 4, and 5), then record the new version and release the lock.
-- **Database ahead of the target version**: the same, but backward, calling `unapply()` in descending order down to the target version.
+- **Database behind the target version**: acquire the migration lock and apply the missing migrations in ascending order (for a database at version 2 and a target of 5, that is versions 3, 4, and 5), record each version as its migration finishes, then release the lock.
+- **Database ahead of the target version**: the same, but backward, calling `unapply()` in descending order down to the target version; unapplying version 5 records version 4.
 - **Another instance holds the lock**: sleep `migration_wait_sec` seconds and check again, until the migrations are complete or `migration_max_wait_sec` is exceeded, which raises a `MigrationTimeoutError`.
 
 A missing entry in the migration map raises a `NotImplementedError`, and a failing migration step raises a [`MigrationStepError`](../../reference/providers.mongodb.migrations.MigrationStepError.qmd) naming the version and direction that failed; in both cases the lock is released on context exit so other instances are not blocked forever.
+The migrations that finished before the failing one stay applied and recorded, so a retry starts with the one that failed.
 Since a failed migration raises, the service does not start: a separate step fails before the service is launched, and a migration at startup fails like any other startup error.
 
 ## Checking the Database Version
