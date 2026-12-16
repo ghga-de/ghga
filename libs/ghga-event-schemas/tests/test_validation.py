@@ -60,9 +60,8 @@ def test_failure():
     ],
 )
 def test_error_messages(payload: dict[str, Any], assertions: list[str]):
-    """Verify that the pydantic error includes information as expected."""
+    """Verify that the error names the failed fields, but not the payload."""
     version_text = f"'UploadDateModel' from ghga-event-schemas v{__version__}"
-    payload_text = f"The complete payload was: {json.dumps(payload)}"
 
     with pytest.raises(EventSchemaValidationError) as error:
         get_validated_payload(payload, UploadDateModel)
@@ -73,4 +72,7 @@ def test_error_messages(payload: dict[str, Any], assertions: list[str]):
         assert string in error_text
     assert "upload_date" in error_text
     assert version_text in error_text
-    assert payload_text in error_text
+    assert json.dumps(payload) not in error_text
+    assert "input_value" not in error_text
+    assert error.value.__cause__ is None
+    assert error.value.__suppress_context__

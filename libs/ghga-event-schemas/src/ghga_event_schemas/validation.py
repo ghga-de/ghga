@@ -15,7 +15,6 @@
 
 """Utils for validating event payloads against event schemas."""
 
-import json
 from collections.abc import Mapping
 from datetime import datetime
 from typing import Any, TypeVar
@@ -38,13 +37,20 @@ class EventSchemaValidationError(ValueError):
         error: pydantic.ValidationError,
         schema: type[Schema],
     ):
+        # The message names the fields that failed, never their values or the
+        # payload: it reaches logs, and payloads hold personal data. The dead letter
+        # queue keeps the payload.
+        problems = "; ".join(
+            f"{'.'.join(str(part) for part in problem['loc']) or 'payload'}:"
+            + f" {problem['msg']} [type={problem['type']}]"
+            for problem in error.errors(include_input=False, include_url=False)
+        )
         message = (
-            "The event payload failed validation against the corresponding"
-            + f" event schema: {error}."
-            + f"\nThe complete payload was: {json.dumps(payload)}."
-            + f" The schema is '{schema.__name__}' from ghga-event-schemas v{__version__}."
+            "The event payload failed validation against the schema"
+            + f" '{schema.__name__}' from ghga-event-schemas v{__version__}: {problems}."
         )
         super().__init__(message)
+        self.payload = payload
 
 
 def get_validated_payload(payload: JsonObject, schema: type[Schema]) -> Schema:
@@ -54,9 +60,10 @@ def get_validated_payload(payload: JsonObject, schema: type[Schema]) -> Schema:
     try:
         return schema(**payload)
     except pydantic.ValidationError as error:
+        # Not chained: pydantic's error quotes the invalid values
         raise EventSchemaValidationError(
             payload=payload, error=error, schema=schema
-        ) from error
+        ) from None
 
 
 def validated_upload_date(upload_date: str):

@@ -26,7 +26,6 @@ import base64
 import json
 import logging
 import ssl
-import traceback
 from collections import defaultdict
 from collections.abc import Callable, Sequence
 from contextlib import asynccontextmanager
@@ -795,18 +794,14 @@ class KafkaEventSubscriber(InboundProviderBase):
         """
         log.error(
             "Failed to consume event, sending it to the DLQ topic (%s)."
-            + " Topic=%s, type=%s, key=%s, event_id=%s, error: %s",
+            + " Topic=%s, type=%s, key=%s, event_id=%s.",
             self._dlq_topic,
             event.topic,
             event.type_,
             event.key,
             event.event_id,
-            exc,
             exc_info=exc,
         )
-        # A handler that keeps the record, as a test's log capture does, would keep
-        # the frames alive, and with them the connections their locals hold
-        traceback.clear_frames(exc.__traceback__)
 
     async def _handle_consumption(self, *, event: ExtractedEventInfo):
         """Try to pass the event to the translator.
@@ -850,8 +845,12 @@ class KafkaEventSubscriber(InboundProviderBase):
                 log.warning(retry_error)
                 if not self._enable_dlq:
                     raise retry_error from underlying_error
-                self._log_failure_for_dlq(event=event, exc=underlying_error)
-                await self._publish_to_dlq(event=event, exc=underlying_error)
+                # The last attempt's error is the one that sent the event to the DLQ
+                final_error = retry_error.__cause__
+                if not isinstance(final_error, Exception):
+                    final_error = underlying_error
+                self._log_failure_for_dlq(event=event, exc=final_error)
+                await self._publish_to_dlq(event=event, exc=final_error)
 
     def _extract_info(
         self, event: ConsumerEvent

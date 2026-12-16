@@ -408,6 +408,9 @@ async def test_send_to_dlq_after_retries_exhausted(
             parse=True,
         )
     else:
+        critical_logs = [
+            record for record in caplog_debug.records if record.levelname == "CRITICAL"
+        ]
         assert_logged(
             "CRITICAL",
             "Failed to process event. It was NOT placed in the DLQ topic"
@@ -416,6 +419,48 @@ async def test_send_to_dlq_after_retries_exhausted(
             caplog_debug.records,
             parse=True,
         )
+        assert critical_logs[0].exc_info is not None
+
+
+class ChangingErrorTranslator(DummyTranslator):
+    """Translator whose first attempt fails differently from the later ones."""
+
+    async def _consume_validated(self, **kwargs) -> None:
+        """Raise a TimeoutError the first time and a KeyError afterwards."""
+        self.failures.append(ExtractedEventInfo(**kwargs))
+        if len(self.failures) == 1:
+            raise TimeoutError("first attempt")
+        raise KeyError("later attempt")
+
+
+async def test_dlq_gets_the_error_of_the_last_retry(kafka: KafkaFixture, caplog_debug):
+    """The error that used up the retries is the one logged and put in the headers."""
+    config = make_config(kafka.config, max_retries=1)
+    await kafka.publisher.publish(**TEST_EVENT.asdict())
+
+    dummy_dlq_publisher = DummyPublisher()
+    translator = ChangingErrorTranslator(
+        topics_of_interest=[TEST_TOPIC], types_of_interest=[TEST_TYPE], fail=True
+    )
+    async with KafkaEventSubscriber.construct(
+        config=config, translator=translator, dlq_publisher=dummy_dlq_publisher
+    ) as event_subscriber:
+        await event_subscriber.run(forever=False)
+
+    assert len(translator.failures) == 2
+    headers = dummy_dlq_publisher.published[0].headers
+    assert headers[HeaderNames.EXC_CLASS] == "KeyError"
+
+    failure_logs = [
+        record
+        for record in caplog_debug.records
+        if record.levelname == "ERROR"
+        and record.getMessage().startswith("Failed to consume event")
+    ]
+    assert len(failure_logs) == 1
+    exc_info = failure_logs[0].exc_info
+    assert exc_info is not None
+    assert isinstance(exc_info[1], KeyError)
 
 
 async def test_consume_retry_without_og_topic(kafka: KafkaFixture, caplog_debug):

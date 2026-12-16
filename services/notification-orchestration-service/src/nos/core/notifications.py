@@ -15,7 +15,6 @@
 #
 """The content of all notification and confirmation emails."""
 
-import logging
 from datetime import datetime
 from typing import NamedTuple
 from zoneinfo import ZoneInfo
@@ -28,8 +27,6 @@ from ghga_event_schemas.pydantic_ import (
     IvaType,
     ResearchPurpose,
 )
-
-log = logging.getLogger(__name__)
 
 
 class NotificationError(RuntimeError):
@@ -65,9 +62,7 @@ class Notification(NamedTuple):
                 self.subject.format(**kwargs), self.text.format(**kwargs)
             )
         except KeyError as err:
-            interpolation_error = NotificationInterpolationError(kwargs)
-            log.error(interpolation_error)
-            raise interpolation_error from err
+            raise NotificationInterpolationError(kwargs) from err
 
 
 ACCESS_REQUEST_CREATED_TO_USER = Notification(

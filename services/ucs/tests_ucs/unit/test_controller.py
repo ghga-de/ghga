@@ -2671,7 +2671,7 @@ async def test_cleanup_skips_unknown_storage_alias(
 
     errors = [r for r in caplog.records if r.levelno == logging.ERROR]
     assert len(errors) == 1
-    assert "Unknown storage alias 'test'" in errors[0].getMessage()
+    assert "No storage node exists for alias test" in errors[0].getMessage()
     assert cleaned_aliases == ["test2"]
 
 

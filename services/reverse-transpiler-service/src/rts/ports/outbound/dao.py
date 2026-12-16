@@ -95,9 +95,7 @@ class GridFSDao[InputType: Any, OutputType: Any]:
         try:
             serialized_data = self._serialize_fn(data)
         except Exception as err:
-            error = self.SerializationError(filename)
-            log.error(error)
-            raise error from err
+            raise self.SerializationError(filename) from err
 
         # Delete the file if it already exists
         with suppress(NoFile):
@@ -126,9 +124,7 @@ class GridFSDao[InputType: Any, OutputType: Any]:
         try:
             deserialized_data = self._deserialize_fn(serialized_data)
         except Exception as err:
-            error = self.DeserializationError(filename)
-            log.error(error)
-            raise error from err
+            raise self.DeserializationError(filename) from err
         return deserialized_data
 
     async def find_all(self) -> AsyncIterator[OutputType]:
@@ -138,9 +134,7 @@ class GridFSDao[InputType: Any, OutputType: Any]:
             try:
                 deserialized_data = self._deserialize_fn(file_bytes)
             except Exception as err:
-                error = self.DeserializationError(file.filename)
-                log.error(error)
-                raise error from err
+                raise self.DeserializationError(file.filename) from err
             yield deserialized_data
 
     async def delete(self, *, filename: str) -> None:

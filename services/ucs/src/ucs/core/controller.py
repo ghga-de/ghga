@@ -1771,10 +1771,13 @@ class UploadController(UploadControllerPort):
             active_s3_uploads = await self._s3_client.list_all_multipart_uploads(
                 storage_alias=storage_alias
             )
-        except S3ClientPort.UnknownStorageAliasError:
+        except (
+            S3ClientPort.UnknownStorageAliasError,
+            S3ClientPort.BucketNotFoundError,
+        ) as err:
+            # Configuration errors, unlike a failed connection, so logged as errors
             log.error(
-                "Unknown storage alias '%s' during stale upload cleanup. Skipping it.",
-                storage_alias,
+                "Skipping stale upload cleanup for alias '%s': %s", storage_alias, err
             )
             return
         except Exception:
