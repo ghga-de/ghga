@@ -99,6 +99,29 @@ async def test_get_removable_object_ids(
     assert warnings[0].__dict__["unknown_object_ids"] == unknown_object_ids
 
 
+async def test_cross_hub_get_removable_object_ids(rig: JointRig):
+    """Test that a Data Hub learns nothing about another Data Hub's objects."""
+    file = create_file_under_interrogation(HUB2)
+    file.can_remove = True
+    await rig.file_dao.insert(file)
+
+    for storage_alias, expected in [(HUB1, []), (HUB2, [file.object_id])]:
+        removable = await rig.interrogation_handler.get_removable_object_ids(
+            storage_alias=storage_alias, object_ids=[file.object_id]
+        )
+        assert removable == expected
+
+    # Verify that a file of another Data Hub with the same object ID changes nothing
+    same_object_file = create_file_under_interrogation(HUB1)
+    same_object_file.object_id = file.object_id
+    await rig.file_dao.insert(same_object_file)
+    for storage_alias, expected in [(HUB1, []), (HUB2, [file.object_id])]:
+        removable = await rig.interrogation_handler.get_removable_object_ids(
+            storage_alias=storage_alias, object_ids=[file.object_id]
+        )
+        assert removable == expected
+
+
 async def test_report_handling_successful(rig: JointRig):
     """Test the `.handle_interrogation_report()` method happy path"""
     file = create_file_under_interrogation(HUB1)
@@ -118,7 +141,7 @@ async def test_report_handling_successful(rig: JointRig):
     # Verify that a report for a file we don't have triggers a FileNotFoundError
     with pytest.raises(InterrogationHandlerPort.FileNotFoundError):
         await rig.interrogation_handler.handle_interrogation_report(
-            report=success_report
+            storage_alias=HUB1, report=success_report
         )
 
     # Insert the test file
@@ -130,7 +153,9 @@ async def test_report_handling_successful(rig: JointRig):
     rig.secrets_client.deposit_secret.return_value = secret_id
 
     # Submit the report again now that we've inserted the file
-    await rig.interrogation_handler.handle_interrogation_report(report=success_report)
+    await rig.interrogation_handler.handle_interrogation_report(
+        storage_alias=HUB1, report=success_report
+    )
 
     # Verify deposit_secret was called with the report's secret
     rig.secrets_client.deposit_secret.assert_called_once_with(
@@ -171,7 +196,9 @@ async def test_report_handling_failure(rig: JointRig):
         passed=False,
         reason="Checksum mismatch detected",
     )
-    await rig.interrogation_handler.handle_interrogation_report(report=failure_report)
+    await rig.interrogation_handler.handle_interrogation_report(
+        storage_alias=HUB1, report=failure_report
+    )
 
     # Verify file was updated and marked for removal
     updated_file2 = await rig.file_dao.get_by_id(file.id)
@@ -188,6 +215,60 @@ async def test_report_handling_failure(rig: JointRig):
     failure_event = rig.event_store.get(rig.config.file_interrogations_topic)
     assert failure_event.payload["file_id"] == str(file.id)
     assert failure_event.payload["reason"] == "Checksum mismatch detected"
+
+
+@pytest.mark.parametrize("passed", [True, False], ids=["passing", "failing"])
+@pytest.mark.parametrize(
+    "file_alias, report_alias",
+    [(HUB2, HUB2), (HUB2, HUB1), (HUB1, HUB2)],
+    ids=["foreign_file_and_report", "foreign_file", "foreign_report"],
+)
+async def test_cross_hub_report_handling(
+    rig: JointRig,
+    caplog: pytest.LogCaptureFixture,
+    file_alias: str,
+    report_alias: str,
+    passed: bool,
+):
+    """Test that a report is refused unless both the file and the report belong to the
+    calling Data Hub, and that a refused report changes nothing.
+    """
+    file = create_file_under_interrogation(file_alias)
+    await rig.file_dao.insert(file)
+    report = models.InterrogationReportWithSecret(
+        file_id=file.id,
+        storage_alias=report_alias,
+        bucket_id="interrogation1" if passed else None,
+        object_id=uuid4() if passed else None,
+        interrogated_at=now_utc_ms_prec(),
+        passed=passed,
+        secret=b"secret" if passed else None,
+        encrypted_parts_md5=["abc"] if passed else None,
+        encrypted_parts_sha256=["sha"] if passed else None,
+        encrypted_size=100 if passed else None,
+        reason=None if passed else "Checksum mismatch",
+    )
+
+    with pytest.raises(InterrogationHandlerPort.FileNotFoundError):
+        await rig.interrogation_handler.handle_interrogation_report(
+            storage_alias=HUB1, report=report
+        )
+
+    # Verify that one error names all the aliases involved
+    errors = [record for record in caplog.records if record.levelno == logging.ERROR]
+    assert len(errors) == 1
+    assert errors[0].__dict__["storage_alias"] == HUB1
+    assert errors[0].__dict__["file_storage_alias"] == file_alias
+    assert errors[0].__dict__["report_storage_alias"] == report_alias
+
+    # Verify that the file is unchanged and that no report or secret was stored
+    assert await rig.file_dao.get_by_id(file.id) == file
+    with pytest.raises(ResourceNotFoundError):
+        await rig.interrogation_report_dao.get_by_id(file.id)
+    rig.secrets_client.deposit_secret.assert_not_called()
+
+    # Verify that no event was published
+    assert not rig.event_store.topics.get(rig.config.file_interrogations_topic)
 
 
 async def test_report_handling_ekss_error(rig: JointRig):
@@ -211,7 +292,9 @@ async def test_report_handling_ekss_error(rig: JointRig):
     )
 
     with pytest.raises(rig.interrogation_handler.SecretDepositionError) as exc_info:
-        await rig.interrogation_handler.handle_interrogation_report(report=error_report)
+        await rig.interrogation_handler.handle_interrogation_report(
+            storage_alias=HUB1, report=error_report
+        )
 
     assert str(file.id) in str(exc_info.value)
 
@@ -243,7 +326,9 @@ async def test_report_handling_secret_rejected(rig: JointRig):
     )
 
     with pytest.raises(rig.interrogation_handler.SecretRejected) as exc_info:
-        await rig.interrogation_handler.handle_interrogation_report(report=report)
+        await rig.interrogation_handler.handle_interrogation_report(
+            storage_alias=HUB1, report=report
+        )
 
     assert exc_info.value.cause == "decryptionError"
     assert str(file.id) in str(exc_info.value)
@@ -475,7 +560,9 @@ async def test_process_file_upload_requeue(rig: JointRig, local_state: str):
         passed=False,
         reason="Checksum mismatch",
     )
-    await rig.interrogation_handler.handle_interrogation_report(report=failure_report)
+    await rig.interrogation_handler.handle_interrogation_report(
+        storage_alias=HUB1, report=failure_report
+    )
 
     failed_file = await rig.file_dao.get_by_id(file.id)
     assert failed_file.state == "failed_interrogation"
@@ -601,12 +688,16 @@ async def test_report_handling_duplicate(rig: JointRig):
     )
 
     # First submission - processed normally
-    await rig.interrogation_handler.handle_interrogation_report(report=report)
+    await rig.interrogation_handler.handle_interrogation_report(
+        storage_alias=HUB1, report=report
+    )
     stored = await rig.interrogation_report_dao.get_by_id(file.id)
     assert stored.passed is True
 
     # Second submission of the same report
-    await rig.interrogation_handler.handle_interrogation_report(report=report)
+    await rig.interrogation_handler.handle_interrogation_report(
+        storage_alias=HUB1, report=report
+    )
 
     # deposit_secret should only have been called once (for the first submission)
     rig.secrets_client.deposit_secret.assert_called_once()
@@ -639,7 +730,9 @@ async def test_report_handling_duplicate_with_new_timing(rig: JointRig):
         wall_time_seconds=12.5,
         stage_seconds={"reencrypt": 3.0},
     )
-    await rig.interrogation_handler.handle_interrogation_report(report=report)
+    await rig.interrogation_handler.handle_interrogation_report(
+        storage_alias=HUB1, report=report
+    )
 
     resent = report.model_copy(
         update={
@@ -648,7 +741,9 @@ async def test_report_handling_duplicate_with_new_timing(rig: JointRig):
             "stage_seconds": {"reencrypt": 1.0},
         }
     )
-    await rig.interrogation_handler.handle_interrogation_report(report=resent)
+    await rig.interrogation_handler.handle_interrogation_report(
+        storage_alias=HUB1, report=resent
+    )
 
     stored = await rig.interrogation_report_dao.get_by_id(file.id)
     assert stored.wall_time_seconds == report.wall_time_seconds
@@ -678,7 +773,9 @@ async def test_report_handling_conflict(rig: JointRig):
     )
 
     # First submission succeeds
-    await rig.interrogation_handler.handle_interrogation_report(report=first_report)
+    await rig.interrogation_handler.handle_interrogation_report(
+        storage_alias=HUB1, report=first_report
+    )
 
     # Second report for the same file but with different content
     conflicting_report = models.InterrogationReportWithSecret(
@@ -696,7 +793,7 @@ async def test_report_handling_conflict(rig: JointRig):
 
     with pytest.raises(InterrogationHandlerPort.InterrogationReportConflict):
         await rig.interrogation_handler.handle_interrogation_report(
-            report=conflicting_report
+            storage_alias=HUB1, report=conflicting_report
         )
 
 
@@ -713,7 +810,9 @@ async def test_report_handling_after_requeue(rig: JointRig, passed: bool):
         passed=False,
         reason="Wrong data hub key",
     )
-    await rig.interrogation_handler.handle_interrogation_report(report=first_report)
+    await rig.interrogation_handler.handle_interrogation_report(
+        storage_alias=HUB1, report=first_report
+    )
 
     # Requeue the file, which discards the first report
     requeued_file = (await rig.file_dao.get_by_id(file.id)).model_copy()
@@ -741,7 +840,9 @@ async def test_report_handling_after_requeue(rig: JointRig, passed: bool):
     rig.secrets_client.deposit_secret.return_value = "test-secret-id-12345"
 
     # Make sure the report causes neither a conflict nor a duplicate insert error
-    await rig.interrogation_handler.handle_interrogation_report(report=second_report)
+    await rig.interrogation_handler.handle_interrogation_report(
+        storage_alias=HUB1, report=second_report
+    )
 
     # Verify the new report took the place of the discarded one
     stored_report = await rig.interrogation_report_dao.get_by_id(file.id)

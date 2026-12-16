@@ -413,7 +413,7 @@ async def get_removable_files(
     """Returns a subset of the provided object ID list containing the IDs of all S3
     objects which may be now removed from the interrogation bucket.
 
-    Object IDs that don't match any FileUploads in the database are not removable.
+    Object IDs that don't match any FileUploads of the Data Hub are not removable.
     """
     check_and_log_user_agent_header(
         request=request,
@@ -438,7 +438,12 @@ async def get_removable_files(
     tags=["FileIngestService"],
     status_code=status.HTTP_201_CREATED,
     responses={
-        status.HTTP_404_NOT_FOUND: {"description": "No such file exists"},
+        status.HTTP_404_NOT_FOUND: {
+            "description": (
+                "The file is unknown, or the file or the report belongs to another"
+                + " Data Hub"
+            )
+        },
         status.HTTP_409_CONFLICT: {"description": "Report conflicts with database"},
         # Declaring 422 replaces FastAPI's validation response, so list both shapes
         status.HTTP_422_UNPROCESSABLE_CONTENT: {
@@ -480,7 +485,9 @@ async def post_interrogation_report(
         storage_alias=storage_alias,
     )
     try:
-        await interrogator.handle_interrogation_report(report=report)
+        await interrogator.handle_interrogation_report(
+            storage_alias=storage_alias, report=report
+        )
     except InterrogationHandlerPort.FileNotFoundError as err:
         raise HTTPException(
             status_code=404, detail=f"File {report.file_id} not found."

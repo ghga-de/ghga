@@ -100,21 +100,26 @@ class InterrogationHandlerPort(ABC):
         """Return the given object IDs that can be removed from the interrogation
         bucket of the Data Hub named by `storage_alias`.
 
-        Object IDs that don't correspond to FileUploads in the database are not
-        considered removable. This prevents timing issues where objects are deleted
-        in the gap between when DHFS creates the re-encrypted object and when FIS
-        finishes processing the InterrogationReport. It also guards against accidental
-        database issues that could cause FIS not to recognize legitimate files.
+        Object IDs that don't correspond to FileUploads of this Data Hub in the database
+        are not considered removable. This prevents timing issues where objects are
+        deleted in the gap between when DHFS creates the re-encrypted object and when
+        FIS finishes processing the InterrogationReport. It also guards against
+        accidental database issues that could cause FIS not to recognize legitimate
+        files.
 
         Raises:
-        - RuntimeError if more than one file has the same object ID.
+        - RuntimeError if more than one file of the Data Hub has the same object ID.
         """
 
     @abstractmethod
     async def handle_interrogation_report(
-        self, *, report: models.InterrogationReportWithSecret
+        self, *, storage_alias: str, report: models.InterrogationReportWithSecret
     ):
-        """Handle an interrogation report and publish the appropriate event.
+        """Handle an interrogation report from the Data Hub named by `storage_alias`
+        and publish the appropriate event.
+
+        A Data Hub may only report on its own files, so both the file and the report
+        must carry its storage alias.
 
         If the report relays a success, then deposit the secret with EKSS and publish
         an InterrogationSuccess event. Also updates the file in the database with the
@@ -127,9 +132,11 @@ class InterrogationHandlerPort(ABC):
         set `state="failed_interrogation"` and `can_remove=True`.
 
         Raises:
-        - FileNotFoundError if there's no file with the ID specified in the report.
+        - FileNotFoundError if the file doesn't exist, or if the file or the report
+          belongs to another storage alias.
         - SecretRejected if the EKSS rejects the secret.
         - SecretDepositionError if there's another problem depositing the secret with EKSS.
+        - InterrogationReportConflict if a submitted report contradicts the database.
         """
 
     @abstractmethod

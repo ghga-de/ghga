@@ -95,7 +95,7 @@ async def test_typical_journey(joint_fixture: JointFixture):
             encrypted_size=1234,
         )
         await joint_fixture.interrogation_handler.handle_interrogation_report(
-            report=success_report
+            storage_alias=HUB1, report=success_report
         )
 
     # Verify the interrogation success event was published
