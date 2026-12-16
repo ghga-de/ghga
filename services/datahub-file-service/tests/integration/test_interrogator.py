@@ -58,15 +58,20 @@ pytestmark = pytest.mark.asyncio
 
 
 async def test_interrogate_new_files(joint_fixture: JointFixture, caplog):
-    """Test the interrogation process for a single file"""
+    """Test the interrogation process for two files: the first claimed with an issued
+    object ID, the second without one, as from a FIS that predates issuing IDs
+    """
     # Create the inbox bucket
     config = joint_fixture.config
     await joint_fixture.s3.storage.create_bucket(INBOX)
 
-    # Add files to the inbox
+    # Add files to the inbox, only the first with an issued object ID
     object_ids = sorted([str(uuid4()) for _ in range(2)])
+    issued_object_id = uuid4()
     file_uploads: list[FileUpload] = []
-    for object_id in object_ids:
+    for object_id, reencrypted_object_id in zip(
+        object_ids, [issued_object_id, None], strict=True
+    ):
         encrypted_object = get_encrypted_object(
             part_size=PART_SIZE, file_size=int(PART_SIZE * 2.5)
         )
@@ -86,6 +91,7 @@ async def test_interrogate_new_files(joint_fixture: JointFixture, caplog):
                 decrypted_size=encrypted_object.unencrypted_size,
                 encrypted_size=encrypted_object.encrypted_size,
                 part_size=PART_SIZE,
+                reencrypted_object_id=reencrypted_object_id,
             )
         )
 
@@ -120,6 +126,24 @@ async def test_interrogate_new_files(joint_fixture: JointFixture, caplog):
         str(f.id) for f in file_uploads
     ]
     reports_by_file_id = {report["file_id"]: report for report in received_reports}
+
+    # The first object and its report carry the issued ID, the second a generated one
+    issued_report, generated_report = received_reports
+    assert issued_report["object_id"] == str(issued_object_id)
+    assert generated_report["object_id"] != str(issued_object_id)
+    assert interrogation_files == {
+        issued_report["object_id"],
+        generated_report["object_id"],
+    }
+
+    # Only the claim without an issued object ID logs a warning
+    missing_id_warnings = [
+        record
+        for record in caplog.records
+        if record.levelname == "WARNING"
+        and "carries no re-encrypted object ID" in record.message
+    ]
+    assert [record.file_id for record in missing_id_warnings] == [file_uploads[1].id]
 
     # Verify each report has the correct structure for successful interrogation
     for file_upload in file_uploads:
@@ -208,9 +232,7 @@ async def test_report_failure(joint_fixture: JointFixture):
     assert payload["encrypted_parts_sha256"] is None
 
 
-async def test_api_down_during_report_submission(
-    joint_fixture: JointFixture, monkeypatch
-):
+async def test_api_down_during_report_submission(joint_fixture: JointFixture):
     """Test that a failed report submission does not raise and leaves the
     re-encrypted file in the interrogation bucket so it is not re-processed
     with a different secret on the next invocation.
@@ -230,6 +252,9 @@ async def test_api_down_during_report_submission(
         storage=joint_fixture.s3.storage,
         encrypted_object=encrypted_object,
     )
+
+    # Claim the file with an issued object ID, so we can check for it later
+    interrogation_object_id = uuid4()
     file_upload = FileUpload(
         id=uuid4(),
         decrypted_sha256=encrypted_object.checksums.unencrypted_sha256.hexdigest(),
@@ -239,6 +264,7 @@ async def test_api_down_during_report_submission(
         decrypted_size=encrypted_object.unencrypted_size,
         encrypted_size=encrypted_object.encrypted_size,
         part_size=PART_SIZE,
+        reencrypted_object_id=interrogation_object_id,
     )
 
     # Create the interrogation bucket
@@ -250,12 +276,6 @@ async def test_api_down_during_report_submission(
 
     # Mock the report submission endpoint to fail (simulating API down)
     joint_fixture.central_api.on_submit_report = respond(503)
-
-    # Generate a known value for the reencrypted object ID so we can check it later
-    interrogation_object_id = uuid4()
-
-    # Monkeypatch the uuid4 function so it produces the above ID
-    monkeypatch.setattr("dhfs.core.interrogator.uuid4", lambda: interrogation_object_id)
 
     # Processing should complete without raising despite the failed submission, and
     #  the round still counts, because the file stays leased to this instance
