@@ -355,9 +355,9 @@ fe-check: fe-install fe-format-check fe-lint fe-test fe-build
 
 # These are the portal's own browser tests against the MSW mocks; the test bed has others,
 # which run against the real backend.
-# Run the mocked front-end E2E tests (Playwright, Chromium).
-fe-e2e:
-    cd {{fe_dir}} && pnpm e2e
+# Run the mocked front-end E2E tests (Playwright, Chromium), e.g. `just fe-e2e tests/public-pages/home.spec.ts`.
+fe-e2e *args:
+    cd {{fe_dir}} && pnpm e2e "$@"
 
 # The four dev-server modes are the two independent switches --with-backend (real API
 # instead of the MSW mocks) and --with-oidc (real login instead of the faked session);

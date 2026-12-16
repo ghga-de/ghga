@@ -115,8 +115,11 @@ export default defineConfig({
     /* Base URL to use in actions like `await page.goto('/')`. */
     baseURL: 'http://127.0.0.1:8080',
 
-    /* Collect trace when retrying the failed test. See https://playwright.dev/docs/trace-viewer */
-    trace: 'on-first-retry',
+    /* On CI, keep the trace of a failed first attempt, since a retry that passes does not
+       show what went wrong. This traces every test, which makes the run slower. Locally,
+       there are no retries, so a trace is only recorded with `--retries` or `--trace`.
+       See https://playwright.dev/docs/trace-viewer */
+    trace: process.env.CI ? 'retain-on-first-failure' : 'on-first-retry',
   },
 
   /* Configure projects for major browsers */

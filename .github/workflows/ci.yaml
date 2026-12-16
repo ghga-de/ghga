@@ -160,7 +160,7 @@ jobs:
       - run: just fe_dir="${{ matrix.target }}" fe-e2e
         env:
           PLAYWRIGHT_WORKERS: 2
-      # also when the job passes, since a flaky test that passes on retry leaves its trace there
+      # also when the job passes, since a flaky test leaves the trace of its failed attempt there
       - uses: actions/upload-artifact@v6
         if: ${{ !cancelled() }}
         with:

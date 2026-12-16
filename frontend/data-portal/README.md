@@ -326,11 +326,15 @@ They need only the development server — the API is mocked in the browser — s
 If a run hangs with no output at all, that competition is the first thing to check; `just down` frees it.
 `playwright.config.ts` prints a warning when memory is already low.
 
-- `pnpm e2e` - run e2e-tests in headless mode on Chromium (fast local default)
+- `pnpm e2e` - run e2e-tests in headless mode on Chromium (fast local default).
+  `just fe-e2e` does the same from the repo root and takes the same arguments, e.g. `just fe-e2e tests/public-pages/home.spec.ts`
 - `pnpm e2e:all` - run e2e-tests in headless mode on all configured browsers using `--workers=2` (CI runs Chromium only)
 - `pnpm e2e:headed` - run e2e tests in headed mode
 - `pnpm e2e:debug` - run e2e tests in headed mode with Playwright inspector
 - `pnpm e2e:report` - open HTML report for e2e tests
+
+Outside CI, the tests use whatever server already answers on port 8080.
+Stop a server started with `just fe-dev-backend` or `just fe-prod` first, since the tests need the mocks and fail without them.
 
 Worker configuration:
 
@@ -365,7 +369,7 @@ Reports are still generated in `playwright-report/` and can be viewed on demand:
 - Or start the Playwright report server manually: `pnpm e2e:report`
 
 In CI, the `e2e-frontend` job attaches the report to its workflow run as the artifact `playwright-report-0`.
-Unzip it and open it with `pnpm exec playwright show-report <folder>`; for a test that was retried, it includes the trace.
+Open the downloaded file with `pnpm e2e:report <file>.zip`; for a test that failed on its first attempt, it includes the trace of that attempt.
 
 Like for unit testing, you can also [use the VS Code extension for Playwright](https://playwright.dev/docs/getting-started-vscode) to run tests interactively using the test explorer in the side bar.
 VS Code is able to support different test providers (like Vitest and Playwright) along with each other.
