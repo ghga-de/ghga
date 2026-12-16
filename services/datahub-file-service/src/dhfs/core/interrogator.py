@@ -859,8 +859,8 @@ class Interrogator(InterrogatorPort):
         new_secret = SecretBytes(os.urandom(ENCRYPTION_SECRET_LENGTH))
         log.debug("File %s: Generated new encryption secret.", file_upload.id)
 
-        # Every exit from here has to abort an incomplete upload: the new object ID
-        #  is never persisted, so one left open is never found again.
+        # Every exit from here has to abort an incomplete upload because orphaned MPU
+        #  cleanup is not currently safe with multiple DHFS instances.
         upload_completed = False
         try:
             # Re-encrypt and upload file parts, obtaining the checksums for the decrypted
