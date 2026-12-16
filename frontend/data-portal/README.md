@@ -327,7 +327,7 @@ If a run hangs with no output at all, that competition is the first thing to che
 `playwright.config.ts` prints a warning when memory is already low.
 
 - `pnpm e2e` - run e2e-tests in headless mode on Chromium (fast local default)
-- `pnpm e2e:all` - run e2e-tests in headless mode on all configured browsers using `--workers=2`
+- `pnpm e2e:all` - run e2e-tests in headless mode on all configured browsers using `--workers=2` (CI runs Chromium only)
 - `pnpm e2e:headed` - run e2e tests in headed mode
 - `pnpm e2e:debug` - run e2e tests in headed mode with Playwright inspector
 - `pnpm e2e:report` - open HTML report for e2e tests
@@ -341,7 +341,7 @@ Worker configuration:
 Stopping early:
 
 - A local run stops at the first failure, which is usually what you want while fixing something.
-- CI stops after 5, so that a single broken test can be reported for each of the three browsers rather than aborting the remaining tests after the first of them.
+- CI stops after 5, so that one run reports several broken tests rather than only the first of them.
   Beyond that the suite is broken enough that stopping saves more than it hides.
 
 Timeouts:
