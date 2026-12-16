@@ -5,10 +5,14 @@
  */
 
 import { HttpClient, httpResource } from '@angular/common/http';
-import { computed, inject, Service, signal } from '@angular/core';
+import { computed, inject, Service, signal, untracked } from '@angular/core';
 import { AuthService } from '@app/auth/services/auth';
 import { ConfigService } from '@app/shared/services/config';
-import { HttpCacheManager } from '@app/shared/utils/http-cache';
+import {
+  CacheBucket,
+  HttpCacheManager,
+  volatileCacheContext,
+} from '@app/shared/utils/http-cache';
 import { map, Observable, tap, throwError } from 'rxjs';
 import { Iva, IvaFilter, IvaState, IvaType, UserWithIva } from '../models/iva';
 
@@ -19,6 +23,11 @@ import { Iva, IvaFilter, IvaState, IvaType, UserWithIva } from '../models/iva';
 export class IvaService {
   #http = inject(HttpClient);
   #httpCache = inject(HttpCacheManager);
+
+  // All lists of IVAs share one bucket, since a change to an IVA affects both the
+  // list of its user and the list of all users.
+  #ivasBucket = new CacheBucket();
+  #ivasContext = volatileCacheContext(this.#ivasBucket);
 
   #config = inject(ConfigService);
   #authUrl = this.#config.authUrl;
@@ -32,7 +41,9 @@ export class IvaService {
   #userId = signal<string | undefined>(undefined);
 
   /**
-   * Load a given user's IVAs
+   * Load a given user's IVAs.
+   * When these are the IVAs that were loaded last, they are requested again, so that
+   * opening a page again shows changes once the cached response has expired.
    * @param userId - the user ID to load the IVAs for (default: current user)
    */
   loadUserIvas(userId: string | undefined = undefined): void {
@@ -40,20 +51,21 @@ export class IvaService {
       userId = this.#auth.user()?.id;
       if (!userId) return;
     }
-    this.#userId.set(userId);
+    // this method is called in effects, which must not depend on the last user
+    if (untracked(this.#userId) === userId) {
+      this.userIvas.reload();
+    } else {
+      this.#userId.set(userId);
+    }
   }
 
   /**
-   * Reload a given user's IVAs
+   * Reload a given user's IVAs, bypassing the HTTP cache
    * @param userId - the user ID to load the IVAs for (default: current user)
    */
   reloadUserIvas(userId: string | undefined = undefined): void {
-    if (!userId) {
-      userId = this.#auth.user()?.id;
-      if (!userId) return;
-    }
-    this.#httpCache.delete(this.#userIvasUrl(userId));
-    this.userIvas.reload();
+    this.#httpCache.delete(this.#ivasBucket);
+    this.loadUserIvas(userId);
   }
 
   /**
@@ -62,7 +74,8 @@ export class IvaService {
   userIvas = httpResource<Iva[]>(
     () => {
       const userId = this.#userId();
-      return userId ? this.#userIvasUrl(userId) : undefined;
+      if (!userId) return undefined;
+      return { url: this.#userIvasUrl(userId), context: this.#ivasContext };
     },
     {
       defaultValue: [],
@@ -89,7 +102,7 @@ export class IvaService {
    * first load, since reloading an idle resource would do nothing.
    */
   reloadAllIvas(): void {
-    this.#httpCache.delete(this.#ivasUrl);
+    this.#httpCache.delete(this.#ivasBucket);
     if (this.#loadAll()) {
       this.allIvas.reload();
     } else {
@@ -122,7 +135,8 @@ export class IvaService {
    * Resource for loading all IVAs
    */
   allIvas = httpResource<UserWithIva[]>(
-    () => (this.#loadAll() ? this.#ivasUrl : undefined),
+    () =>
+      this.#loadAll() ? { url: this.#ivasUrl, context: this.#ivasContext } : undefined,
     {
       defaultValue: [],
     },

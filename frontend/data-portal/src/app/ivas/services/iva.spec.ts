@@ -218,6 +218,47 @@ describe('IvaService', () => {
     expect(service.allIvas.value()).toEqual(allIvas);
   });
 
+  it('should fetch the IVAs of the same user again when the cache has expired', async () => {
+    const url = 'http://mock.dev/auth/users/doe@test.dev/ivas';
+    const load = async () => {
+      service.loadUserIvas('doe@test.dev');
+      testBed.tick();
+      await Promise.resolve(); // wait for loader to return
+    };
+    vitest.useFakeTimers();
+    try {
+      await load();
+      httpMock.expectOne(url).flush([]);
+      await Promise.resolve(); // wait for loader to return
+
+      await load();
+      httpMock.expectNone(url);
+
+      vitest.advanceTimersByTime(60_001);
+      await load();
+      httpMock.expectOne(url).flush(allIvasOfDoe);
+      await Promise.resolve(); // wait for loader to return
+      expect(service.userIvas.value()).toEqual(allIvasOfDoe);
+    } finally {
+      vitest.useRealTimers();
+    }
+  });
+
+  it('should load the IVAs of the given user when asked to reload them', async () => {
+    service.loadUserIvas('doe@test.dev');
+    testBed.tick();
+    httpMock.expectOne('http://mock.dev/auth/users/doe@test.dev/ivas').flush([]);
+    await Promise.resolve(); // wait for loader to return
+
+    service.reloadUserIvas('roe@test.dev');
+    testBed.tick();
+    httpMock
+      .expectOne('http://mock.dev/auth/users/roe@test.dev/ivas')
+      .flush(allIvasOfRoe);
+    await Promise.resolve(); // wait for loader to return
+    expect(service.userIvas.value()).toEqual(allIvasOfRoe);
+  });
+
   it('should pass server errors when getting all IVAs', async () => {
     service.loadAllIvas();
     expect(service.allIvas.isLoading()).toBe(true);
