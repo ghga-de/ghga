@@ -89,20 +89,23 @@ class InterrogationHandler(InterrogationHandlerPort):
         """Return the given object IDs that can be removed from the interrogation
         bucket of the Data Hub named by `storage_alias`.
 
-        Object IDs that don't correspond to FileUploads in the database are not
-        considered removable. This prevents timing issues where objects are deleted
-        in the gap between when DHFS creates the re-encrypted object and when FIS
-        finishes processing the InterrogationReport. It also guards against accidental
-        database issues that could cause FIS not to recognize legitimate files.
+        Object IDs that don't correspond to FileUploads of this Data Hub in the database
+        are not considered removable. This prevents timing issues where objects are
+        deleted in the gap between when DHFS creates the re-encrypted object and when
+        FIS finishes processing the InterrogationReport. It also guards against
+        accidental database issues that could cause FIS not to recognize legitimate
+        files.
 
         Raises:
-        - RuntimeError if more than one file has the same object ID.
+        - RuntimeError if more than one file of the Data Hub has the same object ID.
         """
         removable_object_ids: list[UUID4] = []
         unknown_object_ids: list[UUID4] = []
         for object_id in object_ids:
             try:
-                file = await self._file_dao.find_one(filter_={"object_id": object_id})
+                file = await self._file_dao.find_one(
+                    filter_={"object_id": object_id, "storage_alias": storage_alias}
+                )
             except NoHitsFoundError:
                 # Collected for the warning below
                 log.debug(
@@ -132,9 +135,13 @@ class InterrogationHandler(InterrogationHandlerPort):
         return removable_object_ids
 
     async def handle_interrogation_report(
-        self, *, report: models.InterrogationReportWithSecret
+        self, *, storage_alias: str, report: models.InterrogationReportWithSecret
     ):
-        """Handle an interrogation report and publish the appropriate event.
+        """Handle an interrogation report from the Data Hub named by `storage_alias`
+        and publish the appropriate event.
+
+        A Data Hub may only report on its own files, so both the file and the report
+        must carry its storage alias.
 
         If the report relays a success, then deposit the secret with EKSS and publish
         an InterrogationSuccess event. Also updates the file in the database with the
@@ -147,20 +154,43 @@ class InterrogationHandler(InterrogationHandlerPort):
         set `state="failed_interrogation"` and `can_remove=True`.
 
         Raises:
-        - FileNotFoundError if there's no file with the ID specified in the report.
+        - FileNotFoundError if the file doesn't exist, or if the file or the report
+          belongs to another storage alias.
         - SecretRejected if the EKSS rejects the secret.
         - SecretDepositionError if there's another problem depositing the secret with EKSS.
         - InterrogationReportConflict if a submitted report contradicts the database.
         """
-        # First make sure we have this file
         file_id = report.file_id
-        try:
-            file = await self._file_dao.get_by_id(file_id)
-        except ResourceNotFoundError as err:
+        log_extra = {
+            "file_id": file_id,
+            "storage_alias": storage_alias,
+            "report_storage_alias": report.storage_alias,
+        }
+        # The report's own alias is stored and published, so it has to match as well
+        if report.storage_alias != storage_alias:
             log.error(
-                "Can't process report because no file with ID %s exists.", file_id
+                "Can't process report for file %s because %s sent it for storage alias"
+                + " %s.",
+                file_id,
+                storage_alias,
+                report.storage_alias,
+                extra=log_extra,
             )
-            raise self.FileNotFoundError(file_id=file_id) from err
+            raise self.FileNotFoundError(file_id=file_id)
+
+        # Make sure we have this file and that it belongs to the calling Data Hub
+        try:
+            file = await self._get_file_of_hub(
+                storage_alias=storage_alias, file_id=file_id
+            )
+        except self.FileNotFoundError:
+            log.error(
+                "Can't process report because %s has no file with ID %s.",
+                storage_alias,
+                file_id,
+                extra=log_extra,
+            )
+            raise
 
         # Check if there is a matching report already in the database
         if await self._check_if_report_is_duplicate(report=report):

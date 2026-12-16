@@ -384,7 +384,8 @@ paths:
               schema: {}
           description: Successful Response
         '404':
-          description: No such file exists
+          description: The file is unknown, or the file or the report belongs to another
+            Data Hub
         '409':
           description: Report conflicts with database
         '422':
@@ -448,7 +449,7 @@ paths:
         objects which may be now removed from the interrogation bucket.
 
 
-        Object IDs that don''t match any FileUploads in the database are not removable.'
+        Object IDs that don''t match any FileUploads of the Data Hub are not removable.'
       operationId: getRemovableFiles
       parameters:
       - in: path
