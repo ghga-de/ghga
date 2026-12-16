@@ -21,10 +21,7 @@ from pydantic import UUID4
 
 import ghga_event_schemas.pydantic_ as event_schemas
 from ghga_event_schemas.configs import ResourceEventsConfig
-from ghga_event_schemas.validation import (
-    EventSchemaValidationError,
-    get_validated_payload,
-)
+from ghga_event_schemas.validation import get_validated_payload
 from hexkit.custom_types import Ascii, JsonObject
 from hexkit.protocols.eventsub import EventSubscriberProtocol
 from mass.core.models import Resource
@@ -36,7 +33,6 @@ DELETION_FAILED_LOG_MSG = (
     "Failed to delete resource with ID '%s' because "
     + "no match was found in the database."
 )
-SCHEMA_VALIDATION_ERROR_LOG_MSG = "Failed to validate event schema for '%s'"
 
 EVENT_RECEIVED_LOG_MESSAGE = "Received event of type '%s'"
 UNEXPECTED_EVENT_LOG_MESSAGE = "Received unexpected event of type '%s'"
@@ -66,19 +62,11 @@ class EventSubTranslator(EventSubscriberProtocol):
         """Delete the specified resource.
 
         Validates the schema, then makes a call to the query handler with the payload.
-        If there's an error during schema validation, we're done (log and exit func).
         """
-        try:
-            validated_payload = get_validated_payload(
-                payload=payload, schema=event_schemas.SearchableResourceInfo
-            )
-        except EventSchemaValidationError:
-            # If validation fails, send the event to the DLQ (if enabled) or raise.
-            log.error(
-                SCHEMA_VALIDATION_ERROR_LOG_MSG,
-                event_schemas.SearchableResourceInfo.__name__,
-            )
-            raise
+        # An invalid payload raises, so the event goes to the DLQ
+        validated_payload = get_validated_payload(
+            payload=payload, schema=event_schemas.SearchableResourceInfo
+        )
 
         try:
             await self._query_handler.delete_resource(
@@ -98,18 +86,11 @@ class EventSubTranslator(EventSubscriberProtocol):
         """Load the specified resource.
 
         Validates the schema, then makes a call to the query handler with the payload.
-        If there's an error during schema validation, we're done (log and exit func).
         """
-        try:
-            validated_payload = get_validated_payload(
-                payload=payload, schema=event_schemas.SearchableResource
-            )
-        except EventSchemaValidationError:
-            log.error(
-                SCHEMA_VALIDATION_ERROR_LOG_MSG,
-                event_schemas.SearchableResource.__name__,
-            )
-            raise
+        # An invalid payload raises, so the event goes to the DLQ
+        validated_payload = get_validated_payload(
+            payload=payload, schema=event_schemas.SearchableResource
+        )
 
         try:
             resource = Resource(

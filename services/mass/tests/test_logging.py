@@ -28,7 +28,6 @@ from ghga_event_schemas.pydantic_ import (
 from mass.adapters.inbound.event_sub import (
     CLASS_NOT_CONFIGURED_LOG_MSG,
     DELETION_FAILED_LOG_MSG,
-    SCHEMA_VALIDATION_ERROR_LOG_MSG,
 )
 from tests.fixtures.joint import JointFixture
 
@@ -66,18 +65,6 @@ DEBUG_LEVEL = "DEBUG"
             CLASS_NOT_CONFIGURED_LOG_MSG % (BAD_CLASS_NAME,),
         ),
         (
-            MetadataDatasetID(accession="fail"),
-            DELETE_EVENT,
-            ERROR_LEVEL,
-            SCHEMA_VALIDATION_ERROR_LOG_MSG % (SearchableResourceInfo.__name__,),
-        ),
-        (
-            MetadataDatasetID(accession="fail"),
-            UPSERT_EVENT,
-            ERROR_LEVEL,
-            SCHEMA_VALIDATION_ERROR_LOG_MSG % (SearchableResource.__name__,),
-        ),
-        (
             BAD_ACCESSION_DELETE,
             DELETE_EVENT,
             WARNING_LEVEL,
@@ -87,8 +74,6 @@ DEBUG_LEVEL = "DEBUG"
     ids=[
         "Non-configured class name during deletion event",
         "Non-configured class name during upsertion event",
-        "Schema validation failure during deletion event",
-        "Schema validation failure during upsertion event",
         "Deletion failure due to non-existent accession",
     ],
 )

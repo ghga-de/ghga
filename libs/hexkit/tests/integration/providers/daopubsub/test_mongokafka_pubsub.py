@@ -718,8 +718,13 @@ async def test_dao_pub_sub_invalid_dto(mongo_kafka: MongoKafkaFixture):
         config=mongo_kafka.config,
         translators=[sub_translator],
     ) as subscriber:
-        with pytest.raises(DtoValidationError):
+        with pytest.raises(DtoValidationError) as error:
             await subscriber.run(forever=False)
+
+    # The error names the failed fields, but neither the values nor pydantic's error
+    assert "input_value" not in str(error.value)
+    assert error.value.__cause__ is None
+    assert error.value.__suppress_context__
 
 
 async def test_mongokafka_dao_correlation_id_upsert(mongo_kafka: MongoKafkaFixture):

@@ -50,7 +50,6 @@ class EventSchemaValidationError(ValueError):
             + f" '{schema.__name__}' from ghga-event-schemas v{__version__}: {problems}."
         )
         super().__init__(message)
-        self.payload = payload
 
 
 def get_validated_payload(payload: JsonObject, schema: type[Schema]) -> Schema:

@@ -189,12 +189,20 @@ class ComboTranslator(EventSubscriberProtocol):
                 try:
                     dto = translator.dto_model.model_validate(payload)
                 except ValidationError as error:
+                    # Only the failed fields: the values may be personal data, and
+                    # the subscriber logs this error when it sends the event to the DLQ
+                    problems = "; ".join(
+                        f"{'.'.join(str(part) for part in problem['loc']) or 'payload'}:"
+                        + f" {problem['msg']} [type={problem['type']}]"
+                        for problem in error.errors(
+                            include_input=False, include_url=False
+                        )
+                    )
                     message = (
                         f"The event of type {type_} on topic {topic}"
-                        + " was not valid wrt. the DTO model."
+                        + f" was not valid wrt. the DTO model: {problems}."
                     )
-                    log.error(message)
-                    raise DtoValidationError(message) from error
+                    raise DtoValidationError(message) from None
 
                 await translator.changed(resource_id=key, update=dto)
 
@@ -844,7 +852,8 @@ class KafkaEventSubscriber(InboundProviderBase):
                 # for better traceability.
                 log.warning(retry_error)
                 if not self._enable_dlq:
-                    raise retry_error from underlying_error
+                    # Its cause is the last attempt's error, which used up the retries
+                    raise retry_error
                 # The last attempt's error is the one that sent the event to the DLQ
                 final_error = retry_error.__cause__
                 if not isinstance(final_error, Exception):

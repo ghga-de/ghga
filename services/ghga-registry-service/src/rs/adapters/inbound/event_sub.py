@@ -21,10 +21,7 @@ from pydantic import UUID4
 
 import ghga_event_schemas.pydantic_ as event_schemas
 from ghga_event_schemas.configs import FileUploadBoxEventsConfig, ResourceEventsConfig
-from ghga_event_schemas.validation import (
-    EventSchemaValidationError,
-    get_validated_payload,
-)
+from ghga_event_schemas.validation import get_validated_payload
 from hexkit.custom_types import Ascii, JsonObject
 from hexkit.protocols.daosub import DaoSubscriberProtocol
 from hexkit.protocols.eventsub import EventSubscriberProtocol
@@ -101,16 +98,9 @@ class ResourceSubTranslator(EventSubscriberProtocol):
 
     async def _handle_upsertion(self, *, payload: JsonObject) -> None:
         """Validate a SearchableResource payload and upsert the resource."""
-        try:
-            validated_payload = get_validated_payload(
-                payload=payload, schema=event_schemas.SearchableResource
-            )
-        except EventSchemaValidationError:
-            log.error(
-                "Failed to validate event schema for '%s'",
-                event_schemas.SearchableResource.__name__,
-            )
-            raise
+        validated_payload = get_validated_payload(
+            payload=payload, schema=event_schemas.SearchableResource
+        )
 
         await self._registry.legacy_resource_manager.upsert_resource(
             resource=validated_payload
@@ -118,16 +108,9 @@ class ResourceSubTranslator(EventSubscriberProtocol):
 
     async def _handle_deletion(self, *, payload: JsonObject) -> None:
         """Validate a SearchableResourceInfo payload and delete the resource."""
-        try:
-            validated_payload = get_validated_payload(
-                payload=payload, schema=event_schemas.SearchableResourceInfo
-            )
-        except EventSchemaValidationError:
-            log.error(
-                "Failed to validate event schema for '%s'",
-                event_schemas.SearchableResourceInfo.__name__,
-            )
-            raise
+        validated_payload = get_validated_payload(
+            payload=payload, schema=event_schemas.SearchableResourceInfo
+        )
 
         await self._registry.legacy_resource_manager.delete_resource(
             resource_info=validated_payload
