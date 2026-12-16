@@ -32,16 +32,7 @@ import { MatSelectModule } from '@angular/material/select';
 import { MatSort, MatSortModule } from '@angular/material/sort';
 import { MatTableDataSource, MatTableModule } from '@angular/material/table';
 import { RouterLink } from '@angular/router';
-import {
-  catchError,
-  concatMap,
-  forkJoin,
-  map,
-  of,
-  startWith,
-  switchMap,
-  throwError,
-} from 'rxjs';
+import { forkJoin, map, of, startWith, switchMap } from 'rxjs';
 
 import { EmFile } from '@app/metadata/models/dataset-information';
 import { MetadataService } from '@app/metadata/services/metadata';
@@ -287,8 +278,24 @@ export class UploadBoxMapping implements OnInit {
   /** Whether metadata files are still loading */
   metadataFilesLoading = computed(() => this.#metadataFilesOrNull() === null);
 
+  /** Files in the upload box, excluding deleted and failed ones */
+  #activeFiles = computed<FileUploadWithAccession[]>(() =>
+    this.#uploadBoxService
+      .allBoxFiles()
+      .filter((file) => file.state !== 'cancelled' && file.state !== 'failed'),
+  );
+
   /**
-   * Files in the upload box (excluding deleted and failed ones).
+   * Active files that already have an accession. This happens when a mapping was
+   * submitted, but the box could not be archived afterwards.
+   */
+  #mappedFiles = computed(() => this.#activeFiles().filter((file) => file.accession));
+
+  /** Number of active files in the upload box that are already mapped */
+  mappedFilesCount = computed(() => this.#mappedFiles().length);
+
+  /**
+   * Files in the upload box that still need to be mapped.
    *
    * Mapping needs every file of the box at once — for auto-matching, for the
    * autocomplete, for the unmapped counts and for the submitted payload — so this
@@ -297,14 +304,20 @@ export class UploadBoxMapping implements OnInit {
    * boxes of any size.
    */
   boxFiles = computed<FileUploadWithAccession[]>(() =>
-    this.#uploadBoxService
-      .allBoxFiles()
-      .filter((file) => file.state !== 'cancelled' && file.state !== 'failed'),
+    this.#activeFiles().filter((file) => !file.accession),
   );
 
   /** Whether upload box files are still loading */
   boxFilesLoading = computed<boolean>(() =>
     this.#uploadBoxService.allBoxFileUploads.isLoading(),
+  );
+
+  /** Whether all files are mapped already, so that the box only needs archiving */
+  allFilesMapped = computed<boolean>(
+    () =>
+      !this.boxFilesLoading() &&
+      this.mappedFilesCount() > 0 &&
+      this.boxFiles().length === 0,
   );
 
   // Derived mappings
@@ -744,7 +757,32 @@ export class UploadBoxMapping implements OnInit {
   }
 
   /**
-   * Build the request and POST it to the backend.
+   * Open the confirmation dialog for a box whose files are all mapped already and,
+   * if confirmed, archive the box.
+   */
+  onArchive(): void {
+    const ref = this.#dialog.open<
+      UploadBoxMappingConfirmDialog,
+      MappingConfirmDialogData,
+      boolean
+    >(UploadBoxMappingConfirmDialog, {
+      data: { unmappedBoxFileAliases: [], unmappedMetaFileNames: [] },
+      width: 'clamp(24rem, 90vw, 42rem)',
+    });
+
+    ref.afterClosed().subscribe((confirmed) => {
+      if (!confirmed) return;
+      this.isSubmitting.set(true);
+      const { id, version } = this.box();
+      this.#archiveBox(id, version, {
+        success: 'Upload box archived successfully.',
+        failure: 'Archival failed',
+      });
+    });
+  }
+
+  /**
+   * Build the request, POST it to the backend and archive the box.
    * @param effective - the final mapping to submit
    */
   #submitMapping(effective: Map<string, string>): void {
@@ -752,53 +790,60 @@ export class UploadBoxMapping implements OnInit {
     if (!studyId) return;
 
     const mapping: Record<string, string> = {};
+    // The backend only accepts a mapping that covers all active files of the box,
+    // and it accepts an existing mapping when it is submitted again unchanged.
+    for (const { id, accession } of this.#mappedFiles()) {
+      if (accession) mapping[accession] = id;
+    }
     for (const [accession, boxFileId] of effective) {
       mapping[accession] = boxFileId;
     }
 
     this.isSubmitting.set(true);
-    const box = this.box();
+    const { id, version } = this.box();
     this.#uploadBoxService
-      .submitFileMapping(box.id, {
-        box_version: box.version,
-        study_id: studyId,
-        mapping,
-      })
-      .pipe(
-        catchError(() => throwError(() => ({ phase: 'mapping' as const }))),
-        concatMap(() =>
-          this.#uploadBoxService
-            .archiveUploadBox(box.id, box.version + 1)
-            .pipe(
-              catchError((err: unknown) =>
-                throwError(() => ({ phase: 'archival' as const, err })),
-              ),
-            ),
-        ),
-      )
+      .submitFileMapping(id, { box_version: version, study_id: studyId, mapping })
       .subscribe({
-        next: () => {
+        // the backend increments the version when it accepts the mapping
+        next: () =>
+          this.#archiveBox(id, version + 1, {
+            success: 'File mapping submitted and upload box archived successfully.',
+            failure: 'Mapping was submitted but archival failed',
+          }),
+        error: () => {
           this.isSubmitting.set(false);
-          this.#mappingStateService.clearSnapshot(box.id);
-          this.#notificationService.showSuccess(
-            'File mapping submitted and upload box archived successfully.',
-          );
-          this.archived.emit();
-        },
-        error: (failure: { phase: 'mapping' | 'archival'; err?: unknown }) => {
-          this.isSubmitting.set(false);
-          if (failure.phase === 'mapping') {
-            this.#notificationService.showError('Failed to submit the file mapping.');
-            return;
-          }
-          const conflict = parseIncompleteOrFailedConflict(failure.err);
-          this.#notificationService.showError(
-            conflict
-              ? `Mapping was submitted but archival failed because ${describeUnsettledFiles(conflict)}.`
-              : 'Mapping was submitted but archival failed.',
-          );
+          this.#notificationService.showError('Failed to submit the file mapping.');
         },
       });
+  }
+
+  /**
+   * Archive the upload box and notify the user of the result.
+   * @param boxId - the ID of the upload box
+   * @param version - the current version of the upload box
+   * @param messages - the messages to show
+   * @param messages.success - the message when the box was archived
+   * @param messages.failure - the message when archival failed, without full stop
+   */
+  #archiveBox(
+    boxId: string,
+    version: number,
+    messages: { success: string; failure: string },
+  ): void {
+    this.#uploadBoxService.archiveUploadBox(boxId, version).subscribe({
+      next: () => {
+        this.isSubmitting.set(false);
+        this.#mappingStateService.clearSnapshot(boxId);
+        this.#notificationService.showSuccess(messages.success);
+        this.archived.emit();
+      },
+      error: (err: unknown) => {
+        this.isSubmitting.set(false);
+        const conflict = parseIncompleteOrFailedConflict(err);
+        const reason = conflict ? ` because ${describeUnsettledFiles(conflict)}` : '';
+        this.#notificationService.showError(`${messages.failure}${reason}.`);
+      },
+    });
   }
 
   /**
@@ -847,6 +892,11 @@ export class UploadBoxMapping implements OnInit {
       !!this.committedMappedField() &&
       !this.isSubmitting() &&
       !this.archiveBlockedReason(),
+  );
+
+  /** Whether the button that only archives the box should be enabled */
+  canArchive = computed<boolean>(
+    () => this.allFilesMapped() && !this.isSubmitting() && !this.archiveBlockedReason(),
   );
 
   /** Whether the Reset button should be enabled */

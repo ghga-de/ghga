@@ -507,6 +507,102 @@ describe('UploadBoxMapping', () => {
     );
   });
 
+  describe('when a mapping was submitted before, but the box was not archived', () => {
+    const MAPPED_FILES = TEST_BOX_FILES.map((file, index) => ({
+      ...file,
+      accession: `meta-${index + 1}`,
+    }));
+
+    it('should only offer to archive the box when all its files are mapped', async () => {
+      uploadBoxService.setBoxFileUploads([
+        ...MAPPED_FILES,
+        { ...TEST_BOX_FILES[0], id: 'file-4', state: 'cancelled' },
+      ]);
+      await fixture.whenStable();
+      const archivedSpy = vitest.fn();
+      component.archived.subscribe(archivedSpy);
+      uploadBoxService.archiveUploadBox.mockReturnValue(of(undefined));
+      mockDialog.open.mockReturnValue({ afterClosed: () => of(true) });
+
+      expect(screen.queryByRole('heading', { name: 'Study' })).toBeNull();
+      await userEvent.click(screen.getByRole('button', { name: 'Archive upload box' }));
+
+      expect(uploadBoxService.submitFileMapping).not.toHaveBeenCalled();
+      expect(uploadBoxService.archiveUploadBox).toHaveBeenCalledWith('box-1', 4);
+      expect(mockMappingStateService.clearSnapshot).toHaveBeenCalledWith('box-1');
+      expect(mockNotificationService.showSuccess).toHaveBeenCalledWith(
+        'Upload box archived successfully.',
+      );
+      expect(archivedSpy).toHaveBeenCalled();
+    });
+
+    it('should not archive the box when the dialog is cancelled', async () => {
+      uploadBoxService.setBoxFileUploads(MAPPED_FILES);
+      await fixture.whenStable();
+      mockDialog.open.mockReturnValue({ afterClosed: () => of(false) });
+
+      await userEvent.click(screen.getByRole('button', { name: 'Archive upload box' }));
+
+      expect(uploadBoxService.archiveUploadBox).not.toHaveBeenCalled();
+    });
+
+    it('should show an error and allow another try when archiving fails', async () => {
+      uploadBoxService.setBoxFileUploads(MAPPED_FILES);
+      await fixture.whenStable();
+      uploadBoxService.archiveUploadBox.mockReturnValue(
+        throwError(() => new Error('archival failed')),
+      );
+      mockDialog.open.mockReturnValue({ afterClosed: () => of(true) });
+
+      const button = screen.getByRole('button', { name: 'Archive upload box' });
+      await userEvent.click(button);
+      await fixture.whenStable();
+
+      expect(mockNotificationService.showError).toHaveBeenCalledWith(
+        'Archival failed.',
+      );
+      expect(button).toBeEnabled();
+    });
+
+    it('should not allow archiving while a mapped file is re-encrypted', async () => {
+      uploadBoxService.setBoxFileUploads([
+        { ...MAPPED_FILES[0], state: 'inbox' },
+        ...MAPPED_FILES.slice(1),
+      ]);
+      await fixture.whenStable();
+
+      const button = screen.getByRole('button', { name: 'Archive upload box' });
+      expect(button).toBeDisabled();
+      expect(button).toHaveAccessibleDescription(/cannot be archived yet/);
+    });
+
+    it('should submit the existing mappings along with those of new files', async () => {
+      uploadBoxService.setBoxFileUploads([MAPPED_FILES[0], ...TEST_BOX_FILES.slice(1)]);
+      const studyService = TestBed.inject(StudyService) as unknown as MockStudyService;
+      studyService.loadFileIds.mockReturnValue(
+        of({ ...TEST_FILE_IDS, 'meta-1': 'file-1' }),
+      );
+      await createComponent({
+        studyId: TEST_STUDY.id,
+        mappedField: 'alias',
+        manualMappings: [],
+      });
+      uploadBoxService.submitFileMapping.mockReturnValue(of(undefined));
+      uploadBoxService.archiveUploadBox.mockReturnValue(of(undefined));
+      mockDialog.open.mockReturnValue({ afterClosed: () => of(true) });
+
+      expect(component.boxFiles().map((file) => file.id)).toEqual(['file-2', 'file-3']);
+      component.onConfirmAndArchive();
+
+      expect(uploadBoxService.submitFileMapping).toHaveBeenCalledWith(
+        'box-1',
+        expect.objectContaining({
+          mapping: { 'meta-1': 'file-1', 'meta-2': 'file-2', 'meta-3': 'file-3' },
+        }),
+      );
+    });
+  });
+
   it('should reset manual mappings and notify when reset is requested', () => {
     component.manualMappings.set(new Map([['meta-3', 'file-3']]));
 

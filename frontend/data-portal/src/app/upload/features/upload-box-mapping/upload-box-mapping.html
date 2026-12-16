@@ -14,6 +14,34 @@
 
   @if (source() === 'upload') {
     <app-upload-box-metadata-alignment />
+  } @else if (allFilesMapped()) {
+    <!-- A mapping was submitted before, but the box was not archived -->
+    <mat-card>
+      <mat-card-header>
+        <mat-card-title><h2>File Mapping</h2></mat-card-title>
+      </mat-card-header>
+      <mat-card-content>
+        <p>
+          All files in this upload box are already mapped. The box only needs to be
+          archived.
+        </p>
+        <button
+          mat-raised-button
+          color="primary"
+          [disabled]="!canArchive()"
+          [attr.aria-describedby]="
+            archiveBlockedReason() ? 'archive-blocked-reason' : null
+          "
+          (click)="onArchive()"
+        >
+          <mat-icon fontIcon="archive" />
+          Archive upload box
+        </button>
+        @if (archiveBlockedReason(); as reason) {
+          <p id="archive-blocked-reason" class="text-warning mt-2">{{ reason }}</p>
+        }
+      </mat-card-content>
+    </mat-card>
   } @else {
     <!-- Study card -->
     <mat-card>
@@ -111,8 +139,11 @@
                   {{ metadataFiles().length }}</span
                 >
                 <span class="w-1/2 pl-4"
-                  ><strong>Files in Upload Box:</strong> {{ boxFiles().length }}</span
-                >
+                  ><strong>Files in Upload Box:</strong> {{ boxFiles().length }}
+                  @if (mappedFilesCount() > 0) {
+                    ({{ mappedFilesCount() }} more already mapped)
+                  }
+                </span>
               </div>
               <mat-form-field appearance="outline" class="mt-2 w-full">
                 <mat-label>Filter by part of filename or extension</mat-label>
