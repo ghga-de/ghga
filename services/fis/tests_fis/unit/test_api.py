@@ -680,20 +680,28 @@ async def test_post_interrogation_report(
     assert response.status_code == 404
     assert "not found" in response.json()["detail"].lower()
 
-    # Test that another hub's file can't be reported on, whatever alias the report names
+    # Test that a report needs the hub's own alias on both the file and the report, and
+    # that the answer doesn't reveal that the file exists
     foreign_file = create_file_under_interrogation(HUB2)
+    own_file = create_file_under_interrogation(HUB1)
     await rig.file_dao.insert(foreign_file)
-    for report_alias in (HUB1, HUB2):
-        foreign_report = {
+    await rig.file_dao.insert(own_file)
+    for reported_file, report_alias in [
+        (foreign_file, HUB1),
+        (foreign_file, HUB2),
+        (own_file, HUB2),
+    ]:
+        refused_report = {
             **failure_report,
-            "file_id": str(foreign_file.id),
+            "file_id": str(reported_file.id),
             "storage_alias": report_alias,
         }
         response = await rest_client.post(
-            url, json=foreign_report, headers=correct_headers
+            url, json=refused_report, headers=correct_headers
         )
         assert response.status_code == 404
-    assert await rig.file_dao.get_by_id(foreign_file.id) == foreign_file
+        assert response.json() == {"detail": f"File {reported_file.id} not found."}
+        assert await rig.file_dao.get_by_id(reported_file.id) == reported_file
 
     # Test validation error: passed=True without checksums
     invalid_success_report = {

@@ -160,37 +160,34 @@ class InterrogationHandler(InterrogationHandlerPort):
         - SecretDepositionError if there's another problem depositing the secret with EKSS.
         - InterrogationReportConflict if a submitted report contradicts the database.
         """
+        # First make sure we have this file
         file_id = report.file_id
-        log_extra = {
-            "file_id": file_id,
-            "storage_alias": storage_alias,
-            "report_storage_alias": report.storage_alias,
-        }
-        # The report's own alias is stored and published, so it has to match as well
-        if report.storage_alias != storage_alias:
+        try:
+            file = await self._file_dao.get_by_id(file_id)
+        except ResourceNotFoundError as err:
             log.error(
-                "Can't process report for file %s because %s sent it for storage alias"
-                + " %s.",
-                file_id,
+                "Can't process report because no file with ID %s exists.", file_id
+            )
+            raise self.FileNotFoundError(file_id=file_id) from err
+
+        # The report's own alias is stored and published, so it has to match as well.
+        # The caller gets the same error as for an unknown file, only the log differs.
+        if not (file.storage_alias == report.storage_alias == storage_alias):
+            log.error(
+                "Refused a report from %s for file %s, which belongs to %s. The report"
+                + " names the storage alias %r.",
                 storage_alias,
+                file_id,
+                file.storage_alias,
                 report.storage_alias,
-                extra=log_extra,
+                extra={
+                    "file_id": file_id,
+                    "storage_alias": storage_alias,
+                    "file_storage_alias": file.storage_alias,
+                    "report_storage_alias": report.storage_alias,
+                },
             )
             raise self.FileNotFoundError(file_id=file_id)
-
-        # Make sure we have this file and that it belongs to the calling Data Hub
-        try:
-            file = await self._get_file_of_hub(
-                storage_alias=storage_alias, file_id=file_id
-            )
-        except self.FileNotFoundError:
-            log.error(
-                "Can't process report because %s has no file with ID %s.",
-                storage_alias,
-                file_id,
-                extra=log_extra,
-            )
-            raise
 
         # Check if there is a matching report already in the database
         if await self._check_if_report_is_duplicate(report=report):

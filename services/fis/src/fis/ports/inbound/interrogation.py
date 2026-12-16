@@ -136,6 +136,7 @@ class InterrogationHandlerPort(ABC):
           belongs to another storage alias.
         - SecretRejected if the EKSS rejects the secret.
         - SecretDepositionError if there's another problem depositing the secret with EKSS.
+        - InterrogationReportConflict if a submitted report contradicts the database.
         """
 
     @abstractmethod

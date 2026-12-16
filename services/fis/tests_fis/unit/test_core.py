@@ -111,6 +111,16 @@ async def test_cross_hub_get_removable_object_ids(rig: JointRig):
         )
         assert removable == expected
 
+    # Verify that a file of another Data Hub with the same object ID changes nothing
+    same_object_file = create_file_under_interrogation(HUB1)
+    same_object_file.object_id = file.object_id
+    await rig.file_dao.insert(same_object_file)
+    for storage_alias, expected in [(HUB1, []), (HUB2, [file.object_id])]:
+        removable = await rig.interrogation_handler.get_removable_object_ids(
+            storage_alias=storage_alias, object_ids=[file.object_id]
+        )
+        assert removable == expected
+
 
 async def test_report_handling_successful(rig: JointRig):
     """Test the `.handle_interrogation_report()` method happy path"""
@@ -214,7 +224,11 @@ async def test_report_handling_failure(rig: JointRig):
     ids=["foreign_file_and_report", "foreign_file", "foreign_report"],
 )
 async def test_cross_hub_report_handling(
-    rig: JointRig, file_alias: str, report_alias: str, passed: bool
+    rig: JointRig,
+    caplog: pytest.LogCaptureFixture,
+    file_alias: str,
+    report_alias: str,
+    passed: bool,
 ):
     """Test that a report is refused unless both the file and the report belong to the
     calling Data Hub, and that a refused report changes nothing.
@@ -239,6 +253,13 @@ async def test_cross_hub_report_handling(
         await rig.interrogation_handler.handle_interrogation_report(
             storage_alias=HUB1, report=report
         )
+
+    # Verify that one error names all the aliases involved
+    errors = [record for record in caplog.records if record.levelno == logging.ERROR]
+    assert len(errors) == 1
+    assert errors[0].__dict__["storage_alias"] == HUB1
+    assert errors[0].__dict__["file_storage_alias"] == file_alias
+    assert errors[0].__dict__["report_storage_alias"] == report_alias
 
     # Verify that the file is unchanged and that no report or secret was stored
     assert await rig.file_dao.get_by_id(file.id) == file
