@@ -5,7 +5,6 @@
  */
 
 import { provideHttpClient } from '@angular/common/http';
-import { provideHttpCache } from '@ngneat/cashew';
 import {
   HttpTestingController,
   provideHttpClientTesting,
@@ -55,7 +54,6 @@ describe('AccessRequestService', () => {
       providers: [
         provideHttpClient(),
         provideHttpClientTesting(),
-        provideHttpCache(),
         { provide: ConfigService, useClass: MockConfigService },
       ],
     });

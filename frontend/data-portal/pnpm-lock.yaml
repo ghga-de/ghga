@@ -212,9 +212,6 @@ importers:
       '@angular/router':
         specifier: ^22.3.3
         version: 22.3.3(@angular/common@22.3.3(@angular/core@22.3.3(@angular/compiler@22.3.3)(rxjs@7.8.2))(rxjs@7.8.2))(@angular/core@22.3.3(@angular/compiler@22.3.3)(rxjs@7.8.2))(@angular/platform-browser@22.3.3(@angular/common@22.3.3(@angular/core@22.3.3(@angular/compiler@22.3.3)(rxjs@7.8.2))(rxjs@7.8.2))(@angular/core@22.3.3(@angular/compiler@22.3.3)(rxjs@7.8.2)))(rxjs@7.8.2)
-      '@ngneat/cashew':
-        specifier: 5.3.0
-        version: 5.3.0(@angular/core@22.3.3(@angular/compiler@22.3.3)(rxjs@7.8.2))
       '@tailwindcss/postcss':
         specifier: ^4.3.5
         version: 4.3.5
@@ -1366,11 +1363,6 @@ packages:
     peerDependencies:
       '@emnapi/core': ^1.7.1 || 2.0.0-beta.2 || 2.0.0-beta.3
       '@emnapi/runtime': ^1.7.1 || 2.0.0-beta.2 || 2.0.0-beta.3
-
-  '@ngneat/cashew@5.3.0':
-    resolution: {integrity: sha512-ha+g7gde7M74FP9h2lrgW4Kj04NBxZMJlinjDUnbwCPc3qNIMLAZq0dwErtYOe8wRobGKWzjzldl9TCe1wEWrA==}
-    peerDependencies:
-      '@angular/core': '>=17.0.0'
 
   '@open-draft/until@3.0.1':
     resolution: {integrity: sha512-s7/9ELP4aP9YZtW7RJaa0Xf3RISaRH9+EFN18FtykJYRHGNrl8f9ymvoNXzjhrjmftFvkQudtuDU9RYhk0xs3A==}
@@ -5792,11 +5784,6 @@ snapshots:
       '@emnapi/runtime': 2.0.0-alpha.6
       '@tybys/wasm-util': 0.10.5
     optional: true
-
-  '@ngneat/cashew@5.3.0(@angular/core@22.3.3(@angular/compiler@22.3.3)(rxjs@7.8.2))':
-    dependencies:
-      '@angular/core': 22.3.3(@angular/compiler@22.3.3)(rxjs@7.8.2)
-      tslib: 2.9.1
 
   '@open-draft/until@3.0.1': {}
 

@@ -12,7 +12,7 @@ import {
 import { TestBed } from '@angular/core/testing';
 import { users } from '@app/../mocks/data';
 import { ConfigService } from '@app/shared/services/config';
-import { HttpCacheManager } from '@ngneat/cashew';
+import { HttpCacheManager } from '@app/shared/utils/http-cache';
 import { UserService } from './user';
 
 /**

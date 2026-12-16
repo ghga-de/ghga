@@ -9,8 +9,11 @@ import { computed, inject, Service, signal } from '@angular/core';
 import { AuthService } from '@app/auth/services/auth';
 import { ConfigService } from '@app/shared/services/config';
 import { Notifier } from '@app/shared/services/notification';
-import { volatileCacheContext } from '@app/shared/utils/http-cache';
-import { CacheBucket, HttpCacheManager } from '@ngneat/cashew';
+import {
+  CacheBucket,
+  HttpCacheManager,
+  volatileCacheContext,
+} from '@app/shared/utils/http-cache';
 import { map, Observable, tap } from 'rxjs';
 import {
   AccessGrant,
@@ -43,10 +46,10 @@ export class AccessRequestService {
     `${this.#arsRequestsUrl}?user_id=${userId}`;
   #userAccessGrantsUrl = (userId: string) => `${this.#arsGrantUrl}?user_id=${userId}`;
 
-  // GET responses are cached by the cashew interceptor (see app.config.ts), so
-  // reloading a resource replays the cached body unless the corresponding cache
-  // entries are dropped first. Each resource collects its keys in a bucket that
-  // the reload methods below invalidate.
+  // GET responses are cached by the `httpCacheInterceptor`, so reloading a resource
+  // replays the cached body unless the corresponding cache entries are dropped
+  // first. Each resource collects its keys in a bucket that the reload methods
+  // below invalidate.
   #userRequestsBucket = new CacheBucket();
   #allRequestsBucket = new CacheBucket();
   #requestBucket = new CacheBucket();
@@ -599,10 +602,10 @@ export class AccessRequestService {
     },
     {
       parse: (raw) =>
-        (raw as AccessGrant[]).map((g) => {
-          g.status = this.computeStatusForAccessGrant(g);
-          return g;
-        }),
+        (raw as AccessGrant[]).map((g) => ({
+          ...g,
+          status: this.computeStatusForAccessGrant(g),
+        })),
       defaultValue: [],
     },
   );

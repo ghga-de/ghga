@@ -11,7 +11,7 @@ import {
 } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { ConfigService } from '@app/shared/services/config';
-import { provideHttpCache, withHttpCacheInterceptor } from '@ngneat/cashew';
+import { httpCacheInterceptor } from '@app/shared/utils/http-cache';
 import { ContactEmail } from '../models/access-requests';
 import { ContactEmailService } from './contact-email';
 
@@ -40,9 +40,8 @@ describe('ContactEmailService', () => {
       providers: [
         // the cache interceptor is part of the chain, as it is in the app,
         // so a response served from the cache never reaches the backend
-        provideHttpClient(withInterceptors([withHttpCacheInterceptor()])),
+        provideHttpClient(withInterceptors([httpCacheInterceptor])),
         provideHttpClientTesting(),
-        provideHttpCache({ strategy: 'implicit' }),
         { provide: ConfigService, useValue: { arsUrl: 'http://mock.dev/ars' } },
       ],
     });

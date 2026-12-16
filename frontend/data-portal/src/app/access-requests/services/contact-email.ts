@@ -7,8 +7,11 @@
 import { HttpClient, HttpErrorResponse, httpResource } from '@angular/common/http';
 import { inject, Service, signal } from '@angular/core';
 import { ConfigService } from '@app/shared/services/config';
-import { volatileCacheContext } from '@app/shared/utils/http-cache';
-import { CacheBucket, HttpCacheManager } from '@ngneat/cashew';
+import {
+  CacheBucket,
+  HttpCacheManager,
+  volatileCacheContext,
+} from '@app/shared/utils/http-cache';
 import { catchError, Observable, of, tap, throwError } from 'rxjs';
 import { ContactEmail } from '../models/access-requests';
 import { normalizeEmail } from '../utils/contact-email';

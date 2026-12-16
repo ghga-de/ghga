@@ -50,7 +50,7 @@ export class DatasetSummaryPanel {
   samplesPhenotypes = computed(() => this.samplesSummary().stats.phenotypic_features);
   filesSummary = computed(() => this.summary().files_summary);
   filesFormats = computed(() =>
-    this.filesSummary().stats.format.sort(({ value: x }, { value: y }) =>
+    [...this.filesSummary().stats.format].sort(({ value: x }, { value: y }) =>
       x < y ? -1 : x > y ? 1 : 0,
     ),
   );
