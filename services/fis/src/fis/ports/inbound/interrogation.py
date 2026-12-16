@@ -58,10 +58,10 @@ class InterrogationHandlerPort(ABC):
     class InterrogationReportConflict(RuntimeError):
         """Raised when a submitted InterrogationReport conflicts with the database state."""
 
-        def __init__(self, *, file_id: UUID4):
+        def __init__(self, *, file_id: UUID4, reason: str):
+            self.reason = reason
             msg = (
-                f"File {file_id} has already been interrogated, but the new"
-                + " InterrogationReport contradicts what is stored in the database."
+                f"Refused the InterrogationReport for file {file_id}. Reason: {reason}"
             )
             super().__init__(msg)
 
@@ -100,15 +100,9 @@ class InterrogationHandlerPort(ABC):
         """Return the given object IDs that can be removed from the interrogation
         bucket of the Data Hub named by `storage_alias`.
 
-        Object IDs that don't correspond to FileUploads of this Data Hub in the database
-        are not considered removable. This prevents timing issues where objects are
-        deleted in the gap between when DHFS creates the re-encrypted object and when
-        FIS finishes processing the InterrogationReport. It also guards against
-        accidental database issues that could cause FIS not to recognize legitimate
-        files.
-
-        Raises:
-        - RuntimeError if more than one file of the Data Hub has the same object ID.
+        An object is removable once its file is cancelled, archived or deleted. An
+        object without a record in the object ledger, or whose file document is
+        missing while its record lacks `file_upload_deleted`, is not removable.
         """
 
     @abstractmethod
@@ -138,7 +132,8 @@ class InterrogationHandlerPort(ABC):
           belongs to another storage alias.
         - SecretRejected if the EKSS rejects the secret.
         - SecretDepositionError if there's another problem depositing the secret with EKSS.
-        - InterrogationReportConflict if a submitted report contradicts the database.
+        - InterrogationReportConflict if a submitted report contradicts the database,
+          or if the file is cancelled or archived.
         """
 
     @abstractmethod

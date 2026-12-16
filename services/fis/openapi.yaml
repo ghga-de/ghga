@@ -508,7 +508,10 @@ paths:
         objects which may be now removed from the interrogation bucket.
 
 
-        Object IDs that don''t match any FileUploads of the Data Hub are not removable.'
+        An object is removable once its file is cancelled, archived or deleted. Object
+        IDs
+
+        are not removable if FIS doesn''t know about them for the Data Hub.'
       operationId: getRemovableFiles
       parameters:
       - in: path
