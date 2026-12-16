@@ -86,6 +86,14 @@
             <strong class="inline-block w-40">Datasets:</strong>
             <span>{{ study.num_datasets }}</span>
           </p>
+          @if (mappedToOtherStudy()) {
+            <p id="mapped-to-other-study" class="text-error mt-2">
+              Some files in this upload box are already mapped to a different study, and
+              all files in a box must belong to the same study. Please select that
+              study. If it is not offered, it has no unmapped files left for the new
+              files in this box.
+            </p>
+          }
         } @else {
           <!-- Intro text + study selector -->
           <p
@@ -342,9 +350,7 @@
                   mat-raised-button
                   color="primary"
                   [disabled]="!canConfirmAndArchive()"
-                  [attr.aria-describedby]="
-                    archiveBlockedReason() ? 'archive-blocked-reason' : null
-                  "
+                  [attr.aria-describedby]="confirmDescribedBy()"
                   (click)="onConfirmAndArchive()"
                 >
                   <mat-icon fontIcon="archive" />

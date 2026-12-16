@@ -55,6 +55,7 @@ import {
   IncompleteOrFailedConflict,
   parseIncompleteOrFailedConflict,
 } from '@app/upload/utils/box-conflict';
+import { describeMappingError } from '@app/upload/utils/mapping-errors';
 import {
   MappingConfirmDialogData,
   UploadBoxMappingConfirmDialog,
@@ -63,6 +64,14 @@ import { UploadBoxMetadataAlignment } from './upload-box-metadata-alignment';
 
 /** The source of the metadata to map or align the upload box files against */
 export type MappingSource = 'study' | 'upload';
+
+/** The files of a study, as needed for mapping */
+interface StudyFiles {
+  /** Metadata files that are still unmapped */
+  unmapped: EmFile[];
+  /** Accessions of all files of the study, including the mapped ones */
+  accessions: Set<string>;
+}
 
 /** A single row in the mapping table */
 export interface MappingRow {
@@ -248,21 +257,24 @@ export class UploadBoxMapping implements OnInit {
   );
 
   /**
-   * Unmapped metadata files of the selected study. `null` while loading,
-   * `undefined` if they could not be loaded.
+   * Files of the selected study. `null` while loading, `undefined` if they could
+   * not be loaded.
    *
    * File display metadata (accession, name, alias, format) comes from metldata
    * via `filesOfStudyId`, while the unmapped status comes from rs via
    * `loadFileIds`. Only files whose file-ids value is explicitly `null`
-   * (unmapped) are kept; files that are already mapped or absent from the
+   * (unmapped) are offered; files that are already mapped or absent from the
    * file-ids map are treated as not mappable and excluded.
    *
    * Already-mapped files are filtered out on purpose: the backend only ever
    * adds new file mappings for a study, it never changes an existing one. So a
    * file that already has an internal file ID cannot be re-mapped here, and
    * showing it would only offer an action the backend would reject.
+   *
+   * The accessions come from both sources, since rs does not know the study of
+   * files that were mapped before it kept track of studies.
    */
-  #metadataFilesOrNull = toSignal(
+  #studyFilesOrNull = toSignal(
     toObservable(this.selectedStudy).pipe(
       switchMap((study) =>
         study
@@ -273,23 +285,27 @@ export class UploadBoxMapping implements OnInit {
               // Keep only still-unmapped files (value `null`); already-mapped
               // files cannot be re-mapped (backend only supports adding
               // mappings), and unknown accessions are not mappable.
-              map(({ files, fileIds }) =>
-                files.filter((file) => fileIds[file.accession] === null),
-              ),
+              map(({ files, fileIds }): StudyFiles => ({
+                unmapped: files.filter((file) => fileIds[file.accession] === null),
+                accessions: new Set([
+                  ...Object.keys(fileIds),
+                  ...files.map((file) => file.accession),
+                ]),
+              })),
               catchError(() => of(undefined)),
               startWith(null),
             )
-          : of([] as EmFile[]),
+          : of<StudyFiles>({ unmapped: [], accessions: new Set() }),
       ),
     ),
-    { initialValue: null as EmFile[] | null | undefined },
+    { initialValue: null as StudyFiles | null | undefined },
   );
 
   /** Files from the selected study in metadata */
-  metadataFiles = computed(() => this.#metadataFilesOrNull() ?? []);
+  metadataFiles = computed(() => this.#studyFilesOrNull()?.unmapped ?? []);
 
   /** Whether metadata files are still loading */
-  metadataFilesLoading = computed(() => this.#metadataFilesOrNull() === null);
+  metadataFilesLoading = computed(() => this.#studyFilesOrNull() === null);
 
   /** Files in the upload box, excluding deleted and failed ones */
   #activeFiles = computed<FileUploadWithAccession[]>(() =>
@@ -328,7 +344,7 @@ export class UploadBoxMapping implements OnInit {
   /** Whether the files of the study or of the upload box could not be loaded */
   filesError = computed<boolean>(
     () =>
-      this.#metadataFilesOrNull() === undefined ||
+      this.#studyFilesOrNull() === undefined ||
       !!this.#uploadBoxService.allBoxFileUploads.error(),
   );
 
@@ -339,6 +355,19 @@ export class UploadBoxMapping implements OnInit {
       this.mappedFilesCount() > 0 &&
       this.boxFiles().length === 0,
   );
+
+  /**
+   * Whether the box has files that are mapped to another study than the selected one.
+   * The existing mappings are submitted again along with the new ones, and the
+   * backend rejects them when they belong to another study.
+   */
+  mappedToOtherStudy = computed<boolean>(() => {
+    const studyFiles = this.#studyFilesOrNull();
+    if (!this.selectedStudy() || !studyFiles || this.boxFilesLoading()) return false;
+    return this.#mappedFiles().some(
+      ({ accession }) => accession && !studyFiles.accessions.has(accession),
+    );
+  });
 
   // Derived mappings
 
@@ -588,11 +617,14 @@ export class UploadBoxMapping implements OnInit {
     if (this.studiesLoading() || this.studiesError()) return;
     // the study is not needed any more when the box only needs to be archived
     if (this.boxFilesLoading() || this.allFilesMapped()) return;
+    const hasMappedFiles = this.mappedFilesCount() > 0;
     untracked(() => {
       this.#resetForm();
       this.#notificationService.showWarning(
         'The study selected earlier has no unmapped files any more.' +
-          ' Please select a study again.',
+          (hasMappedFiles
+            ? ' If the mapped files in this box belong to it, the new files cannot be mapped.'
+            : ' Please select a study again.'),
       );
     });
   });
@@ -865,9 +897,9 @@ export class UploadBoxMapping implements OnInit {
             success: 'File mapping submitted and upload box archived successfully.',
             failure: 'Mapping was submitted but archival failed',
           }),
-        error: () => {
+        error: (err: unknown) => {
           this.isSubmitting.set(false);
-          this.#notificationService.showError('Failed to submit the file mapping.');
+          this.#notificationService.showError(describeMappingError(err));
         },
       });
   }
@@ -940,6 +972,14 @@ export class UploadBoxMapping implements OnInit {
     return `This box cannot be archived yet because ${describeUnsettledFiles(unsettled)}.`;
   });
 
+  /** IDs of the elements that say why the mapping cannot be submitted, or null */
+  protected confirmDescribedBy = computed<string | null>(() => {
+    const ids: string[] = [];
+    if (this.mappedToOtherStudy()) ids.push('mapped-to-other-study');
+    if (this.archiveBlockedReason()) ids.push('archive-blocked-reason');
+    return ids.join(' ') || null;
+  });
+
   /** Whether the "Confirm and archive" button should be enabled */
   canConfirmAndArchive = computed<boolean>(
     () =>
@@ -948,6 +988,7 @@ export class UploadBoxMapping implements OnInit {
       !this.metadataFilesLoading() &&
       !this.boxFilesLoading() &&
       !this.filesError() &&
+      !this.mappedToOtherStudy() &&
       !this.isSubmitting() &&
       !this.archiveBlockedReason(),
   );

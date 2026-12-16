@@ -428,6 +428,27 @@ describe('UploadBoxMapping', () => {
     );
   });
 
+  it('should say why the backend rejected a conflicting mapping', async () => {
+    await createComponent({
+      studyId: TEST_STUDY.id,
+      mappedField: 'alias',
+      manualMappings: [],
+    });
+    uploadBoxService.submitFileMapping.mockReturnValue(
+      throwError(() => ({
+        status: 409,
+        error: { data: { error_type: 'accession_conflict' } },
+      })),
+    );
+    mockDialog.open.mockReturnValue({ afterClosed: () => of(true) });
+
+    component.onConfirmAndArchive();
+
+    expect(mockNotificationService.showError).toHaveBeenCalledWith(
+      expect.stringContaining('belong to a different study'),
+    );
+  });
+
   it('should show a specific error when archival fails after a successful mapping submission', async () => {
     await createComponent({
       studyId: TEST_STUDY.id,
@@ -722,6 +743,53 @@ describe('UploadBoxMapping', () => {
         expect.objectContaining({
           mapping: { 'meta-1': 'file-1', 'meta-2': 'file-2', 'meta-3': 'file-3' },
         }),
+      );
+    });
+
+    it('should not allow submitting when files are mapped to a different study', async () => {
+      uploadBoxService.setBoxFileUploads([
+        { ...TEST_BOX_FILES[0], accession: 'meta-of-other-study' },
+        ...TEST_BOX_FILES.slice(1),
+      ]);
+      await createComponent({
+        studyId: TEST_STUDY.id,
+        mappedField: 'alias',
+        manualMappings: [],
+      });
+
+      const button = screen.getByRole('button', {
+        name: 'Confirm mapping and archive',
+      });
+      expect(button).toBeDisabled();
+      expect(button).toHaveAccessibleDescription(/mapped to a different study/);
+    });
+
+    it('should accept mapped files that only the metadata assigns to the study', async () => {
+      uploadBoxService.setBoxFileUploads([MAPPED_FILES[0], ...TEST_BOX_FILES.slice(1)]);
+      const studyService = TestBed.inject(StudyService) as unknown as MockStudyService;
+      studyService.loadFileIds.mockReturnValue(of({ 'meta-2': null, 'meta-3': null }));
+      await createComponent({
+        studyId: TEST_STUDY.id,
+        mappedField: 'alias',
+        manualMappings: [],
+      });
+
+      expect(component.mappedToOtherStudy()).toBe(false);
+      expect(component.canConfirmAndArchive()).toBe(true);
+    });
+
+    it('should say that new files cannot be mapped when the study has no unmapped files', async () => {
+      uploadBoxService.setBoxFileUploads([MAPPED_FILES[0], ...TEST_BOX_FILES.slice(1)]);
+      const studyService = TestBed.inject(StudyService) as unknown as MockStudyService;
+      studyService.studyList.set([]);
+      await createComponent({
+        studyId: TEST_STUDY.id,
+        mappedField: 'alias',
+        manualMappings: [],
+      });
+
+      expect(mockNotificationService.showWarning).toHaveBeenCalledExactlyOnceWith(
+        expect.stringContaining('the new files cannot be mapped'),
       );
     });
   });
