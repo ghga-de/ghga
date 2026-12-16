@@ -27,6 +27,6 @@ export class IvaManager implements OnInit {
    * Load the IVAs when the component is initialized
    */
   ngOnInit(): void {
-    this.#ivaService.loadAllIvas();
+    this.#ivaService.reloadAllIvas();
   }
 }
