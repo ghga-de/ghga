@@ -17,6 +17,7 @@
 """Logic for handling submissions."""
 
 from collections.abc import Sequence
+from typing import NamedTuple
 
 from ghga_service_commons.utils.utc_dates import now_as_utc
 from metldata.accession_registry.accession_registry import AccessionRegistry
@@ -26,11 +27,14 @@ from metldata.custom_types import SubmissionContent
 from metldata.document_index import DocumentIndex
 from metldata.model_utils.anchors import get_anchors_points_by_target
 from metldata.model_utils.config import MetadataModelConfig
-from metldata.model_utils.essentials import is_file_class
+from metldata.model_utils.essentials import REUSED_ACCESSION_SLOT, is_file_class
 from metldata.model_utils.metadata_validator import MetadataValidator
 from metldata.submission_registry import models
 from metldata.submission_registry.event_publisher import SourceEventPublisher
-from metldata.submission_registry.file_sets import match_dataset_blocks
+from metldata.submission_registry.file_sets import (
+    check_files_in_one_dataset,
+    match_dataset_blocks,
+)
 from metldata.submission_registry.identifiers import (
     generate_accession_map,
     generate_submission_id,
@@ -49,6 +53,20 @@ from metldata.submission_registry.supersede import (
 # a Submission is a SubmissionHeader too, so a header argument may carry the other
 # fields of a submission, which must not be copied with the header
 HEADER_FIELDS = set(models.SubmissionHeader.model_fields)
+
+
+class _IndexedStore(NamedTuple):
+    """The other stored submissions, and their index with the new content as the
+    last document.
+    """
+
+    documents: DocumentIndex
+    other_submissions: list[models.Submission]
+
+    @property
+    def new_document_index(self) -> int:
+        """The index of the new content's document."""
+        return len(self.other_submissions)
 
 
 class SubmissionRegistryConfig(MetadataModelConfig):
@@ -125,6 +143,11 @@ class SubmissionRegistry:
         self._anchor_points_by_target = get_anchors_points_by_target(model=model)
         self._study_class_name = config.study_class_name
         self._dataset_class_name = config.dataset_class_name
+        self._file_class_names = [
+            class_name
+            for class_name in self._anchor_points_by_target
+            if is_file_class(class_name)
+        ]
         self._study_anchor = self._anchor_points_by_target[
             config.study_class_name
         ].root_slot
@@ -280,15 +303,49 @@ class SubmissionRegistry:
         if supersedes:
             self._read_supersede_index().validate_predecessors(supersedes)
 
+    def _has_reused_accession(self, content: SubmissionContent) -> bool:
+        """Return whether a file of the content carries a reused accession."""
+        return any(
+            file.get(REUSED_ACCESSION_SLOT)
+            for class_name in self._file_class_names
+            for file in content.get(
+                self._anchor_points_by_target[class_name].root_slot, []
+            )
+        )
+
+    def _index_with_other_submissions(
+        self, *, submission_id: str, content: SubmissionContent
+    ) -> _IndexedStore:
+        """Index every other submission, and the content as the last document.
+
+        Every other submission is read in full, since a file may reuse a file of any
+        study. The submission's own stored content is left out, so that a run that
+        is repeated is not compared with its earlier run.
+        """
+        other_submissions = [
+            self._submission_store.get_by_id(other_id)
+            for other_id in self._submission_store.get_all_submission_ids()
+            if other_id != submission_id
+        ]
+        # indexed without accessions, so its files are found through their reused
+        # accessions, and its datasets need no PID yet
+        new_submission = models.Submission(id=submission_id, title="", content=content)
+        indexed_documents = DocumentIndex.from_submissions(
+            submissions=[*other_submissions, new_submission],
+            anchor_points_by_target=self._anchor_points_by_target,
+            study_class_name=self._study_class_name,
+            class_names=[self._dataset_class_name],
+        )
+        return _IndexedStore(
+            documents=indexed_documents, other_submissions=other_submissions
+        )
+
     def _match_dataset_blocks(
-        self, *, submission_id: str, content: SubmissionContent, study_pid: str
+        self, *, indexed_store: _IndexedStore, study_pid: str
     ) -> dict[str, DatasetRandomBlock]:
         """Return the random block each dataset of the content reuses from a dataset
         of an earlier version in the lineage of `study_pid`, keyed by the dataset's
         alias. A study at version 1 has no earlier version, so nothing is reused.
-
-        Every other submission is read in full, since a file may reuse a file of a
-        study outside the lineage.
         """
         if not is_study_pid(study_pid):
             return {}
@@ -296,14 +353,9 @@ class SubmissionRegistry:
         if version == "1":
             return {}
 
-        other_submissions = [
-            self._submission_store.get_by_id(other_id)
-            for other_id in self._submission_store.get_all_submission_ids()
-            if other_id != submission_id
-        ]
         lineage_document_indices = [
             index
-            for index, other_submission in enumerate(other_submissions)
+            for index, other_submission in enumerate(indexed_store.other_submissions)
             if (
                 other_pid := lookup_study_pid(
                     anchor=self._study_anchor,
@@ -313,24 +365,12 @@ class SubmissionRegistry:
             and is_study_pid(other_pid)
             and other_pid.rsplit(".", 1)[0] == root
         ]
-        # indexed without accessions, so its files are found through their reused
-        # accessions, and its datasets need no PID yet
-        new_submission = models.Submission(id=submission_id, title="", content=content)
 
         return match_dataset_blocks(
-            indexed_documents=DocumentIndex.from_submissions(
-                submissions=[*other_submissions, new_submission],
-                anchor_points_by_target=self._anchor_points_by_target,
-                study_class_name=self._study_class_name,
-                class_names=[self._dataset_class_name],
-            ),
-            new_document_index=len(other_submissions),
+            indexed_documents=indexed_store.documents,
+            new_document_index=indexed_store.new_document_index,
             lineage_document_indices=lineage_document_indices,
-            file_class_names=[
-                class_name
-                for class_name in self._anchor_points_by_target
-                if is_file_class(class_name)
-            ],
+            file_class_names=self._file_class_names,
             dataset_class_name=self._dataset_class_name,
         )
 
@@ -358,7 +398,9 @@ class SubmissionRegistry:
             SubmissionRegistry.SubmissionDoesNotExistError:
                 when no submission exists for the specified id.
             SubmissionRegistry.ValidationError:
-                when the provided content failed validation against the metadata model.
+                when the provided content failed validation against the metadata model,
+                or holds one file, compared by reuse chain, in two datasets or twice
+                in one dataset.
             SubmissionRegistry.StatusError:
                 when the status of the specified submission is not pending.
             SubmissionRegistry.PredecessorError:
@@ -377,6 +419,21 @@ class SubmissionRegistry:
         self._metadata_validator.validate(content)
         self._metadata_validator.check_aliases_are_ascii(content)
         self._metadata_validator.check_alias_uniqueness(content)
+
+        # A file of new content is the same as another file only through a reused
+        # accession. Without one, there is nothing to check and no dataset block to
+        # reuse, so the other submissions are not read.
+        indexed_store = None
+        if self._has_reused_accession(content):
+            indexed_store = self._index_with_other_submissions(
+                submission_id=submission_id, content=content
+            )
+            check_files_in_one_dataset(
+                indexed_documents=indexed_store.documents,
+                document_index=indexed_store.new_document_index,
+                file_class_names=self._file_class_names,
+                dataset_class_name=self._dataset_class_name,
+            )
 
         supersedes = submission.supersedes if supersedes is None else tuple(supersedes)
 
@@ -410,8 +467,12 @@ class SubmissionRegistry:
             existing_accession_map={self._study_anchor: {study_pid: study_pid}},
             accession_registry=self._accession_registry,
             anchor_points_by_target=self._anchor_points_by_target,
-            reused_dataset_blocks=self._match_dataset_blocks(
-                submission_id=submission_id, content=content, study_pid=study_pid
+            reused_dataset_blocks=(
+                {}
+                if indexed_store is None
+                else self._match_dataset_blocks(
+                    indexed_store=indexed_store, study_pid=study_pid
+                )
             ),
         )
 

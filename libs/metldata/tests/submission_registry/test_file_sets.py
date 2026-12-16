@@ -13,7 +13,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Test matching the datasets of a new study version against its lineage."""
+"""Test checking that a new submission holds each file in one dataset only, and
+matching the datasets of a new study version against its lineage.
+"""
 
 import pytest
 
@@ -21,8 +23,10 @@ from metldata.accession_registry.accession_store import DatasetRandomBlock
 from metldata.document_index import DocumentIndex
 from metldata.model_utils.anchors import AnchorPoint
 from metldata.model_utils.essentials import DATASET_CLASS
+from metldata.model_utils.metadata_validator import MetadataValidationError
 from metldata.submission_registry.file_sets import (
     DatasetRandomBlockConflictError,
+    check_files_in_one_dataset,
     match_dataset_blocks,
     resolve_file_sets,
 )
@@ -230,6 +234,122 @@ def test_match_through_a_study_outside_the_lineage():
     assert match(lineage=[FIRST_VERSION], new=new, others=(other_study,)) == {
         "ds_x": "M4X"
     }
+
+
+def check(*, new: Submission) -> None:
+    """Index R.1, R.2 and the new submission, and check the new submission's files."""
+    submissions = [FIRST_VERSION, SECOND_VERSION, new]
+    check_files_in_one_dataset(
+        indexed_documents=DocumentIndex.from_submissions(
+            submissions=submissions,
+            anchor_points_by_target=ANCHOR_POINTS,
+            study_class_name="Study",
+            class_names=[DATASET_CLASS],
+        ),
+        document_index=len(submissions) - 1,
+        file_class_names=FILE_CLASS_NAMES,
+        dataset_class_name=DATASET_CLASS,
+    )
+
+
+# R.2's file_a reuses R.1's file_a, so both accessions are one physical file
+SAME_FILE_LITERAL = ("GHGA.26.K7Q.1.file_a", "GHGA.26.K7Q.1.file_a")
+SAME_FILE_THROUGH_CHAIN = ("GHGA.26.K7Q.1.file_a", "GHGA.26.K7Q.2.file_a")
+
+
+@pytest.mark.parametrize(
+    "reused_accessions",
+    [SAME_FILE_LITERAL, SAME_FILE_THROUGH_CHAIN],
+    ids=["literal", "chain"],
+)
+def test_check_refuses_a_file_in_two_datasets(reused_accessions: tuple[str, str]):
+    """Two files of two datasets that reuse the same physical file are refused,
+    whether they reuse the same accession or two accessions of one reuse chain.
+    """
+    new = make_submission(
+        study_pid=None,
+        dataset_blocks={"ds_x": None, "ds_y": None},
+        files={
+            "file_1": ("ds_x", reused_accessions[0]),
+            "file_2": ("ds_y", reused_accessions[1]),
+        },
+    )
+
+    with pytest.raises(MetadataValidationError) as error:
+        check(new=new)
+
+    (issue,) = error.value.issues
+    assert issue.value == "file_1, file_2"
+    assert "'ds_x', 'ds_y'" in issue.message
+
+
+@pytest.mark.parametrize(
+    "reused_accessions",
+    [SAME_FILE_LITERAL, SAME_FILE_THROUGH_CHAIN],
+    ids=["literal", "chain"],
+)
+def test_check_refuses_a_file_twice_in_one_dataset(
+    reused_accessions: tuple[str, str],
+):
+    """Two files of one dataset that reuse the same physical file are refused,
+    whether they reuse the same accession or two accessions of one reuse chain.
+    """
+    new = make_submission(
+        study_pid=None,
+        dataset_blocks={"ds_x": None},
+        files={
+            "file_1": ("ds_x", reused_accessions[0]),
+            "file_2": ("ds_x", reused_accessions[1]),
+        },
+    )
+
+    with pytest.raises(MetadataValidationError) as error:
+        check(new=new)
+
+    (issue,) = error.value.issues
+    assert issue.value == "file_1, file_2"
+    assert "'ds_x'" in issue.message
+
+
+def test_check_reports_both_rules_for_one_file():
+    """A physical file twice in one dataset and once in another breaks both rules,
+    and each is reported.
+    """
+    new = make_submission(
+        study_pid=None,
+        dataset_blocks={"ds_x": None, "ds_y": None},
+        files={
+            "file_1": ("ds_x", "GHGA.26.K7Q.1.file_a"),
+            "file_2": ("ds_x", "GHGA.26.K7Q.2.file_a"),
+            "file_3": ("ds_y", "GHGA.26.K7Q.1.file_a"),
+        },
+    )
+
+    with pytest.raises(MetadataValidationError) as error:
+        check(new=new)
+
+    assert sorted(issue.value for issue in error.value.issues) == [
+        "file_1, file_2",
+        "file_1, file_2, file_3",
+    ]
+
+
+def test_check_passes_different_and_new_files():
+    """Files reusing different physical files pass, and so do new files without a
+    reused accession, which are the same as no other file.
+    """
+    new = make_submission(
+        study_pid=None,
+        dataset_blocks={"ds_x": None, "ds_y": None},
+        files={
+            "file_1": ("ds_x", "GHGA.26.K7Q.1.file_a"),
+            "file_2": ("ds_y", "GHGA.26.K7Q.2.file_b"),
+            "file_new_1": ("ds_x", None),
+            "file_new_2": ("ds_y", None),
+        },
+    )
+
+    check(new=new)
 
 
 def test_conflicting_blocks_raise():

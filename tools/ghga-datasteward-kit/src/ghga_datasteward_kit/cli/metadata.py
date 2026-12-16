@@ -270,12 +270,13 @@ def submit_pending(  # noqa: PLR0913
             config_path=config_path,
             confirm=confirm,
         )
-    # the refusals for a mixed-up or already submitted ID, and a declined
-    # confirmation, all of which write nothing
+    # the refusals for a mixed-up or already submitted ID, invalid metadata, and a
+    # declined confirmation, all of which write nothing
     except (
         SubmissionRegistry.SubmissionDoesNotExistError,
         SubmissionRegistry.StudyPidMismatchError,
         SubmissionRegistry.StatusError,
+        SubmissionRegistry.ValidationError,
         submit_pending_module.SubmitPendingAbortedError,
     ) as error:
         typer.echo(str(error))

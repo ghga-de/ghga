@@ -17,6 +17,8 @@
 """Test the submission registry."""
 
 import copy
+from collections.abc import Callable
+from typing import Any, NamedTuple
 
 import pytest
 
@@ -378,14 +380,18 @@ def test_update_submission_header(
     assert submission_store.get_by_id(submission_id) == completed_submission
 
 
-def submit_completed(submission_registry: SubmissionRegistry) -> str:
-    """Submit and complete a study, and return its study PID."""
+def submit_completed(
+    submission_registry: SubmissionRegistry,
+    content: SubmissionContent = VALID_MINIMAL_METADATA_WITH_STUDY_EXAMPLES[0],
+) -> str:
+    """Submit and complete a study, by default the first example metadata, and
+    return its study PID.
+    """
     submission_id = submission_registry.init_submission(
         header=models.SubmissionHeader(title="predecessor")
     )
     submission_registry.upsert_submission_content(
-        submission_id=submission_id,
-        content=VALID_MINIMAL_METADATA_WITH_STUDY_EXAMPLES[0],
+        submission_id=submission_id, content=content
     )
     submission_registry.complete_submission(id_=submission_id)
     return submission_registry.get_submission(id_=submission_id).accession_map[
@@ -702,6 +708,212 @@ def test_supersede_rerun_keeps_pid_and_supersedes(
         year=year, study_random_block=study_random_block
     )
     assert rerun.supersedes == (predecessor,)
+
+
+def test_new_root_reusing_files_passes(
+    config_sub_fixture: SubmissionConfig,  # noqa: F811
+    file_system_event_fixture: FileSystemEventFixture,  # noqa: F811
+):
+    """A new root whose files reuse other files, each in one dataset, is accepted,
+    although it has no lineage to reuse a dataset block from.
+    """
+    _, _, submission_registry = build_submission_registry(
+        config=config_sub_fixture, event_fixture=file_system_event_fixture
+    )
+    other_study = submit_completed(submission_registry)
+
+    study_pid = submit_completed(
+        submission_registry, content=reusing_files_of(other_study)
+    )
+
+    assert study_pid.endswith(".1")
+    assert study_pid != other_study
+
+
+LEGACY_STUDY = "GHGAS00000000000001"
+
+
+class StoredStudies(NamedTuple):
+    """The completed studies a flow may supersede: a study with a study PID, a
+    second one whose files reuse the first one's, and one with a legacy accession.
+    """
+
+    predecessor: str
+    reusing_study: str
+    legacy_study: str
+
+
+def store_legacy_study(submission_store: SubmissionStore) -> str:
+    """Store a completed submission of a study with a legacy accession, which
+    `submit` cannot make, and return that accession.
+    """
+    created = now_as_utc()
+    submission_store.insert_new(
+        submission=models.Submission(
+            id="legacy-submission",
+            title="legacy",
+            accession_map={"studies": {"test_study": LEGACY_STUDY}},
+            status_history=(
+                models.StatusChange(
+                    timestamp=created, new_status=models.SubmissionStatus.PENDING
+                ),
+                models.StatusChange(
+                    timestamp=created, new_status=models.SubmissionStatus.COMPLETED
+                ),
+            ),
+        )
+    )
+    return LEGACY_STUDY
+
+
+# Each flow prepares a submission as one way of submitting does, and returns the
+# submission's ID and the arguments of the upsert that brings the metadata. As in
+# dskit, a single study PID is continued, and a legacy accession or a merge that
+# continues none gets a new root. A stopped run is a first upsert of valid
+# metadata, after which `submit-pending` upserts again without arguments.
+Flow = Callable[[SubmissionRegistry, StoredStudies], tuple[str, dict[str, Any]]]
+
+
+def _init(submission_registry: SubmissionRegistry) -> str:
+    return submission_registry.init_submission(
+        header=models.SubmissionHeader(title="successor")
+    )
+
+
+def _stopped(
+    submission_registry: SubmissionRegistry, **upsert_arguments: Any
+) -> tuple[str, dict[str, Any]]:
+    submission_id = _init(submission_registry)
+    submission_registry.upsert_submission_content(
+        submission_id=submission_id,
+        content=VALID_MINIMAL_METADATA_WITH_STUDY_EXAMPLES[1],
+        **upsert_arguments,
+    )
+    return submission_id, {}
+
+
+def _replacing_legacy(studies: StoredStudies) -> dict[str, Any]:
+    return {"supersedes": [studies.legacy_study]}
+
+
+def _merging_into_new_root(studies: StoredStudies) -> dict[str, Any]:
+    return {"supersedes": [studies.predecessor, studies.reusing_study]}
+
+
+def _continuing(studies: StoredStudies) -> dict[str, Any]:
+    return {
+        "supersedes": [studies.predecessor],
+        "predecessor_to_continue": studies.predecessor,
+    }
+
+
+FLOWS: dict[str, Flow] = {
+    "submit": lambda registry, _: (_init(registry), {}),
+    "submit_replaces_legacy": lambda registry, studies: (
+        _init(registry),
+        _replacing_legacy(studies),
+    ),
+    "submit_merge_new_root": lambda registry, studies: (
+        _init(registry),
+        _merging_into_new_root(studies),
+    ),
+    "submit_replaces_continued": lambda registry, studies: (
+        _init(registry),
+        _continuing(studies),
+    ),
+    "submit_pending_reserved": lambda registry, _: (
+        registry.reserve_study_pid(header=models.SubmissionHeader(title="reserved"))[0],
+        {},
+    ),
+    "submit_pending_stopped_submit": lambda registry, _: _stopped(registry),
+    "submit_pending_stopped_replaces_legacy": lambda registry, studies: _stopped(
+        registry, **_replacing_legacy(studies)
+    ),
+    "submit_pending_stopped_merge_new_root": lambda registry, studies: _stopped(
+        registry, **_merging_into_new_root(studies)
+    ),
+    "submit_pending_stopped_replaces_continued": lambda registry, studies: _stopped(
+        registry, **_continuing(studies)
+    ),
+}
+
+
+def holding_one_file_twice(
+    *, reused_study: str, second_reused_study: str, in_two_datasets: bool
+) -> SubmissionContent:
+    """Return the first example metadata with a second dataset, its two files
+    reusing the first file of the given studies, both in the first dataset or one
+    in each.
+    """
+    content = copy.deepcopy(VALID_MINIMAL_METADATA_WITH_STUDY_EXAMPLES[0])
+    content["datasets"].append(
+        {"alias": "test_dataset_2", "data_access_policy": "test_dap"}
+    )
+    first_file, second_file = content["files"]
+    reused_alias = normalize_alias(first_file["alias"])
+    first_file["reused_accession"] = f"{reused_study}.{reused_alias}"
+    second_file["reused_accession"] = f"{second_reused_study}.{reused_alias}"
+    if in_two_datasets:
+        second_file["dataset"] = "test_dataset_2"
+    return content
+
+
+@pytest.mark.parametrize("in_two_datasets", [True, False], ids=["two_datasets", "one"])
+@pytest.mark.parametrize("through_chain", [False, True], ids=["literal", "chain"])
+@pytest.mark.parametrize("flow", FLOWS.values(), ids=FLOWS.keys())
+def test_one_file_twice_refused_before_minting(
+    flow: Flow,
+    through_chain: bool,
+    in_two_datasets: bool,
+    config_sub_fixture: SubmissionConfig,  # noqa: F811
+    file_system_event_fixture: FileSystemEventFixture,  # noqa: F811
+):
+    """Metadata holding one file in two datasets, or twice in one dataset, is
+    refused on every way of submitting, before anything is minted or written. The
+    two files reuse the same accession, or two accessions of one reuse chain: the
+    predecessor's file, and the file of another study that reuses it.
+    """
+    submission_store, accession_store, submission_registry = build_submission_registry(
+        config=config_sub_fixture, event_fixture=file_system_event_fixture
+    )
+    predecessor = submit_completed(submission_registry)
+    reusing_study = submit_completed(
+        submission_registry, content=reusing_files_of(predecessor)
+    )
+    studies = StoredStudies(
+        predecessor=predecessor,
+        reusing_study=reusing_study,
+        legacy_study=store_legacy_study(submission_store),
+    )
+    submission_id, upsert_arguments = flow(submission_registry, studies)
+    submission_before = submission_store.get_by_id(submission_id)
+    _, year, random_block, _ = predecessor.split(".")
+    random_blocks_before = accession_store.get_random_blocks(year=year)
+    dataset_blocks_before = accession_store.get_dataset_random_blocks(
+        year=year, study_random_block=random_block
+    )
+    content = holding_one_file_twice(
+        reused_study=predecessor,
+        second_reused_study=reusing_study if through_chain else predecessor,
+        in_two_datasets=in_two_datasets,
+    )
+
+    with pytest.raises(
+        SubmissionRegistry.ValidationError,
+        match="test_sample_01_R1, test_sample_01_R2",
+    ):
+        submission_registry.upsert_submission_content(
+            submission_id=submission_id, content=content, **upsert_arguments
+        )
+
+    assert submission_store.get_by_id(submission_id) == submission_before
+    assert accession_store.get_random_blocks(year=year) == random_blocks_before
+    assert (
+        accession_store.get_dataset_random_blocks(
+            year=year, study_random_block=random_block
+        )
+        == dataset_blocks_before
+    )
 
 
 def test_continuing_refuses_a_study_pid_held_already(
