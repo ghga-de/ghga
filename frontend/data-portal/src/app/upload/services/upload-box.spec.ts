@@ -17,6 +17,7 @@ import { TestBed } from '@angular/core/testing';
 import { AuthService } from '@app/auth/services/auth';
 import { ConfigService } from '@app/shared/services/config';
 import { httpCacheInterceptor } from '@app/shared/utils/http-cache';
+import { Observable } from 'rxjs';
 import {
   BoxRetrievalResults,
   FileStateCountsByBox,
@@ -409,25 +410,6 @@ describe('UploadBoxService', () => {
     expect(service.uploadBoxes()).toEqual(TEST_BOX_RETRIEVAL_RESULTS.boxes);
   });
 
-  it('should fetch the file state counts again when reloading all upload boxes', async () => {
-    await loadBoxes();
-    service.showFileStateCountsOf(TEST_BOX_RETRIEVAL_RESULTS.boxes);
-    testBed.tick();
-    httpMock.expectOne(ALPHA_AND_BETA_COUNTS_URL).flush(TEST_FILE_STATE_COUNTS);
-    await Promise.resolve();
-
-    service.reloadAllUploadBoxes();
-    testBed.tick();
-
-    httpMock
-      .expectOne('http://mock.dev/rs/upload-boxes')
-      .flush(TEST_BOX_RETRIEVAL_RESULTS);
-    httpMock.expectOne(ALPHA_AND_BETA_COUNTS_URL).flush({});
-    await Promise.resolve();
-
-    expect(service.fileStateCountsByBox()).toEqual({});
-  });
-
   it('should fetch the priority order together with all upload boxes', async () => {
     await loadBoxes();
     expect(service.prioritizedUploadBoxes()).toBeUndefined();
@@ -439,25 +421,6 @@ describe('UploadBoxService', () => {
 
     const [alpha, beta] = TEST_BOX_RETRIEVAL_RESULTS.boxes;
     expect(service.prioritizedUploadBoxes()).toEqual([beta, alpha]);
-  });
-
-  it('should fetch the priority order again when reloading all upload boxes', async () => {
-    await loadBoxes();
-    httpMock.expectOne(PRIORITY_URL).flush(TEST_PRIORITY);
-    await Promise.resolve();
-
-    service.reloadAllUploadBoxes();
-    testBed.tick();
-
-    httpMock
-      .expectOne('http://mock.dev/rs/upload-boxes')
-      .flush(TEST_BOX_RETRIEVAL_RESULTS);
-    httpMock.expectOne(PRIORITY_URL).flush({ ...TEST_PRIORITY, entries: [] });
-    await Promise.resolve();
-
-    // Without entries, the boxes come oldest first
-    const [alpha, beta] = TEST_BOX_RETRIEVAL_RESULTS.boxes;
-    expect(service.prioritizedUploadBoxes()).toEqual([alpha, beta]);
   });
 
   it('should keep the upload boxes when the priority order fails', async () => {
@@ -1359,7 +1322,9 @@ describe('UploadBoxService with the HTTP cache in place', () => {
   let testBed: TestBed;
 
   const BOX = TEST_BOX_RETRIEVAL_RESULTS.boxes[0];
-  const BOX_URL = `http://mock.dev/rs/upload-boxes/${BOX.id}`;
+  const BOXES_URL = 'http://mock.dev/rs/upload-boxes';
+  const BOX_URL = `${BOXES_URL}/${BOX.id}`;
+  const GRANTS_URL = 'http://mock.dev/rs/upload-grants';
   const UPLOADS_URL = `${BOX_URL}/uploads`;
   const BOX_RPC_URL = `http://mock.dev/rs/rpc/upload-boxes/${BOX.id}`;
   const USER_GRANTS_URL =
@@ -1405,6 +1370,150 @@ describe('UploadBoxService with the HTTP cache in place', () => {
     httpMock.expectOne(BOX_URL).flush(box);
     await Promise.resolve();
   }
+
+  /**
+   * Load the list of boxes with their file state counts and priority order.
+   */
+  async function loadBoxList(): Promise<void> {
+    service.loadAllUploadBoxes();
+    testBed.tick();
+    httpMock.expectOne(BOXES_URL).flush(TEST_BOX_RETRIEVAL_RESULTS);
+    httpMock.expectOne(PRIORITY_URL).flush(TEST_PRIORITY);
+    httpMock.expectOne('http://mock.dev/.well-known/values/storage_labels').flush({});
+    await Promise.resolve();
+    service.showFileStateCountsOf(TEST_BOX_RETRIEVAL_RESULTS.boxes);
+    testBed.tick();
+    httpMock.expectOne(ALPHA_AND_BETA_COUNTS_URL).flush(TEST_FILE_STATE_COUNTS);
+    await Promise.resolve();
+  }
+
+  it('should fetch the box list, file state counts and priority order again when reloaded', async () => {
+    await flushUserGrants();
+    await loadBoxList();
+
+    service.reloadAllUploadBoxes();
+    testBed.tick();
+    httpMock.expectOne(BOXES_URL).flush(TEST_BOX_RETRIEVAL_RESULTS);
+    httpMock.expectOne(ALPHA_AND_BETA_COUNTS_URL).flush({});
+    httpMock.expectOne(PRIORITY_URL).flush({ ...TEST_PRIORITY, entries: [] });
+    await Promise.resolve();
+
+    expect(service.fileStateCountsByBox()).toEqual({});
+    // Without entries, the boxes come oldest first
+    const [alpha, beta] = TEST_BOX_RETRIEVAL_RESULTS.boxes;
+    expect(service.prioritizedUploadBoxes()).toEqual([alpha, beta]);
+  });
+
+  it('should drop the cached priority order when a new one is saved', async () => {
+    await flushUserGrants();
+    await loadBoxList();
+
+    service.saveBoxPriority(TEST_PRIORITY.version, []).subscribe();
+    httpMock.expectOne({ method: 'PUT', url: PRIORITY_URL }).flush(TEST_PRIORITY);
+
+    service.boxPriority.reload();
+    testBed.tick();
+    httpMock.expectOne(PRIORITY_URL).flush(TEST_PRIORITY);
+  });
+
+  it('should drop all cached box data when a box is changed', async () => {
+    await flushUserGrants();
+    await loadBoxList();
+    await loadBox();
+
+    service.lockUploadBox(BOX.id, BOX.version).subscribe();
+    httpMock.expectOne({ method: 'PATCH', url: BOX_URL }).flush(null);
+
+    service.boxRetrievalResults.reload();
+    service.fileStateCounts.reload();
+    service.userGrants.reload();
+    const otherBox = TEST_BOX_RETRIEVAL_RESULTS.boxes[1];
+    service.loadUploadBox(otherBox.id);
+    testBed.tick();
+    httpMock.expectOne(BOXES_URL).flush(TEST_BOX_RETRIEVAL_RESULTS);
+    httpMock.expectOne(ALPHA_AND_BETA_COUNTS_URL).flush(TEST_FILE_STATE_COUNTS);
+    httpMock.expectOne(USER_GRANTS_URL).flush([]);
+    httpMock.expectOne(`${BOXES_URL}/${otherBox.id}`).flush(otherBox);
+    await Promise.resolve();
+
+    // Coming back to the box must not show its old version, which the backend
+    // would reject in the next change.
+    const locked = { ...BOX, state: UploadBoxState.locked, version: BOX.version + 1 };
+    await loadBox(locked);
+    expect(service.uploadBox.value()).toEqual(locked);
+  });
+
+  it.each([
+    [
+      'created',
+      'POST',
+      (): Observable<unknown> =>
+        service.createUploadBox({
+          title: 'New box',
+          description: 'A new upload box',
+          storage_alias: 'TUE01',
+          max_size: 1,
+        }),
+    ],
+    [
+      'deleted',
+      'DELETE',
+      (): Observable<unknown> => service.deleteUploadBox(BOX.id, BOX.version),
+    ],
+  ])('should drop the cached lists when a box is %s', async (_, method, change) => {
+    await flushUserGrants();
+    await loadBoxList();
+
+    change().subscribe();
+    httpMock.expectOne((req) => req.method === method).flush('new-box');
+
+    service.boxRetrievalResults.reload();
+    service.fileStateCounts.reload();
+    service.userGrants.reload();
+    testBed.tick();
+    httpMock.expectOne(BOXES_URL).flush(TEST_BOX_RETRIEVAL_RESULTS);
+    httpMock.expectOne(ALPHA_AND_BETA_COUNTS_URL).flush(TEST_FILE_STATE_COUNTS);
+    httpMock.expectOne(USER_GRANTS_URL).flush([]);
+  });
+
+  it('should fetch the grants of a box again when reloaded or revoked', async () => {
+    await flushUserGrants();
+    const flushBoxGrants = async () => {
+      testBed.tick();
+      httpMock.expectOne(`${GRANTS_URL}?box_id=${BOX.id}`).flush([]);
+      await Promise.resolve();
+    };
+    service.loadBoxGrants(BOX.id);
+    await flushBoxGrants();
+
+    service.reloadBoxGrants(BOX.id);
+    await flushBoxGrants();
+
+    service.revokeUploadGrant('grant-1').subscribe();
+    httpMock.expectOne(`${GRANTS_URL}/grant-1`).flush(null);
+    service.boxGrants.reload();
+    await flushBoxGrants();
+  });
+
+  it('should fetch the file uploads again when a file is deleted', async () => {
+    await flushUserGrants();
+    const file = { id: 'file-1', decrypted_size: 1 } as FileUploadWithAccession;
+    const flushUploads = async (items: FileUploadWithAccession[]) => {
+      testBed.tick();
+      httpMock
+        .expectOne((req) => req.url === UPLOADS_URL)
+        .flush({ items, total_count: items.length });
+      await Promise.resolve();
+    };
+    service.loadFileUploadsForBox(BOX.id);
+    await flushUploads([file]);
+
+    service.deleteFileUpload(BOX.id, file).subscribe();
+    httpMock.expectOne(`${UPLOADS_URL}/file-1`).flush(null);
+    await flushUploads([]);
+
+    expect(service.boxFiles()).toEqual([]);
+  });
 
   it('should serve a plain reload of a box from the cache', async () => {
     await flushUserGrants();
@@ -1476,7 +1585,7 @@ describe('UploadBoxService with the HTTP cache in place', () => {
       .flush({ items: [], total_count: 100 });
     await Promise.resolve();
 
-    service.paginateFileUploads(10, 10);
+    service.paginateFileUploads(DEFAULT_UPLOADS_PAGE_SIZE, DEFAULT_UPLOADS_PAGE_SIZE);
     testBed.tick();
     httpMock
       .expectOne((req) => req.url === UPLOADS_URL)
@@ -1491,7 +1600,7 @@ describe('UploadBoxService with the HTTP cache in place', () => {
       .flush({ items: [], total_count: 100 });
     await Promise.resolve();
 
-    service.paginateFileUploads(10, 0);
+    service.paginateFileUploads(DEFAULT_UPLOADS_PAGE_SIZE, 0);
     testBed.tick();
     const req = httpMock.expectOne((req) => req.url === UPLOADS_URL);
     expect(new URLSearchParams(req.request.params.toString()).get('skip')).toBe('0');
@@ -1567,6 +1676,13 @@ describe('UploadBoxService with the HTTP cache in place', () => {
       expect(files[0].state_updated).not.toBe(failedFile.state_updated);
       expect(files[1]).toEqual(otherFile);
     }
+
+    // Later requests must not bring back the state from before the requeue.
+    service.boxFileUploads.reload();
+    testBed.tick();
+    httpMock
+      .expectOne((req) => req.url === UPLOADS_URL)
+      .flush({ items: [], total_count: 0 });
   });
 
   it('should move the files of a box-wide requeue back to the inbox state locally', async () => {
@@ -1598,5 +1714,12 @@ describe('UploadBoxService with the HTTP cache in place', () => {
       'inbox',
       'failed_interrogation',
     ]);
+
+    // Later requests must not bring back the state from before the requeue.
+    service.boxFileUploads.reload();
+    testBed.tick();
+    httpMock
+      .expectOne((req) => req.url === UPLOADS_URL)
+      .flush({ items: [], total_count: 0 });
   });
 });

@@ -15,6 +15,7 @@ import {
   CacheBucket,
   httpCacheInterceptor,
   HttpCacheManager,
+  volatileCacheContext,
   withCache,
 } from './http-cache';
 
@@ -62,11 +63,15 @@ describe('HTTP cache', () => {
   });
 
   it('should tell requests apart by their query parameters', () => {
-    get(`${URL}?page=1`);
+    const received: unknown[] = [];
+    const getPage = (page: number) =>
+      http.get(URL, { params: { page } }).subscribe((body) => received.push(body));
+    getPage(1);
     backend.expectOne(`${URL}?page=1`).flush('one');
-    const second = get(`${URL}?page=2`);
+    getPage(2);
     backend.expectOne(`${URL}?page=2`).flush('two');
-    expect(second).toEqual(['two']);
+    getPage(1);
+    expect(received).toEqual(['one', 'two', 'one']);
   });
 
   it('should keep a response for an hour by default', () => {
@@ -85,6 +90,39 @@ describe('HTTP cache', () => {
     backend.expectOne(URL).flush('old');
     vitest.advanceTimersByTime(1000);
     const renewed = get();
+    backend.expectOne(URL).flush('new');
+    expect(renewed).toEqual(['new']);
+  });
+
+  it('should count the time to live from the arrival of the response', () => {
+    get(URL, withCache({ ttl: 1000 }));
+    vitest.advanceTimersByTime(5000);
+    backend.expectOne(URL).flush('slow');
+    vitest.advanceTimersByTime(999);
+    expect(get()).toEqual(['slow']);
+  });
+
+  it('should renew an expired response only once at a time', () => {
+    get(URL, withCache({ ttl: 1000 }));
+    backend.expectOne(URL).flush('old');
+    vitest.advanceTimersByTime(1000);
+    const first = get();
+    const second = get();
+    backend.expectOne(URL).flush('new');
+    expect(first).toEqual(['new']);
+    expect(second).toEqual(['new']);
+  });
+
+  it('should keep volatile data for a minute and collect it in the bucket', () => {
+    const bucket = new CacheBucket();
+    const context = volatileCacheContext(bucket);
+    get(URL, context);
+    backend.expectOne(URL).flush('old');
+    expect([...bucket]).toEqual([URL]);
+    vitest.advanceTimersByTime(59_999);
+    expect(get(URL, context)).toEqual(['old']);
+    vitest.advanceTimersByTime(1);
+    const renewed = get(URL, context);
     backend.expectOne(URL).flush('new');
     expect(renewed).toEqual(['new']);
   });
@@ -188,6 +226,17 @@ describe('HTTP cache', () => {
     expect(renewed).toEqual(['new']);
   });
 
+  it('should not cache a response whose bucket was dropped while in flight', () => {
+    const bucket = new CacheBucket();
+    get(URL, withCache({ bucket }));
+    const outdated = backend.expectOne(URL);
+    cache.delete(bucket);
+    outdated.flush('old');
+    const renewed = get();
+    backend.expectOne(URL).flush('new');
+    expect(renewed).toEqual(['new']);
+  });
+
   it('should keep the newer response when a dropped one arrives later', () => {
     get();
     const outdated = backend.expectOne(URL);
@@ -205,6 +254,19 @@ describe('HTTP cache', () => {
     const renewed = get();
     const current = backend.expectOne(URL);
     outdated.flush('old');
+    const joined = get();
+    current.flush('new');
+    expect(renewed).toEqual(['new']);
+    expect(joined).toEqual(['new']);
+  });
+
+  it('should keep waiting for the newer request when a dropped one fails', () => {
+    http.get(URL).subscribe({ error: () => undefined });
+    const outdated = backend.expectOne(URL);
+    cache.delete(URL);
+    const renewed = get();
+    const current = backend.expectOne(URL);
+    outdated.flush(null, { status: 500, statusText: 'Failed' });
     const joined = get();
     current.flush('new');
     expect(renewed).toEqual(['new']);

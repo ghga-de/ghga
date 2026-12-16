@@ -6,7 +6,11 @@
 
 import { TestBed } from '@angular/core/testing';
 
-import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
+import {
+  HttpErrorResponse,
+  provideHttpClient,
+  withInterceptors,
+} from '@angular/common/http';
 import {
   HttpTestingController,
   provideHttpClientTesting,
@@ -15,7 +19,7 @@ import { computed, signal } from '@angular/core';
 import { allIvas, allIvasOfDoe, allIvasOfRoe } from '@app/../mocks/data';
 import { AuthService } from '@app/auth/services/auth';
 import { ConfigService } from '@app/shared/services/config';
-import { HttpCacheManager } from '@app/shared/utils/http-cache';
+import { httpCacheInterceptor } from '@app/shared/utils/http-cache';
 import { firstValueFrom } from 'rxjs';
 import { IvaType } from '../models/iva';
 import { IvaService } from './iva';
@@ -45,17 +49,14 @@ describe('IvaService', () => {
   let httpMock: HttpTestingController;
   let testBed: TestBed;
 
-  const httpCache = {
-    delete: vitest.fn(),
-  };
-
   beforeEach(() => {
     testBed = TestBed.configureTestingModule({
       providers: [
         { provide: AuthService, useClass: MockAuthService },
         { provide: ConfigService, useClass: MockConfigService },
-        { provide: HttpCacheManager, useValue: httpCache },
-        provideHttpClient(),
+        // the cache interceptor is part of the chain, as it is in the app,
+        // so a response served from the cache never reaches the backend
+        provideHttpClient(withInterceptors([httpCacheInterceptor])),
         provideHttpClientTesting(),
       ],
       teardown: { destroyAfterEach: false },
@@ -139,7 +140,6 @@ describe('IvaService', () => {
   });
 
   it('should reload the IVAs of the current user', async () => {
-    vitest.spyOn(httpCache, 'delete');
     currentUserId.set('doe@test.dev');
     service.loadUserIvas();
     testBed.tick();
@@ -149,9 +149,7 @@ describe('IvaService', () => {
     r1.flush([]);
     await Promise.resolve();
     expect(service.userIvas.value()).toEqual([]);
-    expect(httpCache.delete).not.toHaveBeenCalled();
     service.reloadUserIvas();
-    expect(httpCache.delete).toHaveBeenCalledWith(url);
     testBed.tick();
     const r2 = httpMock.expectOne(url);
     expect(r2.request.method).toBe('GET');
@@ -204,6 +202,19 @@ describe('IvaService', () => {
     await Promise.resolve(); // wait for loader to return
     expect(service.allIvas.isLoading()).toBe(false);
     expect(service.allIvas.error()).toBeUndefined();
+    expect(service.allIvas.value()).toEqual(allIvas);
+  });
+
+  it('should get all IVAs again when reloading after the first load', async () => {
+    const url = 'http://mock.dev/auth/ivas';
+    service.loadAllIvas();
+    testBed.tick();
+    httpMock.expectOne(url).flush([]);
+    await Promise.resolve(); // wait for loader to return
+    service.reloadAllIvas();
+    testBed.tick();
+    httpMock.expectOne(url).flush(allIvas);
+    await Promise.resolve(); // wait for loader to return
     expect(service.allIvas.value()).toEqual(allIvas);
   });
 
