@@ -168,7 +168,7 @@ class MockStudyService {
     error: this.#error,
   };
 
-  loadStudies = vitest.fn();
+  reloadStudies = vitest.fn();
   loadFileIds = vitest.fn((_studyId: string) => of(TEST_FILE_IDS));
 }
 
@@ -253,6 +253,11 @@ describe('UploadBoxMapping', () => {
     uploadBoxService.setBoxFileUploads(TEST_BOX_FILES);
 
     await createComponent();
+  });
+
+  it('should fetch the studies again when opened', () => {
+    const studyService = TestBed.inject(StudyService) as unknown as MockStudyService;
+    expect(studyService.reloadStudies).toHaveBeenCalledOnce();
   });
 
   it('should restore a saved snapshot on init', async () => {

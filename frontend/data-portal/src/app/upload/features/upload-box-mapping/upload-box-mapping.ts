@@ -653,7 +653,7 @@ export class UploadBoxMapping implements OnInit {
 
   /** @inheritdoc */
   ngOnInit(): void {
-    this.#studyService.loadStudies();
+    this.#studyService.reloadStudies();
     this.#uploadBoxService.loadAllFileUploadsForBox(this.box().id);
     const snapshot = this.#mappingStateService.snapshotFor(this.box().id);
     if (snapshot) {
