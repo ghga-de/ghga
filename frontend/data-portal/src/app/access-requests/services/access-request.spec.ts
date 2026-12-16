@@ -4,15 +4,21 @@
  * @license Apache-2.0
  */
 
-import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import {
   HttpTestingController,
   provideHttpClientTesting,
 } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { accessRequestForm } from '@app/../mocks/data';
+import { AuthService } from '@app/auth/services/auth';
 import { ConfigService } from '@app/shared/services/config';
-import { AccessGrant, AccessGrantStatus } from '../models/access-requests';
+import { httpCacheInterceptor } from '@app/shared/utils/http-cache';
+import {
+  AccessGrant,
+  AccessGrantStatus,
+  AccessRequestStatus,
+} from '../models/access-requests';
 import { AccessRequestService } from './access-request';
 
 /**
@@ -177,5 +183,94 @@ describe('AccessRequestService', () => {
 
       expect(note).toBe('Code AB23CD sent');
     });
+  });
+});
+
+describe('AccessRequestService with the HTTP cache in place', () => {
+  const REQUESTS_URL = 'http://mock.dev/ars/access-requests';
+  const GRANTS_URL = 'http://mock.dev/ars/access-grants';
+  const USER_REQUESTS_URL = `${REQUESTS_URL}?user_id=doe@test.dev`;
+  const USER_GRANTS_URL = `${GRANTS_URL}?user_id=doe@test.dev`;
+
+  let service: AccessRequestService;
+  let httpMock: HttpTestingController;
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(withInterceptors([httpCacheInterceptor])),
+        provideHttpClientTesting(),
+        { provide: ConfigService, useClass: MockConfigService },
+        { provide: AuthService, useValue: { user: () => ({ id: 'doe@test.dev' }) } },
+      ],
+    });
+    service = TestBed.inject(AccessRequestService);
+    httpMock = TestBed.inject(HttpTestingController);
+  });
+
+  afterEach(() => httpMock.verify());
+
+  /**
+   * Answer exactly one request for each of the given URLs
+   * @param urls - the URLs that must be requested
+   */
+  async function flush(...urls: string[]): Promise<void> {
+    TestBed.tick();
+    for (const url of urls) httpMock.expectOne(url).flush([]);
+    await Promise.resolve();
+  }
+
+  /**
+   * Load all lists, so that each of them is cached
+   */
+  async function loadLists(): Promise<void> {
+    service.loadAllAccessRequests();
+    service.loadAllAccessGrants();
+    await flush(REQUESTS_URL, GRANTS_URL, USER_REQUESTS_URL, USER_GRANTS_URL);
+  }
+
+  it('should fetch each list again when reloaded', async () => {
+    await loadLists();
+    service.reloadAllAccessRequests();
+    await flush(REQUESTS_URL);
+    service.reloadAllAccessGrants();
+    await flush(GRANTS_URL);
+    service.reloadUserAccessRequests();
+    await flush(USER_REQUESTS_URL);
+    service.reloadUserAccessGrants();
+    await flush(USER_GRANTS_URL);
+  });
+
+  it('should fetch an individual request again when reloaded', async () => {
+    await loadLists();
+    service.loadAccessRequest('ar-1');
+    await flush(`${REQUESTS_URL}/ar-1`);
+    service.reloadAccessRequest('ar-1');
+    await flush(`${REQUESTS_URL}/ar-1`);
+  });
+
+  it('should drop all cached requests and grants when a request is changed', async () => {
+    await loadLists();
+    service.loadAccessRequest('ar-1');
+    await flush(`${REQUESTS_URL}/ar-1`);
+
+    service.updateRequest('ar-1', { status: AccessRequestStatus.allowed }).subscribe();
+    httpMock.expectOne(`${REQUESTS_URL}/ar-1`).flush(null);
+
+    // plain reloads would replay whatever is still cached
+    service.allAccessRequests.reload();
+    service.allAccessGrantsResource.reload();
+    service.userAccessRequests.reload();
+    service.userAccessGrants.reload();
+    service.loadAccessRequest('ar-2');
+    await flush(
+      REQUESTS_URL,
+      GRANTS_URL,
+      USER_REQUESTS_URL,
+      USER_GRANTS_URL,
+      `${REQUESTS_URL}/ar-2`,
+    );
+    service.loadAccessRequest('ar-1');
+    await flush(`${REQUESTS_URL}/ar-1`);
   });
 });

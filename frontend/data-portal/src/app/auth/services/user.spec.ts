@@ -4,7 +4,7 @@
  * @license Apache-2.0
  */
 
-import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import {
   HttpTestingController,
   provideHttpClientTesting,
@@ -12,7 +12,7 @@ import {
 import { TestBed } from '@angular/core/testing';
 import { users } from '@app/../mocks/data';
 import { ConfigService } from '@app/shared/services/config';
-import { HttpCacheManager } from '@app/shared/utils/http-cache';
+import { httpCacheInterceptor } from '@app/shared/utils/http-cache';
 import { UserService } from './user';
 
 /**
@@ -29,18 +29,14 @@ describe('UserService', () => {
   let httpMock: HttpTestingController;
   let testBed: TestBed;
 
-  const httpCache = {
-    delete: vitest.fn(),
-  };
-
   beforeEach(() => {
-    httpCache.delete.mockClear();
     testBed = TestBed.configureTestingModule({
       providers: [
         UserService,
         { provide: ConfigService, useClass: MockConfigService },
-        { provide: HttpCacheManager, useValue: httpCache },
-        provideHttpClient(),
+        // the cache interceptor is part of the chain, as it is in the app,
+        // so a response served from the cache never reaches the backend
+        provideHttpClient(withInterceptors([httpCacheInterceptor])),
         provideHttpClientTesting(),
       ],
       teardown: { destroyAfterEach: false },
@@ -85,7 +81,6 @@ describe('UserService', () => {
     // Reloading is what the User Manager does on initialization, so it must
     // start the first load instead of reloading a still idle resource.
     service.reloadUsers();
-    expect(httpCache.delete).toHaveBeenCalledWith(USERS_URL);
     expect(service.users.isLoading()).toBe(true);
     testBed.tick();
     const req = httpMock.expectOne(USERS_URL);
@@ -105,10 +100,38 @@ describe('UserService', () => {
     expect(service.users.value().length).toBe(1);
 
     service.reloadUsers();
-    expect(httpCache.delete).toHaveBeenCalledWith(USERS_URL);
     testBed.tick();
     httpMock.expectOne(USERS_URL).flush(users);
     await Promise.resolve(); // wait for loader to return
     expect(service.users.value().length).toBe(users.length);
+  });
+
+  it.each([
+    ['changed', 'PATCH', () => service.updateUser(users[0].id, {})],
+    ['deleted', 'DELETE', () => service.deleteUser(users[0].id)],
+  ])('should drop the cached data of a user who is %s', async (_, method, change) => {
+    const [user, otherUser] = users;
+    const load = async ({ id }: { id: string }) => {
+      service.loadUser(id);
+      testBed.tick();
+      httpMock.expectOne(`${USERS_URL}/${id}`).flush(user);
+      await Promise.resolve(); // wait for loader to return
+    };
+    const loadList = async () => {
+      testBed.tick();
+      httpMock.expectOne(USERS_URL).flush(users);
+      await Promise.resolve(); // wait for loader to return
+    };
+    service.loadUsers();
+    await loadList();
+    await load(user);
+
+    change().subscribe();
+    httpMock.expectOne({ method, url: `${USERS_URL}/${user.id}` }).flush(null);
+
+    service.users.reload();
+    await loadList();
+    await load(otherUser);
+    await load(user);
   });
 });
