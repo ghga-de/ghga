@@ -24,6 +24,10 @@ import pytest
 
 from ghga_service_commons.utils.utc_dates import now_as_utc
 from metldata.accession_registry.accession_registry import AccessionRegistry
+from metldata.accession_registry.accession_registry_utils import (
+    split_dataset_pid,
+    split_study_pid,
+)
 from metldata.accession_registry.accession_store import AccessionStore
 from metldata.config import SubmissionConfig
 from metldata.custom_types import SubmissionContent
@@ -728,6 +732,160 @@ def test_new_root_reusing_files_passes(
 
     assert study_pid.endswith(".1")
     assert study_pid != other_study
+
+
+def lineage_dataset_blocks(accession_store: AccessionStore, study_pid: str) -> set[str]:
+    """Return the dataset random blocks the accession store holds for the lineage of
+    the given study. A reused block is never registered, only a new one is.
+    """
+    year, study_random_block = split_study_pid(study_pid)
+    return accession_store.get_dataset_random_blocks(
+        year=year, study_random_block=study_random_block
+    )
+
+
+def dataset_block(submission: models.Submission, alias: str) -> str:
+    """Return the random block of the PID of the submission's dataset with the alias."""
+    _, block = split_dataset_pid(submission.accession_map["datasets"][alias])
+    return block
+
+
+def merging_content(first: str, second: str) -> SubmissionContent:
+    """Return the first example metadata with its files reusing those of the first
+    study, and a second dataset whose files reuse those of the second study.
+    """
+    content = reusing_files_of(first)
+    content["datasets"].append(
+        {"alias": "second_dataset", "data_access_policy": "test_dap"}
+    )
+    for file in VALID_MINIMAL_METADATA_WITH_STUDY_EXAMPLES[0]["files"]:
+        content["files"].append(
+            {
+                "alias": f"second_{file['alias']}",
+                "filename": f"second_{file['filename']}",
+                "dataset": "second_dataset",
+                "reused_accession": f"{second}.{normalize_alias(file['alias'])}",
+            }
+        )
+    return content
+
+
+def submit_merge(
+    submission_registry: SubmissionRegistry,
+    *,
+    content: SubmissionContent,
+    supersedes: list[str],
+    predecessor_to_continue: str | None = None,
+) -> models.Submission:
+    """Submit a study superseding the given studies, continuing the given one or
+    none, as `submit --replaces` does for a merge, and return its submission.
+    """
+    submission_id = submission_registry.init_submission(
+        header=models.SubmissionHeader(title="merge")
+    )
+    submission_registry.upsert_submission_content(
+        submission_id=submission_id,
+        content=content,
+        supersedes=supersedes,
+        predecessor_to_continue=predecessor_to_continue,
+    )
+    return submission_registry.get_submission(id_=submission_id)
+
+
+def test_merge_reuses_dataset_blocks_of_continued_lineage_only(
+    config_sub_fixture: SubmissionConfig,  # noqa: F811
+    file_system_event_fixture: FileSystemEventFixture,  # noqa: F811
+):
+    """A merge that continues one lineage reuses the block of that lineage's dataset
+    with the same files. A dataset with the same files as a dataset of the other
+    merged study gets a new block in the continued lineage.
+    """
+    _, accession_store, submission_registry = build_submission_registry(
+        config=config_sub_fixture, event_fixture=file_system_event_fixture
+    )
+    continued = submit_completed(submission_registry)
+    other = submit_completed(submission_registry)
+    (continued_block,) = lineage_dataset_blocks(accession_store, continued)
+
+    successor = submit_merge(
+        submission_registry,
+        content=merging_content(continued, other),
+        supersedes=[continued, other],
+        predecessor_to_continue=continued,
+    )
+
+    assert successor.accession_map["studies"]["test_study"] == (
+        continued.removesuffix(".1") + ".2"
+    )
+    assert dataset_block(successor, "test_dataset") == continued_block
+    assert lineage_dataset_blocks(accession_store, continued) == {
+        continued_block,
+        dataset_block(successor, "second_dataset"),
+    }
+
+
+def test_new_root_after_merge_keeps_no_dataset_blocks(
+    config_sub_fixture: SubmissionConfig,  # noqa: F811
+    file_system_event_fixture: FileSystemEventFixture,  # noqa: F811
+):
+    """A merge that continues no lineage gets a new root, so each of its datasets
+    gets a new block, even one with the same files as a dataset of a merged study.
+    """
+    _, accession_store, submission_registry = build_submission_registry(
+        config=config_sub_fixture, event_fixture=file_system_event_fixture
+    )
+    first = submit_completed(submission_registry)
+    second = submit_completed(submission_registry)
+
+    successor = submit_merge(
+        submission_registry,
+        content=merging_content(first, second),
+        supersedes=[first, second],
+    )
+
+    study_pid = successor.accession_map["studies"]["test_study"]
+    assert study_pid.endswith(".1")
+    assert study_pid not in (first, second)
+    assert lineage_dataset_blocks(accession_store, study_pid) == {
+        dataset_block(successor, "test_dataset"),
+        dataset_block(successor, "second_dataset"),
+    }
+
+
+def test_datasets_without_files_get_different_blocks(
+    config_sub_fixture: SubmissionConfig,  # noqa: F811
+    file_system_event_fixture: FileSystemEventFixture,  # noqa: F811
+):
+    """Two datasets without files get different new blocks. Neither reuses a block
+    of the predecessor, not even that of its dataset without files.
+    """
+    _, accession_store, submission_registry = build_submission_registry(
+        config=config_sub_fixture, event_fixture=file_system_event_fixture
+    )
+    empty_datasets = [
+        {"alias": alias, "data_access_policy": "test_dap"}
+        for alias in ("empty_dataset_1", "empty_dataset_2")
+    ]
+    predecessor_content = copy.deepcopy(VALID_MINIMAL_METADATA_WITH_STUDY_EXAMPLES[0])
+    predecessor_content["datasets"].append(empty_datasets[0])
+    predecessor = submit_completed(submission_registry, content=predecessor_content)
+    predecessor_blocks = lineage_dataset_blocks(accession_store, predecessor)
+    # files that reuse the predecessor's, so the successor's datasets are matched
+    content = reusing_files_of(predecessor)
+    content["datasets"].extend(empty_datasets)
+
+    successor = submit_successor(
+        submission_registry, predecessor=predecessor, content=content
+    )
+
+    empty_blocks = {
+        dataset_block(successor, dataset["alias"]) for dataset in empty_datasets
+    }
+    assert len(empty_blocks) == 2
+    assert empty_blocks.isdisjoint(predecessor_blocks)
+    assert lineage_dataset_blocks(accession_store, predecessor) == (
+        predecessor_blocks | empty_blocks
+    )
 
 
 LEGACY_STUDY = "GHGAS00000000000001"
