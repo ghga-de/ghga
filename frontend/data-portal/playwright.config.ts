@@ -105,8 +105,11 @@ export default defineConfig({
   /* Stop early, but on CI report several broken tests in one run instead of only
      the first of them. Locally, failing on the first one is quicker. */
   maxFailures: process.env.CI ? 5 : 1,
-  /* Reporter to use. Keep HTML report generation, but never auto-open it. */
-  reporter: [['html', { open: 'never' }]],
+  /* Keep HTML report generation, but never auto-open it. On CI, also name the tests
+     in the log and annotate failures on the pull request. */
+  reporter: process.env.CI
+    ? [['list'], ['github'], ['html', { open: 'never' }]]
+    : [['html', { open: 'never' }]],
   /* Shared settings for all the projects below. See https://playwright.dev/docs/api/class-testoptions. */
   use: {
     /* Base URL to use in actions like `await page.goto('/')`. */

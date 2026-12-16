@@ -131,7 +131,7 @@ jobs:
 
   # The front end's own browser tests, against mocked API responses. The integration gate
   # does not run them: its Playwright tests are the test bed's, against the real backend.
-  # A job of its own, so that check-frontend still reports as fast as before.
+  # A job of its own, so that check-frontend reports without waiting for the browser tests.
   e2e-frontend:
     needs: discover
     if: ${{ needs.discover.outputs.frontend != '[]' }}
@@ -160,10 +160,11 @@ jobs:
       - run: just fe_dir="${{ matrix.target }}" fe-e2e
         env:
           PLAYWRIGHT_WORKERS: 2
+      # also when the job passes, since a flaky test that passes on retry leaves its trace there
       - uses: actions/upload-artifact@v6
-        if: failure()
+        if: ${{ !cancelled() }}
         with:
-          name: playwright-report
+          name: playwright-report-${{ strategy.job-index }}
           path: ${{ matrix.target }}/playwright-report/
           retention-days: 14
 

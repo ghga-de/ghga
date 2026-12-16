@@ -364,6 +364,9 @@ Reports are still generated in `playwright-report/` and can be viewed on demand:
 - Open the report file directly: `playwright-report/index.html`
 - Or start the Playwright report server manually: `pnpm e2e:report`
 
+In CI, the `e2e-frontend` job attaches the report to its workflow run as the artifact `playwright-report-0`.
+Unzip it and open it with `pnpm exec playwright show-report <folder>`; for a test that was retried, it includes the trace.
+
 Like for unit testing, you can also [use the VS Code extension for Playwright](https://playwright.dev/docs/getting-started-vscode) to run tests interactively using the test explorer in the side bar.
 VS Code is able to support different test providers (like Vitest and Playwright) along with each other.
 
