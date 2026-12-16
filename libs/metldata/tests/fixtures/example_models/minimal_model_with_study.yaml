@@ -30,6 +30,7 @@ classes:
     slots:
       - filename
       - dataset
+      - reused_accession
     slot_usage:
       filename:
         required: true
@@ -131,6 +132,9 @@ slots:
   dataset:
     description: The dataset the file belongs to.
     range: Dataset
+
+  reused_accession:
+    description: The accession of an earlier file that this file reuses.
 
   data_access_policy:
     description: The data access policy of the dataset.

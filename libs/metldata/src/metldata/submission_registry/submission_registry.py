@@ -20,16 +20,22 @@ from collections.abc import Sequence
 
 from ghga_service_commons.utils.utc_dates import now_as_utc
 from metldata.accession_registry.accession_registry import AccessionRegistry
+from metldata.accession_registry.accession_registry_utils import is_study_pid
+from metldata.accession_registry.accession_store import DatasetRandomBlock
 from metldata.custom_types import SubmissionContent
+from metldata.document_index import DocumentIndex
 from metldata.model_utils.anchors import get_anchors_points_by_target
 from metldata.model_utils.config import MetadataModelConfig
+from metldata.model_utils.essentials import is_file_class
 from metldata.model_utils.metadata_validator import MetadataValidator
 from metldata.submission_registry import models
 from metldata.submission_registry.event_publisher import SourceEventPublisher
+from metldata.submission_registry.file_sets import match_dataset_blocks
 from metldata.submission_registry.identifiers import (
     generate_accession_map,
     generate_submission_id,
     lookup_study_pid,
+    settle_study_pid,
 )
 from metldata.submission_registry.submission_store import SubmissionStore
 from metldata.submission_registry.supersede import (
@@ -117,6 +123,8 @@ class SubmissionRegistry:
         self._event_publisher = event_publisher
         self._accession_registry = accession_registry
         self._anchor_points_by_target = get_anchors_points_by_target(model=model)
+        self._study_class_name = config.study_class_name
+        self._dataset_class_name = config.dataset_class_name
         self._study_anchor = self._anchor_points_by_target[
             config.study_class_name
         ].root_slot
@@ -272,6 +280,60 @@ class SubmissionRegistry:
         if supersedes:
             self._read_supersede_index().validate_predecessors(supersedes)
 
+    def _match_dataset_blocks(
+        self, *, submission_id: str, content: SubmissionContent, study_pid: str
+    ) -> dict[str, DatasetRandomBlock]:
+        """Return the random block each dataset of the content reuses from a dataset
+        of an earlier version in the lineage of `study_pid`, keyed by the dataset's
+        alias. A study at version 1 has no earlier version, so nothing is reused.
+
+        Every other submission is read in full, since a file may reuse a file of a
+        study outside the lineage.
+        """
+        if not is_study_pid(study_pid):
+            return {}
+        root, version = study_pid.rsplit(".", 1)
+        if version == "1":
+            return {}
+
+        other_submissions = [
+            self._submission_store.get_by_id(other_id)
+            for other_id in self._submission_store.get_all_submission_ids()
+            if other_id != submission_id
+        ]
+        lineage_document_indices = [
+            index
+            for index, other_submission in enumerate(other_submissions)
+            if (
+                other_pid := lookup_study_pid(
+                    anchor=self._study_anchor,
+                    accession_map=other_submission.accession_map,
+                )
+            )
+            and is_study_pid(other_pid)
+            and other_pid.rsplit(".", 1)[0] == root
+        ]
+        # indexed without accessions, so its files are found through their reused
+        # accessions, and its datasets need no PID yet
+        new_submission = models.Submission(id=submission_id, title="", content=content)
+
+        return match_dataset_blocks(
+            indexed_documents=DocumentIndex.from_submissions(
+                submissions=[*other_submissions, new_submission],
+                anchor_points_by_target=self._anchor_points_by_target,
+                study_class_name=self._study_class_name,
+                class_names=[self._dataset_class_name],
+            ),
+            new_document_index=len(other_submissions),
+            lineage_document_indices=lineage_document_indices,
+            file_class_names=[
+                class_name
+                for class_name in self._anchor_points_by_target
+                if is_file_class(class_name)
+            ],
+            dataset_class_name=self._dataset_class_name,
+        )
+
     def upsert_submission_content(
         self,
         *,
@@ -332,7 +394,8 @@ class SubmissionRegistry:
                 predecessors=supersedes, predecessor_to_continue=predecessor_to_continue
             )
 
-        updated_accession_map = generate_accession_map(
+        # settled first, since its lineage decides which dataset blocks are reused
+        study_pid = settle_study_pid(
             content=content,
             existing_accession_map=submission.accession_map,
             accession_registry=self._accession_registry,
@@ -340,16 +403,23 @@ class SubmissionRegistry:
             predecessor_to_continue=predecessor_to_continue,
         )
 
+        # only the study PID is kept: the content may differ from an earlier run of
+        # this pending submission, so every dataset is accessioned again
+        updated_accession_map = generate_accession_map(
+            content=content,
+            existing_accession_map={self._study_anchor: {study_pid: study_pid}},
+            accession_registry=self._accession_registry,
+            anchor_points_by_target=self._anchor_points_by_target,
+            reused_dataset_blocks=self._match_dataset_blocks(
+                submission_id=submission_id, content=content, study_pid=study_pid
+            ),
+        )
+
         # the submission store is the source of truth for the study PIDs, and a
         # continued PID is registered nowhere else, while a new root is kept unique
         # by the accession store
-        study_pid = lookup_study_pid(
-            anchor=self._study_anchor, accession_map=updated_accession_map
-        )
-        if (
-            supersede_index is not None
-            and study_pid is not None
-            and (holder := supersede_index.submissions_by_study.get(study_pid))
+        if supersede_index is not None and (
+            holder := supersede_index.submissions_by_study.get(study_pid)
         ):
             raise self.StudyPidInUseError(study_pid=study_pid, submission_id=holder.id)
 

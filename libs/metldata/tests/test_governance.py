@@ -24,16 +24,15 @@ import pytest
 
 from metldata.artifacts_rest.models import ArtifactInfo
 from metldata.custom_types import Json
+from metldata.document_index import DocumentIndex, MissingAccessionError
 from metldata.governance import (
     DataAccessCommittee,
-    GovernanceMetadata,
     GovernanceResolutionError,
-    MissingAccessionError,
     resolve_file_governance,
     resolve_files_governance,
 )
 from metldata.model_utils.anchors import AnchorPoint
-from metldata.model_utils.essentials import ALIAS_SLOT
+from metldata.model_utils.essentials import ALIAS_SLOT, GOVERNANCE_CLASSES
 from metldata.submission_registry.models import AccessionMap, Submission
 from tests.fixtures.utils import BASE_DIR
 
@@ -172,19 +171,21 @@ def derive_submission_fixture(
 
 def both_representations(
     submissions: list[SubmissionFixture],
-) -> list[GovernanceMetadata]:
+) -> list[DocumentIndex]:
     """Index the same submissions once as artifacts and once as registry
     submissions.
     """
     return [
-        GovernanceMetadata.from_artifacts(
+        DocumentIndex.from_artifacts(
             contents=[submission.content for submission in submissions],
             anchor_points_by_target=ARTIFACT_ANCHOR_POINTS,
+            class_names=GOVERNANCE_CLASSES,
         ),
-        GovernanceMetadata.from_submissions(
+        DocumentIndex.from_submissions(
             submissions=[submission.registry_submission for submission in submissions],
             anchor_points_by_target=SUBMISSION_ANCHOR_POINTS,
             study_class_name=STUDY_CLASS_NAME,
+            class_names=GOVERNANCE_CLASSES,
         ),
     ]
 
@@ -205,16 +206,19 @@ def test_same_answer_for_submission_and_its_artifact():
 
     from_artifact = resolve_files_governance(
         file_accessions=file_accessions,
-        metadata=GovernanceMetadata.from_artifacts(
-            contents=[content], anchor_points_by_target=ARTIFACT_ANCHOR_POINTS
+        indexed_documents=DocumentIndex.from_artifacts(
+            contents=[content],
+            anchor_points_by_target=ARTIFACT_ANCHOR_POINTS,
+            class_names=GOVERNANCE_CLASSES,
         ),
     )
     from_submission = resolve_files_governance(
         file_accessions=file_accessions,
-        metadata=GovernanceMetadata.from_submissions(
+        indexed_documents=DocumentIndex.from_submissions(
             submissions=[submission],
             anchor_points_by_target=SUBMISSION_ANCHOR_POINTS,
             study_class_name=STUDY_CLASS_NAME,
+            class_names=GOVERNANCE_CLASSES,
         ),
     )
 
@@ -250,10 +254,10 @@ def test_reuse_chain_followed():
         from_artifacts, from_submissions = (
             resolve_file_governance(
                 file_accession=queried_submission.first_file["accession"],
-                metadata=metadata,
+                indexed_documents=indexed_documents,
                 follow_reuse_chain=True,
             )
-            for metadata in both_representations(submissions)
+            for indexed_documents in both_representations(submissions)
         )
         assert from_artifacts == from_submissions
         assert [governance.dataset_accession for governance in from_artifacts] == [
@@ -272,9 +276,10 @@ def test_loader_pattern_ignores_other_studies():
 
     governance = resolve_file_governance(
         file_accession=submission_b.first_file["accession"],
-        metadata=GovernanceMetadata.from_artifacts(
+        indexed_documents=DocumentIndex.from_artifacts(
             contents=[submission_b.content],
             anchor_points_by_target=ARTIFACT_ANCHOR_POINTS,
+            class_names=GOVERNANCE_CLASSES,
         ),
     )
 
@@ -297,10 +302,11 @@ def test_submission_without_accessions():
 
     governance = resolve_file_governance(
         file_accession=submission_a.first_file["accession"],
-        metadata=GovernanceMetadata.from_submissions(
+        indexed_documents=DocumentIndex.from_submissions(
             submissions=[submission_a.registry_submission, new_submission],
             anchor_points_by_target=SUBMISSION_ANCHOR_POINTS,
             study_class_name=STUDY_CLASS_NAME,
+            class_names=GOVERNANCE_CLASSES,
         ),
     )
 
@@ -314,10 +320,11 @@ def test_submission_without_accessions():
 
 def test_unknown_file_accession():
     """Test that an accession that occurs in no file resolves to no governance."""
-    for metadata in both_representations([load_submission_fixture()]):
+    for indexed_documents in both_representations([load_submission_fixture()]):
         assert (
             resolve_file_governance(
-                file_accession=UNKNOWN_FILE_ACCESSION, metadata=metadata
+                file_accession=UNKNOWN_FILE_ACCESSION,
+                indexed_documents=indexed_documents,
             )
             == []
         )
@@ -337,10 +344,11 @@ def test_dangling_reference(root_slot: str, slot_name: str):
     for resource in submission.content[root_slot]:
         resource[slot_name] = "DANGLING"
 
-    for metadata in both_representations([submission]):
+    for indexed_documents in both_representations([submission]):
         with pytest.raises(GovernanceResolutionError, match="DANGLING"):
             resolve_file_governance(
-                file_accession=submission.first_file["accession"], metadata=metadata
+                file_accession=submission.first_file["accession"],
+                indexed_documents=indexed_documents,
             )
 
 
@@ -355,9 +363,10 @@ def test_resource_without_reference():
     with pytest.raises(GovernanceResolutionError, match="data_access_policy"):
         resolve_file_governance(
             file_accession=submission.first_file["accession"],
-            metadata=GovernanceMetadata.from_artifacts(
+            indexed_documents=DocumentIndex.from_artifacts(
                 contents=[submission.content],
                 anchor_points_by_target=ARTIFACT_ANCHOR_POINTS,
+                class_names=GOVERNANCE_CLASSES,
             ),
         )
 
@@ -366,9 +375,10 @@ def test_same_dataset_in_several_documents():
     """Test that a dataset in several documents yields one entry."""
     submission = load_submission_fixture()
 
-    for metadata in both_representations([submission, submission]):
+    for indexed_documents in both_representations([submission, submission]):
         governance = resolve_file_governance(
-            file_accession=submission.first_file["accession"], metadata=metadata
+            file_accession=submission.first_file["accession"],
+            indexed_documents=indexed_documents,
         )
         assert len(governance) == 1
 
@@ -398,9 +408,10 @@ def test_compared_by_content_only():
 
     governance_a, governance_b = resolve_file_governance(
         file_accession=submission_a.first_file["accession"],
-        metadata=GovernanceMetadata.from_artifacts(
+        indexed_documents=DocumentIndex.from_artifacts(
             contents=[submission_a.content, submission_b.content],
             anchor_points_by_target=ARTIFACT_ANCHOR_POINTS,
+            class_names=GOVERNANCE_CLASSES,
         ),
     )
 
@@ -416,9 +427,10 @@ def test_compared_by_content_only():
     submission_b.content["data_access_committees"][0]["institute"] = "institute_b"
     governance_a, governance_b = resolve_file_governance(
         file_accession=submission_a.first_file["accession"],
-        metadata=GovernanceMetadata.from_artifacts(
+        indexed_documents=DocumentIndex.from_artifacts(
             contents=[submission_a.content, submission_b.content],
             anchor_points_by_target=ARTIFACT_ANCHOR_POINTS,
+            class_names=GOVERNANCE_CLASSES,
         ),
     )
 
@@ -437,12 +449,14 @@ def test_resolved_restricted_artifact():
     receives, whose datasets also hold the references inferred from the files.
     """
     content = json.loads(RESOLVED_RESTRICTED_PATH.read_text())["payload"]["content"]
-    metadata = GovernanceMetadata.from_artifacts(
-        contents=[content], anchor_points_by_target=ARTIFACT_ANCHOR_POINTS
+    indexed_documents = DocumentIndex.from_artifacts(
+        contents=[content],
+        anchor_points_by_target=ARTIFACT_ANCHOR_POINTS,
+        class_names=GOVERNANCE_CLASSES,
     )
 
     [governance] = resolve_file_governance(
-        file_accession="GHGAF58002773408921", metadata=metadata
+        file_accession="GHGAF58002773408921", indexed_documents=indexed_documents
     )
 
     assert governance.dataset_accession == "GHGAD23572188878277"
@@ -468,7 +482,7 @@ def test_resolved_restricted_artifact():
     ]
     assert file_accessions
     for governance_list in resolve_files_governance(
-        file_accessions=file_accessions, metadata=metadata
+        file_accessions=file_accessions, indexed_documents=indexed_documents
     ).values():
         assert len(governance_list) == 1
 
@@ -480,9 +494,10 @@ def test_root_slots_from_anchor_points():
     submission = load_submission_fixture()
     expected_governance = resolve_file_governance(
         file_accession=submission.first_file["accession"],
-        metadata=GovernanceMetadata.from_artifacts(
+        indexed_documents=DocumentIndex.from_artifacts(
             contents=[submission.content],
             anchor_points_by_target=ARTIFACT_ANCHOR_POINTS,
+            class_names=GOVERNANCE_CLASSES,
         ),
     )
     submission.content["access_policies"] = submission.content.pop(
@@ -497,9 +512,10 @@ def test_root_slots_from_anchor_points():
 
     governance = resolve_file_governance(
         file_accession=submission.first_file["accession"],
-        metadata=GovernanceMetadata.from_artifacts(
+        indexed_documents=DocumentIndex.from_artifacts(
             contents=[submission.content],
             anchor_points_by_target=anchor_points_by_target,
+            class_names=GOVERNANCE_CLASSES,
         ),
     )
 
@@ -515,12 +531,13 @@ def test_submission_file_without_accession():
     del accession_map["research_data_files"]["RESEARCH_DATA_FILE_1"]
 
     with pytest.raises(MissingAccessionError, match="RESEARCH_DATA_FILE_1"):
-        GovernanceMetadata.from_submissions(
+        DocumentIndex.from_submissions(
             submissions=[
                 submission.model_copy(update={"accession_map": accession_map})
             ],
             anchor_points_by_target=SUBMISSION_ANCHOR_POINTS,
             study_class_name=STUDY_CLASS_NAME,
+            class_names=GOVERNANCE_CLASSES,
         )
 
 
@@ -544,7 +561,7 @@ def test_submission_with_study_pid():
         "studies": {"STUDY_A": study_pid},
         "datasets": {"DS_A": f"{study_pid}.DS.AAA", "DS_B": f"{study_pid}.DS.BBB"},
     }
-    metadata = GovernanceMetadata.from_submissions(
+    indexed_documents = DocumentIndex.from_submissions(
         submissions=[
             submission.model_copy(
                 update={"content": content, "accession_map": accession_map}
@@ -552,10 +569,12 @@ def test_submission_with_study_pid():
         ],
         anchor_points_by_target=SUBMISSION_ANCHOR_POINTS,
         study_class_name=STUDY_CLASS_NAME,
+        class_names=GOVERNANCE_CLASSES,
     )
 
     [governance] = resolve_file_governance(
-        file_accession=f"{study_pid}.research_data_file_1", metadata=metadata
+        file_accession=f"{study_pid}.research_data_file_1",
+        indexed_documents=indexed_documents,
     )
 
     assert governance.dataset_accession == f"{study_pid}.DS.AAA"

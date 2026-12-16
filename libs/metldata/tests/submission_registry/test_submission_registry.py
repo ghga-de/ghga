@@ -16,13 +16,17 @@
 
 """Test the submission registry."""
 
+import copy
+
 import pytest
 
 from ghga_service_commons.utils.utc_dates import now_as_utc
 from metldata.accession_registry.accession_registry import AccessionRegistry
 from metldata.accession_registry.accession_store import AccessionStore
 from metldata.config import SubmissionConfig
+from metldata.custom_types import SubmissionContent
 from metldata.event_handling.event_handling import FileSystemEventPublisher
+from metldata.metadata_utils import normalize_alias
 from metldata.submission_registry import models
 from metldata.submission_registry.event_publisher import SourceEventPublisher
 from metldata.submission_registry.submission_registry import SubmissionRegistry
@@ -456,6 +460,148 @@ def test_supersede_draws_dataset_pids_unique_in_lineage(
     ) == {predecessor_block, successor_block}
 
 
+def reusing_files_of(study_pid: str) -> SubmissionContent:
+    """Return the first example metadata, each of its files reusing the file with
+    the same alias in the given study.
+    """
+    content = copy.deepcopy(VALID_MINIMAL_METADATA_WITH_STUDY_EXAMPLES[0])
+    for file in content["files"]:
+        file["reused_accession"] = f"{study_pid}.{normalize_alias(file['alias'])}"
+    return content
+
+
+def test_submit_pending_reuses_dataset_block_of_lineage(
+    config_sub_fixture: SubmissionConfig,  # noqa: F811
+    file_system_event_fixture: FileSystemEventFixture,  # noqa: F811
+):
+    """A continued submission that stopped before completing is upserted again as
+    `submit-pending` does, without a predecessor to continue. Its lineage comes from
+    the study PID it holds, so a dataset whose files equal those of the
+    predecessor's dataset reuses that dataset's random block, although the first
+    run gave it a new one.
+    """
+    submission_store, accession_store, submission_registry = build_submission_registry(
+        config=config_sub_fixture, event_fixture=file_system_event_fixture
+    )
+    predecessor = submit_completed(submission_registry)
+    _, year, random_block, _ = predecessor.split(".")
+    (predecessor_block,) = accession_store.get_dataset_random_blocks(
+        year=year, study_random_block=random_block
+    )
+    submission_id = submission_registry.init_submission(
+        header=models.SubmissionHeader(title="successor")
+    )
+    # the first run holds new files, so its dataset gets a new random block
+    submission_registry.upsert_submission_content(
+        submission_id=submission_id,
+        content=VALID_MINIMAL_METADATA_WITH_STUDY_EXAMPLES[0],
+        supersedes=[predecessor],
+        predecessor_to_continue=predecessor,
+    )
+    first_run = submission_store.get_by_id(submission_id)
+
+    submission_registry.upsert_submission_content(
+        submission_id=submission_id, content=reusing_files_of(predecessor)
+    )
+
+    successor = submission_store.get_by_id(submission_id)
+    successor_pid = predecessor.removesuffix(".1") + ".2"
+    reused_dataset_pid = f"{successor_pid}.DS.{predecessor_block}"
+    assert successor.accession_map["studies"]["test_study"] == successor_pid
+    assert first_run.accession_map["datasets"]["test_dataset"] != reused_dataset_pid
+    assert successor.accession_map["datasets"]["test_dataset"] == reused_dataset_pid
+
+
+def submit_successor(
+    submission_registry: SubmissionRegistry,
+    *,
+    predecessor: str,
+    content: SubmissionContent,
+) -> models.Submission:
+    """Submit a study continuing the given predecessor, as `submit --replaces` does,
+    and return its submission.
+    """
+    submission_id = submission_registry.init_submission(
+        header=models.SubmissionHeader(title="successor")
+    )
+    submission_registry.upsert_submission_content(
+        submission_id=submission_id,
+        content=content,
+        supersedes=[predecessor],
+        predecessor_to_continue=predecessor,
+    )
+    return submission_registry.get_submission(id_=submission_id)
+
+
+def test_supersede_reuses_dataset_block_with_same_files(
+    config_sub_fixture: SubmissionConfig,  # noqa: F811
+    file_system_event_fixture: FileSystemEventFixture,  # noqa: F811
+):
+    """A dataset whose files all reuse the files of a dataset of the predecessor
+    keeps that dataset's random block, and no new block is registered.
+    """
+    _, accession_store, submission_registry = build_submission_registry(
+        config=config_sub_fixture, event_fixture=file_system_event_fixture
+    )
+    predecessor = submit_completed(submission_registry)
+    _, year, random_block, _ = predecessor.split(".")
+    (predecessor_block,) = accession_store.get_dataset_random_blocks(
+        year=year, study_random_block=random_block
+    )
+
+    successor = submit_successor(
+        submission_registry,
+        predecessor=predecessor,
+        content=reusing_files_of(predecessor),
+    )
+
+    successor_pid = predecessor.removesuffix(".1") + ".2"
+    assert (
+        successor.accession_map["datasets"]["test_dataset"]
+        == f"{successor_pid}.DS.{predecessor_block}"
+    )
+    assert accession_store.get_dataset_random_blocks(
+        year=year, study_random_block=random_block
+    ) == {predecessor_block}
+
+
+def test_supersede_draws_new_dataset_block_with_added_file(
+    config_sub_fixture: SubmissionConfig,  # noqa: F811
+    file_system_event_fixture: FileSystemEventFixture,  # noqa: F811
+):
+    """A dataset that reuses the files of a dataset of the predecessor but adds a new
+    file gets a new random block, which is registered in the accession store.
+    """
+    _, accession_store, submission_registry = build_submission_registry(
+        config=config_sub_fixture, event_fixture=file_system_event_fixture
+    )
+    predecessor = submit_completed(submission_registry)
+    _, year, random_block, _ = predecessor.split(".")
+    (predecessor_block,) = accession_store.get_dataset_random_blocks(
+        year=year, study_random_block=random_block
+    )
+    content = reusing_files_of(predecessor)
+    content["files"].append(
+        {
+            "alias": "test_sample_02_R1",
+            "filename": "test_sample_02_R1.fastq",
+            "dataset": "test_dataset",
+        }
+    )
+
+    successor = submit_successor(
+        submission_registry, predecessor=predecessor, content=content
+    )
+
+    successor_block = successor.accession_map["datasets"]["test_dataset"].rsplit(
+        ".", 1
+    )[1]
+    assert successor_block != predecessor_block
+    assert accession_store.get_dataset_random_blocks(
+        year=year, study_random_block=random_block
+    ) == {predecessor_block, successor_block}
+
+
 def test_supersede_refused_writes_nothing(
     config_sub_fixture: SubmissionConfig,  # noqa: F811
     file_system_event_fixture: FileSystemEventFixture,  # noqa: F811
@@ -514,9 +660,11 @@ def test_supersede_rerun_keeps_pid_and_supersedes(
     file_system_event_fixture: FileSystemEventFixture,  # noqa: F811
 ):
     """A superseding submission that crashed before completing can be filled again,
-    with or without the superseded studies, and keeps its PID and its supersedes.
+    with or without the superseded studies. It keeps its study PID, while its
+    datasets are accessioned again, since the content may have changed; the earlier
+    dataset blocks stay registered in the accession store.
     """
-    submission_store, _, submission_registry = build_submission_registry(
+    submission_store, accession_store, submission_registry = build_submission_registry(
         config=config_sub_fixture, event_fixture=file_system_event_fixture
     )
     predecessor = submit_completed(submission_registry)
@@ -542,7 +690,17 @@ def test_supersede_rerun_keeps_pid_and_supersedes(
     )
 
     rerun = submission_store.get_by_id(submission_id)
-    assert rerun.accession_map == first_run.accession_map
+    assert rerun.accession_map["studies"] == first_run.accession_map["studies"]
+    first_dataset_pid = first_run.accession_map["datasets"]["test_dataset"]
+    rerun_dataset_pid = rerun.accession_map["datasets"]["test_dataset"]
+    assert rerun_dataset_pid != first_dataset_pid
+    _, year, study_random_block, _ = predecessor.split(".")
+    assert {
+        first_dataset_pid.rsplit(".", 1)[1],
+        rerun_dataset_pid.rsplit(".", 1)[1],
+    } <= accession_store.get_dataset_random_blocks(
+        year=year, study_random_block=study_random_block
+    )
     assert rerun.supersedes == (predecessor,)
 
 

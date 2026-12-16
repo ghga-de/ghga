@@ -22,11 +22,8 @@ from copy import deepcopy
 import pytest
 
 from hexkit.providers.testing import new_mock_dao_class
-from metldata.governance import (
-    FileGovernance,
-    GovernanceMetadata,
-    resolve_files_governance,
-)
+from metldata.document_index import DocumentIndex
+from metldata.governance import FileGovernance, resolve_files_governance
 from metldata.load.file_governance import (
     delete_stale_governance_records,
     resolve_governance_records,
@@ -41,6 +38,7 @@ from metldata.load.validate import ArtifactResourcesInvalid
 from metldata.model_utils.essentials import (
     ALIAS_SLOT,
     DATA_ACCESS_COMMITTEE_CLASS,
+    GOVERNANCE_CLASSES,
 )
 from metldata.submission_registry.models import Submission
 from tests.fixtures.load.governance import (
@@ -91,10 +89,11 @@ def test_same_governance_offline_and_at_load():
     records = resolve_at_load([load_artifact()])
     offline_governance = resolve_files_governance(
         file_accessions=submitted_file_accessions,
-        metadata=GovernanceMetadata.from_submissions(
+        indexed_documents=DocumentIndex.from_submissions(
             submissions=[submission],
             anchor_points_by_target=SUBMISSION_ANCHOR_POINTS,
             study_class_name=STUDY_CLASS_NAME,
+            class_names=GOVERNANCE_CLASSES,
         ),
     )
 

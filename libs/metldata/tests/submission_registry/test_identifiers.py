@@ -53,10 +53,22 @@ class FakeAccessionRegistry:
             return f"{predecessor_to_continue}.continued"
         return "generated_study_pid"
 
-    def generate_accession(self, *, class_name: str, alias: str, study_pid: str) -> str:
-        """Generate the accession of a resource of the specified class in a study."""
+    def generate_accession(
+        self,
+        *,
+        class_name: str,
+        alias: str,
+        study_pid: str,
+        reused_random_block: str | None = None,
+    ) -> str:
+        """Generate the accession of a resource of the specified class in a study,
+        built from the reused random block if given.
+        """
         if self.is_study_class(class_name):
             return study_pid
+
+        if reused_random_block is not None:
+            return f"{study_pid}.reused_{reused_random_block}"
 
         accession = (
             f"{study_pid}.generated_{class_name.lower()}_accession{self._counter}"

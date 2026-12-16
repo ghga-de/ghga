@@ -1127,7 +1127,8 @@ def test_submit_pending_rerun_after_stop_before_completion(
     example_workdir: Path, monkeypatch: pytest.MonkeyPatch
 ):
     """Test that a run that stopped after storing the metadata but before completing
-    the submission can be repeated, keeping every PID it minted.
+    the submission can be repeated. It keeps the study PID, while the datasets are
+    accessioned again, since the metadata may have changed between the runs.
     """
     submission_id, study_pid = reserve()
 
@@ -1144,7 +1145,12 @@ def test_submit_pending_rerun_after_stop_before_completion(
     submit_reserved(submission_id=submission_id, study_pid=study_pid)
 
     submission = read_submission(submission_id=submission_id)
-    assert submission["accession_map"] == stopped["accession_map"]
+    assert submission["accession_map"]["studies"] == stopped["accession_map"]["studies"]
+    assert set(submission["accession_map"]["datasets"]) == set(
+        stopped["accession_map"]["datasets"]
+    )
+    for alias, dataset_pid in submission["accession_map"]["datasets"].items():
+        assert dataset_pid != stopped["accession_map"]["datasets"][alias]
     assert submission["status_history"][-1]["new_status"] == "completed"
 
 

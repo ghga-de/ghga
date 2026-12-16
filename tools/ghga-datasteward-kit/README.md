@@ -197,7 +197,8 @@ The command refuses, before writing anything:
 - a submission that is not pending, such as one already submitted;
 - metadata that fails validation; the reservation then stays as it was, and the corrected metadata can be submitted to it.
 
-If the command fails after the metadata is stored but before the submission is completed, run it again with the same arguments: it keeps every PID and completes the submission.
+If the command fails after the metadata is stored but before the submission is completed, run it again with the same arguments: it keeps the study PID and completes the submission.
+The datasets get their PIDs anew on every run, since the metadata may have changed in between; a dataset whose files equal those of a dataset in an earlier version of the study gets that dataset's block again.
 A `metadata submit` run that stopped before completing can be finished the same way, with the ID and study PID of its stored submission, where running `metadata submit` again would mint a second study PID.
 Do not run `metadata submit` for a study with a reserved PID, since it mints a second PID for the study; use `submit-pending` with the reserved PID instead.
 `metadata list-pending` shows the ID, study PID and title of every pending submission.

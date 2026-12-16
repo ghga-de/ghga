@@ -114,6 +114,9 @@ The test bed runs the same sequence against a deployment, in `testbed/steps/test
   A study that supersedes a single study with a study PID (`submit --replaces`) continues its lineage: same root, version raised by one, nothing registered in the accession store.
   Any other study gets a new root at `.1`.
 - A dataset gets `{study_pid}.DS.xxx`, unique within its lineage: `xxx` is drawn against the dataset blocks the accession store holds under the study's `XXX`, which every version shares, and saved there.
+  From version 2 on, a dataset whose files equal those of a dataset in an earlier version of the lineage gets that dataset's `xxx` instead (`file_sets.py`, called by `SubmissionRegistry`).
+  Files are compared by reuse chain: the accessions that `reused_accession` links to one physical file, across all submissions in the store.
+  Every upsert accessions the datasets anew and keeps only the study PID, since the content of a pending submission may change between runs.
   The submission's accession map stores the study and dataset PIDs only.
   Which classes are the study and the dataset is set by `study_class_name` and `dataset_class_name` in the config; loading the model checks that it anchors both.
 - Every other entity gets `{study_pid}.{alias}`, which is never stored: the `add_accessions` transformation composes it on every run, from the study PID in the map (`complete_accession_map` in `builtin_transformations/add_accessions/metadata_transform.py`).
@@ -150,7 +153,7 @@ The test bed runs the same sequence against a deployment, in `testbed/steps/test
   It then shows the current title of the submission and asks the data steward to confirm that the metadata belongs there, since no check can tell.
   It then runs `upsert_submission_content` and `complete_submission` as `submit` does: `upsert` refuses a submission that is not pending, and `get_study_pid` keeps the PID whatever its alias, so the map files it under the real study alias and the dataset PIDs derive from it.
   The title and description replace the internal name through `update_submission_header`, only once the metadata has passed validation.
-  A pending submission that already has content is accepted too, so a run that stopped before completing can be repeated, keeping its PIDs; this also finishes a `metadata submit` run that stopped before completing, which a second `submit` would accession anew.
+  A pending submission that already has content is accepted too, so a run that stopped before completing can be repeated, keeping its study PID while its datasets are accessioned anew; this also finishes a `metadata submit` run that stopped before completing, which a second `submit` would give a second study PID.
   `list-pending` prints every pending submission with its study PID, ID and title, through the registry's `get_pending_submissions`, so a reservation or a stopped run can be found again.
   The commands live in dskit (`ghga_datasteward_kit/study_pid_reservation.py` and `submit_pending.py`) and only chain `SubmissionRegistry` steps; the PID keeps the year of its reservation.
   There is still no accession stability *across* submissions. → [changed by the feature](../epics/epic-0093-giraffe.md).
