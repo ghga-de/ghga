@@ -760,6 +760,14 @@
               "type": "object",
               "additionalProperties": true,
               "properties": {
+                "partitions": {
+                  "type": "number",
+                  "default": 3
+                },
+                "replicas": {
+                  "type": "number",
+                  "default": 3
+                },
                 "config": {
                   "type": "object",
                   "additionalProperties": true,
