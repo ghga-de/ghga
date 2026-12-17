@@ -21,6 +21,20 @@ Feature: 203 Upload Completed
       | primary   | DS_A    | STUDY_A |
       | secondary | DS_B    | STUDY_B |
 
+  @kubectl
+  Scenario Outline: Cleanup keeps the objects of files not yet archived
+
+    When "Data Steward" retrieves the list of files uploaded to the box for "<storage>" storage
+    Then all files uploaded to "<storage>" are "interrogated"
+
+    When DHFS cleans up "<storage>" storage
+    Then all files uploaded to "<storage>" are still in the "staging" bucket
+
+    Examples:
+      | storage   |
+      | primary   |
+      | secondary |
+
   Scenario Outline: Archiving the files
 
     When "Data Steward" retrieves the research data upload boxes for "<storage>" storage
@@ -35,6 +49,18 @@ Feature: 203 Upload Completed
     When "Data Steward" retrieves the research data upload boxes for "<storage>" storage
     Then the research data upload box state is "archived"
     And the "<storage>" upload box is no longer in the priority list
+
+    Examples:
+      | storage   |
+      | primary   |
+      | secondary |
+
+  @kubectl
+  Scenario Outline: Cleanup removes the objects of archived files
+
+    Given FIS holds all files uploaded to "<storage>" as archived
+    When DHFS cleans up "<storage>" storage
+    Then all files uploaded to "<storage>" are gone from the "staging" bucket
 
     Examples:
       | storage   |

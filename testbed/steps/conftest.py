@@ -43,6 +43,7 @@ from fixtures import (  # noqa: RUF100
     auth_fixture,
     config_fixture,
     connector_fixture,
+    dhfs_fixture,
     dsk_fixture,
     file_fixture,
     http_fixture,

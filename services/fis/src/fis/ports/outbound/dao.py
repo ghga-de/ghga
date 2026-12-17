@@ -17,6 +17,7 @@
 from fis.core.models import (
     FileUnderInterrogation,
     InterrogationReport,
+    ObjectLedgerRecord,
     UploadBoxPriority,
 )
 from hexkit.protocols.dao import (  # noqa: F401
@@ -30,4 +31,5 @@ from hexkit.protocols.dao import (  # noqa: F401
 # port described by a type alias:
 FileDao = Dao[FileUnderInterrogation]
 InterrogationReportDao = Dao[InterrogationReport]
+ObjectLedgerDao = Dao[ObjectLedgerRecord]
 UploadBoxPriorityDao = Dao[UploadBoxPriority]
