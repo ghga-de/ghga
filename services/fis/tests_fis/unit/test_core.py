@@ -350,23 +350,27 @@ async def test_object_kept_after_failure_report(rig: JointRig):
 
 async def test_cross_hub_get_removable_object_ids(rig: JointRig):
     """Test that a Data Hub learns nothing about another Data Hub's objects."""
+    # Store a cancelled file of the second Data Hub with one recorded object
     file = create_file_under_interrogation(HUB2)
-    file.can_remove = True
+    file.state = "cancelled"
     await rig.file_dao.insert(file)
+    object_id = await store_object(rig, file_id=file.id, storage_alias=HUB2)
 
-    for storage_alias, expected in [(HUB1, []), (HUB2, [file.object_id])]:
+    # Only the second Data Hub may remove the object
+    for storage_alias, expected in [(HUB1, []), (HUB2, [object_id])]:
         removable = await rig.interrogation_handler.get_removable_object_ids(
-            storage_alias=storage_alias, object_ids=[file.object_id]
+            storage_alias=storage_alias, object_ids=[object_id]
         )
         assert removable == expected
 
     # Verify that a file of another Data Hub with the same object ID changes nothing
     same_object_file = create_file_under_interrogation(HUB1)
-    same_object_file.object_id = file.object_id
+    same_object_file.object_id = object_id
+    same_object_file.state = "cancelled"
     await rig.file_dao.insert(same_object_file)
-    for storage_alias, expected in [(HUB1, []), (HUB2, [file.object_id])]:
+    for storage_alias, expected in [(HUB1, []), (HUB2, [object_id])]:
         removable = await rig.interrogation_handler.get_removable_object_ids(
-            storage_alias=storage_alias, object_ids=[file.object_id]
+            storage_alias=storage_alias, object_ids=[object_id]
         )
         assert removable == expected
 
