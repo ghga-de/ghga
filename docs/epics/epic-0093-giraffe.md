@@ -270,6 +270,7 @@ Removing or reassigning characters is not, as that can invalidate PIDs already m
 **Land in this order.**
 One-study enforcement and the first part of the PID scheme are on `dev` already (#455): a new root at `V = 1`, with dataset blocks unique within the study.
 The rest collects on `dev_edlc` in this order: version continuation and declared replacement on `submit` (#623); dataset blocks unique within the lineage; the reuse accession together with the file-set match; then declared replacement end to end, together with the portal's "updated version available" hint.
+`dev_edlc` is merged into `dev` only once all of these are done.
 The DINS retain-instead-of-consume fix is independent of all of these and can land at any point.
 The monorepo builds on `reused_accession` before the published metadata model has it, so data stewards and submitters meet the slot only once reuse works.
 Adding the slot to a model moves the artifact payloads and the test bed's expected artifacts with it.
