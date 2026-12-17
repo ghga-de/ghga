@@ -32,7 +32,7 @@ exports:
 
     # Merged onto every rendered resource's metadata - Deployment, CronJob, Job,
     # Service, HPA, DestinationRule, HTTPRoute, Probe, ConfigMap, ServiceAccount,
-    # NetworkPolicy, AuthorizationPolicy, KafkaUser. There is deliberately no separate, narrower
+    # NetworkPolicy, AuthorizationPolicy, KafkaUser, KafkaTopic. There is deliberately no separate, narrower
     # per-workload-only labels/annotations value: Service is the one resource that
     # regularly needs its own (LB/ingress-controller annotations, scrape labels,
     # ...), and that's what service.labels/service.annotations below are for: for
@@ -219,6 +219,11 @@ exports:
       clusterName: kafka
       clusterNamespace: strimzi
       caCertSecretName: kafka-cluster-ca-cert
+
+    kafkaTopic:
+      enabled: false
+      clusterName: kafka
+      clusterNamespace: strimzi
 
     mongodb:
       dbName: ""

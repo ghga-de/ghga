@@ -703,7 +703,7 @@
     },
     "_topics": {
       "type": "object",
-      "description": "Kafka topics this chart owns; shape is {<key>: {topic: {name, value}, type: {name, value}, types: [...]}} - see kafkaTopicsParameters/kafkaUser below for how each field is consumed",
+      "description": "Kafka topics this chart owns; shape is {<key>: {topic: {name, value}, type: {name, value}, types: [...], kafkaUser: {...}, kafkaTopic: {partitions, replicas, config}}} - see kafkaTopicsParameters/kafkaUser/kafkaTopic below for how each field is consumed",
       "additionalProperties": true,
       "properties": {
         "authEvents": {
@@ -987,6 +987,25 @@
           "type": "string",
           "description": "Secret holding the Kafka cluster's CA cert, mounted alongside the user's own TLS secret",
           "default": "kafka-cluster-ca-cert"
+        }
+      }
+    },
+    "kafkaTopic": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Render a Strimzi KafkaTopic for each _topics entry with a kafkaTopic block (partitions, replicas, config); enable it on only one release per topic, since two releases cannot own the same resource",
+          "default": false
+        },
+        "clusterName": {
+          "type": "string",
+          "default": "kafka"
+        },
+        "clusterNamespace": {
+          "type": "string",
+          "default": "strimzi"
         }
       }
     },
@@ -2458,7 +2477,7 @@
     },
     "strimziApiVersion": {
       "type": "string",
-      "description": "apiVersion used for the rendered Strimzi KafkaUser resource",
+      "description": "apiVersion used for the rendered Strimzi KafkaUser and KafkaTopic resources",
       "default": "kafka.strimzi.io/v1"
     }
   }

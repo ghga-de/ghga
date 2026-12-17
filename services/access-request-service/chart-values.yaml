@@ -64,6 +64,14 @@ _topics:
     kafkaUser:
       operations:
       - Write
+    # The events carry the codes in plaintext, so they must not outlive their use.
+    # The broker default compacts, which ignores retention.ms and keeps the newest
+    # code per key for good, hence the delete policy.
+    kafkaTopic:
+      config:
+        cleanup.policy: delete
+        retention.ms: 3600000
+        segment.ms: 3600000
 
   datasetChangeEvent:
     # as consumer

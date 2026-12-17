@@ -620,3 +620,20 @@ def test_otel_excluded_urls_match_only_the_probes(rendered_chart):
     assert excluded.search("http://10.0.0.5:8080/health")
     assert not excluded.search("http://auth-adapter:8080/api/fis/health")
     assert not excluded.search("http://ucs:8080/health/details")
+
+
+def test_kafka_topic(rendered_chart):
+    """KafkaTopic renders only when enabled, and only for topics with a spec."""
+    assert "KafkaTopic" not in rendered_chart(
+        "kafka_topic.yaml", "kafka_topic_off.yaml"
+    )
+    topic = rendered_chart("kafka_topic.yaml")["KafkaTopic"]
+    assert topic["metadata"]["name"] == "staging-email-codes"
+    assert topic["metadata"]["namespace"] == "strimzi"
+    assert topic["metadata"]["labels"]["strimzi.io/cluster"] == "kafka"
+    assert topic["metadata"]["annotations"]["helm.sh/resource-policy"] == "keep"
+    assert topic["spec"] == {
+        "topicName": "staging-email_codes",
+        "partitions": 3,
+        "config": {"cleanup.policy": "delete", "retention.ms": 3600000},
+    }

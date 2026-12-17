@@ -215,6 +215,10 @@ kafkaUser:
   clusterName: kafka
   clusterNamespace: strimzi
   caCertSecretName: kafka-cluster-ca-cert
+kafkaTopic:
+  enabled: false
+  clusterName: kafka
+  clusterNamespace: strimzi
 mongodb:
   dbName: registry
 apiBasePath: /rs/

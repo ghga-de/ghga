@@ -191,6 +191,9 @@ With `kafkaUser.enabled`, the chart sets these fields to the values in the last 
 | `kafkaUser.clusterName` |  | `"kafka"` |
 | `kafkaUser.clusterNamespace` |  | `"strimzi"` |
 | `kafkaUser.caCertSecretName` | Secret holding the Kafka cluster's CA cert, mounted alongside the user's own TLS secret | `"kafka-cluster-ca-cert"` |
+| `kafkaTopic.enabled` | Render a Strimzi KafkaTopic for each _topics entry with a kafkaTopic block (partitions, replicas, config); enable it on only one release per topic, since two releases cannot own the same resource | `false` |
+| `kafkaTopic.clusterName` |  | `"kafka"` |
+| `kafkaTopic.clusterNamespace` |  | `"strimzi"` |
 | `mongodb.dbName` | Database name; combined with dbNamePrefix and injected into config.yaml as db_name. NOTE: mongodb.dbName is the fallback used when the top-level dbName (set per-member, not defaulted here) is empty | `"access-request"` |
 | `apiBasePath` | Public API path prefix; combined with apiBasePathPrefix (set by an aliasing umbrella) and injected into config.yaml as api_root_path | `"/ars/"` |
 | `serviceName` | Logical service name; combined with serviceNamePrefix and injected into config.yaml as service_name | `"ars-consumer"` |
@@ -223,4 +226,4 @@ With `kafkaUser.enabled`, the chart sets these fields to the values in the last 
 | `authorizationPolicy.extraRules` | Raw Istio rules added as they are, such as the ingress gateway; each needs from unless it sets allowAnySource: true. Templated | `[]` |
 | `networkPolicy.enabled` | Render a NetworkPolicy restricting ingress traffic to the pod | `false` |
 | `networkPolicy.ingress` | Only allow traffic from namespaces labeled `ghga-ingress: allow`, on the Service's own ports | `[{"from": [{"namespaceSelector": {"matchLabels": {"ghga-ingress": "allow"}}}]}]` |
-| `strimziApiVersion` | apiVersion used for the rendered Strimzi KafkaUser resource | `"kafka.strimzi.io/v1"` |
+| `strimziApiVersion` | apiVersion used for the rendered Strimzi KafkaUser and KafkaTopic resources | `"kafka.strimzi.io/v1"` |
