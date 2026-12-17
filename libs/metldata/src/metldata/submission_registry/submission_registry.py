@@ -51,7 +51,7 @@ from metldata.submission_registry.supersede import (
     PredecessorNotFoundError,
     PredecessorSupersededByPendingError,
     SupersedeIndex,
-    check_predecessor_to_continue,
+    settle_predecessors,
 )
 
 # a Submission is a SubmissionHeader too, so a header argument may carry the other
@@ -422,6 +422,17 @@ class SubmissionRegistry:
         self._metadata_validator.check_aliases_are_ascii(content)
         self._metadata_validator.check_alias_uniqueness(content)
 
+        # the stored submission is left out, so that it does not count as superseding
+        # its own predecessors
+        predecessors = settle_predecessors(
+            submission=submission,
+            supersedes=supersedes,
+            predecessor_to_continue=predecessor_to_continue,
+            read_supersede_index=lambda: self._read_supersede_index(
+                excluded_submission_id=submission_id
+            ),
+        )
+
         # A file of new content is the same as another file only through a reused
         # accession. Without one, there is nothing to check and no dataset block to
         # reuse, so the other submissions are not read.
@@ -445,23 +456,8 @@ class SubmissionRegistry:
                     study_pid=held_study_pid,
                 )
 
-        supersedes = submission.supersedes if supersedes is None else tuple(supersedes)
-
-        # the store is read only for a submission that supersedes studies, since
-        # only then are there predecessors to check and a continued PID to look up
-        supersede_index = None
-        if supersedes:
-            supersede_index = self._read_supersede_index(
-                excluded_submission_id=submission_id
-            )
-            supersede_index.validate_predecessors(supersedes)
-
-        if predecessor_to_continue is not None:
-            check_predecessor_to_continue(
-                predecessors=supersedes, predecessor_to_continue=predecessor_to_continue
-            )
-
-        # settled first, since its lineage decides which dataset blocks are reused
+        # settled after the checks, since a new root is minted here; its lineage
+        # decides which dataset blocks are reused
         study_pid = get_study_pid(
             content=content,
             accession_map=submission.accession_map,
@@ -489,8 +485,8 @@ class SubmissionRegistry:
         # the submission store is the source of truth for the study PIDs, and a
         # continued PID is registered nowhere else, while a new root is kept unique
         # by the accession store
-        if supersede_index is not None and (
-            holder := supersede_index.submissions_by_study.get(study_pid)
+        if predecessors.supersede_index is not None and (
+            holder := predecessors.supersede_index.submissions_by_study.get(study_pid)
         ):
             raise self.StudyPidInUseError(study_pid=study_pid, submission_id=holder.id)
 
@@ -498,7 +494,7 @@ class SubmissionRegistry:
             update={
                 "content": content,
                 "accession_map": updated_accession_map,
-                "supersedes": supersedes,
+                "supersedes": predecessors.supersedes,
             }
         )
         self._submission_store.update_existing(submission=updated_submission)
