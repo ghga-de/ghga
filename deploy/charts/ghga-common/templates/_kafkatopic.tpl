@@ -13,7 +13,7 @@ apiVersion: {{ $.Values.strimziApiVersion }}
 kind: KafkaTopic
 metadata:
   labels:
-    strimzi.io/cluster: {{ $.Values.kafkaTopic.clusterName }}
+    strimzi.io/cluster: {{ $.Values.kafkaCluster.name }}
     {{- if $.Values.commonLabels }}
     {{- include "common.tplvalues.render" ( dict "value" $.Values.commonLabels "context" $ ) | nindent 4 }}
     {{- end }}
@@ -23,7 +23,7 @@ metadata:
     {{- include "common.tplvalues.render" ( dict "value" $.Values.commonAnnotations "context" $ ) | nindent 4 }}
     {{- end }}
   name: {{ $topicName | lower | replace "_" "-" | replace "." "-" | trunc 63 | trimSuffix "-" }}
-  namespace: {{ $.Values.kafkaTopic.clusterNamespace }}
+  namespace: {{ $.Values.kafkaCluster.namespace }}
 spec:
   topicName: {{ $topicName }}
   {{- with .partitions }}

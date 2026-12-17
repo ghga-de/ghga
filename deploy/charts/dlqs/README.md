@@ -166,13 +166,11 @@ With `kafkaUser.enabled`, the chart sets these fields to the values in the last 
 | `autoscaling.metrics` | Extra raw HPA metric entries appended after CPU/memory | `[]` |
 | `topicPrefix` | Prefix prepended to every Kafka topic name this chart renders/references | `""` |
 | `kafkaTopicsParameters` | Fold `_topics`/`_consumerGroup` into the rendered config.yaml as service config parameters (topic name/type env vars); set false to render topics for KafkaUser ACLs only, without also injecting them as config | `true` |
+| `kafkaCluster.name` | Name of the Strimzi Kafka cluster, set as the strimzi.io/cluster label | `"kafka"` |
+| `kafkaCluster.namespace` | Namespace the Strimzi cluster runs in, where the KafkaUser and KafkaTopic resources go | `"strimzi"` |
+| `kafkaCluster.caCertSecretName` | Secret holding the Kafka cluster's CA cert, mounted alongside the user's own TLS secret | `"kafka-cluster-ca-cert"` |
 | `kafkaUser.enabled` | Render a Strimzi KafkaUser (TLS cert + ACLs from _topics/_consumerGroup) | `false` |
-| `kafkaUser.clusterName` |  | `"kafka"` |
-| `kafkaUser.clusterNamespace` |  | `"strimzi"` |
-| `kafkaUser.caCertSecretName` | Secret holding the Kafka cluster's CA cert, mounted alongside the user's own TLS secret | `"kafka-cluster-ca-cert"` |
 | `kafkaTopic.enabled` | Render a Strimzi KafkaTopic for each _topics entry with a kafkaTopic block (partitions, replicas, config); enable it on only one release per topic, since two releases cannot own the same resource | `false` |
-| `kafkaTopic.clusterName` |  | `"kafka"` |
-| `kafkaTopic.clusterNamespace` |  | `"strimzi"` |
 | `mongodb.dbName` | Database name; combined with dbNamePrefix and injected into config.yaml as db_name. NOTE: mongodb.dbName is the fallback used when the top-level dbName (set per-member, not defaulted here) is empty | `"dlqs"` |
 | `apiBasePath` | Public API path prefix; combined with apiBasePathPrefix (set by an aliasing umbrella) and injected into config.yaml as api_root_path | `"/dlqs/"` |
 | `serviceName` | Logical service name; combined with serviceNamePrefix and injected into config.yaml as service_name | `"dlqs"` |

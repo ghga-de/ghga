@@ -141,15 +141,14 @@ _consumerGroup:
     patternType: literal
     type: group
 kafkaTopicsParameters: false
+kafkaCluster:
+  name: kafka
+  namespace: strimzi
+  caCertSecretName: kafka-cluster-ca-cert
 kafkaUser:
   enabled: false
-  clusterName: kafka
-  clusterNamespace: strimzi
-  caCertSecretName: kafka-cluster-ca-cert
 kafkaTopic:
   enabled: false
-  clusterName: kafka
-  clusterNamespace: strimzi
 mongodb:
   dbName: ""
 apiBasePath: /sms/

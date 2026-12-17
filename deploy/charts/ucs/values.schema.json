@@ -1082,6 +1082,28 @@
       "description": "Fold `_topics`/`_consumerGroup` into the rendered config.yaml as service config parameters (topic name/type env vars); set false to render topics for KafkaUser ACLs only, without also injecting them as config",
       "default": true
     },
+    "kafkaCluster": {
+      "type": "object",
+      "description": "The Strimzi Kafka cluster the KafkaUser and KafkaTopic resources belong to",
+      "additionalProperties": true,
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Name of the Strimzi Kafka cluster, set as the strimzi.io/cluster label",
+          "default": "kafka"
+        },
+        "namespace": {
+          "type": "string",
+          "description": "Namespace the Strimzi cluster runs in, where the KafkaUser and KafkaTopic resources go",
+          "default": "strimzi"
+        },
+        "caCertSecretName": {
+          "type": "string",
+          "description": "Secret holding the Kafka cluster's CA cert, mounted alongside the user's own TLS secret",
+          "default": "kafka-cluster-ca-cert"
+        }
+      }
+    },
     "kafkaUser": {
       "type": "object",
       "additionalProperties": true,
@@ -1090,19 +1112,6 @@
           "type": "boolean",
           "description": "Render a Strimzi KafkaUser (TLS cert + ACLs from _topics/_consumerGroup)",
           "default": false
-        },
-        "clusterName": {
-          "type": "string",
-          "default": "kafka"
-        },
-        "clusterNamespace": {
-          "type": "string",
-          "default": "strimzi"
-        },
-        "caCertSecretName": {
-          "type": "string",
-          "description": "Secret holding the Kafka cluster's CA cert, mounted alongside the user's own TLS secret",
-          "default": "kafka-cluster-ca-cert"
         }
       }
     },
@@ -1114,14 +1123,6 @@
           "type": "boolean",
           "description": "Render a Strimzi KafkaTopic for each _topics entry with a kafkaTopic block (partitions, replicas, config); enable it on only one release per topic, since two releases cannot own the same resource",
           "default": false
-        },
-        "clusterName": {
-          "type": "string",
-          "default": "kafka"
-        },
-        "clusterNamespace": {
-          "type": "string",
-          "default": "strimzi"
         }
       }
     },

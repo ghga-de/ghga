@@ -19,7 +19,7 @@ Your release is named {{ .Release.Name }}.
     $ helm upgrade --install reflector emberstack/reflector
 {{- end }}
 
-{{- if empty (lookup "v1" "Secret" .Values.kafkaUser.caCertSecretName .Release.Namespace) }}
+{{- if empty (lookup "v1" "Secret" .Values.kafkaCluster.caCertSecretName .Release.Namespace) }}
 
 Could not find Kafka cluster ca certificate secret in release namespace.
 
