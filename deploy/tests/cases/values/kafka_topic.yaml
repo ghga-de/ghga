@@ -1,0 +1,19 @@
+kafkaTopic:
+  enabled: true
+
+topicPrefix: staging
+
+_topics:
+  plain:
+    topic:
+      name: plain_topic
+      value: auto-created
+  codes:
+    topic:
+      name: code_topic
+      value: email_codes
+    kafkaTopic:
+      partitions: 3
+      config:
+        cleanup.policy: delete
+        retention.ms: 3600000

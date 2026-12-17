@@ -198,11 +198,14 @@ _consumerGroup:
     patternType: literal
     type: group
 kafkaTopicsParameters: true
+kafkaCluster:
+  name: kafka
+  namespace: strimzi
+  caCertSecretName: kafka-cluster-ca-cert
 kafkaUser:
   enabled: false
-  clusterName: kafka
-  clusterNamespace: strimzi
-  caCertSecretName: kafka-cluster-ca-cert
+kafkaTopic:
+  enabled: false
 mongodb:
   dbName: upload-controller
 apiBasePath: /ucs/

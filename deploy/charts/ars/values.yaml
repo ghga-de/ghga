@@ -159,6 +159,11 @@ _topics:
     kafkaUser:
       operations:
       - Write
+    kafkaTopic:
+      config:
+        cleanup.policy: delete
+        retention.ms: 3600000
+        segment.ms: 3600000
   datasetChangeEvent:
     topic:
       name: dataset_change_topic
@@ -192,11 +197,14 @@ _consumerGroup:
     patternType: literal
     type: group
 kafkaTopicsParameters: true
+kafkaCluster:
+  name: kafka
+  namespace: strimzi
+  caCertSecretName: kafka-cluster-ca-cert
 kafkaUser:
   enabled: false
-  clusterName: kafka
-  clusterNamespace: strimzi
-  caCertSecretName: kafka-cluster-ca-cert
+kafkaTopic:
+  enabled: false
 mongodb:
   dbName: access-request
 apiBasePath: /ars/
