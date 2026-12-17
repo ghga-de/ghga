@@ -25,7 +25,7 @@ accepting that **aliases differing only in case or punctuation must be renamed, 
 
 ### Context
 
-The [giraffe epic](../epics/epic-0093-giraffe.md) gives a study the PID `GHGA.YY.XXX.V`, a dataset `{study_pid}.DS.xxx`, and every other entity `{study_pid}.{alias}`.
+The [giraffe epic](../epics/epic-0093-giraffe.md) gives a study the PID `GHGA.YY.XXX.V`, a dataset `{study_pid}.DS.ZZZ`, and every other entity `{study_pid}.{alias}`.
 The alias comes from the steward's spreadsheet and is free text.
 Taken as it is, `reads.bam` would add a further dot-separated block, so its accession reads like a dataset PID, and a space or `/` breaks URLs and file names.
 WPS, ARS and auth-service validate accessions by pattern, with the types in `ghga_service_commons.utils.accessions`, so the form has to be fixed.
