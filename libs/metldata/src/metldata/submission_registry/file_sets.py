@@ -167,29 +167,42 @@ def check_no_reuse_of_own_study(
     document_index: int,
     study_pid: str,
 ) -> None:
-    """Check that no file of one document reuses a file of its own study.
+    """Check that no file of one document reuses a file of its own study, directly
+    or through the reuse chain of another study's file.
 
-    The document is indexed before its files have accessions, so a file reusing a
-    file of its own study links to nothing, and `check_files_in_one_dataset` cannot
-    see that both are one file. A file can name its own study only when the study
-    PID is known in advance, for a reserved PID or a repeated run.
+    The document is indexed before its files have accessions, so the reuse chain of
+    a file's reused accession is built from the other submissions alone. An
+    accession of the own study in it can only mean that the file leads back to a
+    file of its own study, which `check_files_in_one_dataset` cannot see, since that
+    file has no accession yet. A file can name its own study only when the study PID
+    is known in advance, for a reserved PID or a repeated run.
 
     Raises:
         MetadataValidationError: naming each file that reuses a file of its own
-            study.
+            study, and the accession of that study it leads to.
     """
     errors = []
     for file_class_name in indexed_documents.file_class_names:
         for file in indexed_documents.resources(
             document_index=document_index, class_name=file_class_name
         ):
-            reused_accession = file.content.get(REUSED_ACCESSION_SLOT) or ""
-            if belongs_to_study(reused_accession, study_pid):
+            reused_accession = file.content.get(REUSED_ACCESSION_SLOT)
+            if not reused_accession:
+                continue
+            own_accessions = sorted(
+                accession
+                for accession in indexed_documents.reuse_chain(
+                    accession=reused_accession
+                )
+                if belongs_to_study(accession, study_pid)
+            )
+            if own_accessions:
                 errors.append(
                     (
-                        f"the file '{file.identifier}' reuses a file of its own study"
-                        + f" '{study_pid}', while a file may only reuse a file of"
-                        + " another study",
+                        f"the file '{file.identifier}' reuses the file"
+                        + f" '{own_accessions[0]}' of its own study '{study_pid}',"
+                        + " directly or through another study's file, while a file"
+                        + " may only reuse a file of another study",
                         REUSED_ACCESSION_SLOT,
                         reused_accession,
                     )

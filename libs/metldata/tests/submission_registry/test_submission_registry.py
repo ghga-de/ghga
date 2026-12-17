@@ -1074,6 +1074,59 @@ def test_reuse_of_own_study_refused_before_minting(
     )
 
 
+@pytest.mark.parametrize(
+    "reusing_file, in_two_datasets",
+    [("second", True), ("second", False), ("first", False)],
+    ids=["other_file_two_datasets", "other_file_one_dataset", "itself"],
+)
+def test_rerun_refuses_reuse_of_own_file_through_another_study(
+    reusing_file: str,
+    in_two_datasets: bool,
+    config_sub_fixture: SubmissionConfig,  # noqa: F811
+    file_system_event_fixture: FileSystemEventFixture,  # noqa: F811
+):
+    """A rerun of a stopped submission is refused, before anything is minted or
+    written, when a file reuses a file of another study that reuses the rerun's
+    first file. The reusing file is then the first file itself, or the same
+    physical file in the same or another dataset.
+    """
+    submission_store, _, submission_registry = build_submission_registry(
+        config=config_sub_fixture, event_fixture=file_system_event_fixture
+    )
+    content = copy.deepcopy(VALID_MINIMAL_METADATA_WITH_STUDY_EXAMPLES[0])
+    submission_id = submission_registry.init_submission(
+        header=models.SubmissionHeader(title="stopped")
+    )
+    submission_registry.upsert_submission_content(
+        submission_id=submission_id, content=content
+    )
+    submission_before = submission_store.get_by_id(submission_id)
+    (own_study_pid,) = submission_before.accession_map["studies"].values()
+    # each file of the other study reuses the file with its alias in the stopped run
+    reusing_study = submit_completed(
+        submission_registry, content=reusing_files_of(own_study_pid)
+    )
+    accession_store_before = config_sub_fixture.accession_store_path.read_bytes()
+    first_file, second_file = content["files"]
+    file = first_file if reusing_file == "first" else second_file
+    file["reused_accession"] = f"{reusing_study}.{normalize_alias(first_file['alias'])}"
+    if in_two_datasets:
+        content["datasets"].append(
+            {"alias": "test_dataset_2", "data_access_policy": "test_dap"}
+        )
+        file["dataset"] = "test_dataset_2"
+
+    with pytest.raises(SubmissionRegistry.ValidationError, match="its own study"):
+        submission_registry.upsert_submission_content(
+            submission_id=submission_id, content=content
+        )
+
+    assert submission_store.get_by_id(submission_id) == submission_before
+    assert (
+        config_sub_fixture.accession_store_path.read_bytes() == accession_store_before
+    )
+
+
 def test_continuing_refuses_a_study_pid_held_already(
     config_sub_fixture: SubmissionConfig,  # noqa: F811
     file_system_event_fixture: FileSystemEventFixture,  # noqa: F811
