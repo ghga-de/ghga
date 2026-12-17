@@ -600,7 +600,7 @@ Feature files referencing the two studies and needing review: `202_upload_comple
 - **A study is replaced at most once** — metldata, on both declaration paths; keeps the successor chain single-valued.
 - **The successor relation is acyclic** — metldata walking the chain in the submission store on either declaration path, with the loader rejecting a cycle-closing declaration and the successor endpoint bounded by a hop limit, so a cycle reaching the ancestry collection cannot hang the resolver.
 - **`accession -> file` single-valued and immutable once bound** — RS `FileController.map_accessions_to_file_ids`; only `file -> accession` becomes many.
-- **Legacy PIDs stay valid forever** — never rewritten, never assumed parseable into root and version.
+- **Legacy accessions stay valid forever** — never rewritten, never assumed parseable into root and version.
 - **Superseded artifacts stay resolvable by URL after leaving search** — the loader hides them from the index without deleting the artifacts.
 - **Re-load and re-declare are idempotent** — consumers already tolerate missing targets.
 
