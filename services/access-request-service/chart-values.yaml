@@ -68,9 +68,6 @@ _topics:
     # The broker default compacts, which ignores retention.ms and keeps the newest
     # code per key for good, hence the delete policy.
     kafkaTopic:
-      # The broker defaults, as the hub sets them
-      partitions: 3
-      replicas: 3
       config:
         cleanup.policy: delete
         retention.ms: 3600000
