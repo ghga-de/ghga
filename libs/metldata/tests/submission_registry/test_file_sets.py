@@ -27,6 +27,7 @@ from metldata.model_utils.metadata_validator import MetadataValidationError
 from metldata.submission_registry.file_sets import (
     DatasetRandomBlockConflictError,
     check_files_in_one_dataset,
+    check_no_reuse_of_own_study,
     match_dataset_blocks,
     resolve_file_sets,
 )
@@ -42,7 +43,6 @@ ANCHOR_POINTS = {
         "ResearchDataFile": "research_data_files",
     }.items()
 }
-FILE_CLASS_NAMES = ["ResearchDataFile"]
 STUDY_ALIAS = "test_study"
 
 
@@ -101,7 +101,6 @@ def match(
         ),
         new_document_index=len(submissions) - 1,
         lineage_document_indices=range(len(lineage)),
-        file_class_names=FILE_CLASS_NAMES,
         dataset_class_name=DATASET_CLASS,
     )
 
@@ -179,7 +178,6 @@ def test_no_match_with_a_new_file():
     assert resolve_file_sets(
         indexed_documents=indexed_documents,
         document_index=1,
-        file_class_names=FILE_CLASS_NAMES,
         dataset_class_name=DATASET_CLASS,
     ) == {"ds_x": None}
 
@@ -247,13 +245,13 @@ def check(*, new: Submission) -> None:
             class_names=[DATASET_CLASS],
         ),
         document_index=len(submissions) - 1,
-        file_class_names=FILE_CLASS_NAMES,
         dataset_class_name=DATASET_CLASS,
     )
 
 
-# R.2's file_a reuses R.1's file_a, so both accessions are one physical file
+# R.1's file_a, named twice
 SAME_FILE_LITERAL = ("GHGA.26.K7Q.1.file_a", "GHGA.26.K7Q.1.file_a")
+# R.1's file_a and R.2's file_a, which reuses it, so both are one physical file
 SAME_FILE_THROUGH_CHAIN = ("GHGA.26.K7Q.1.file_a", "GHGA.26.K7Q.2.file_a")
 
 
@@ -350,6 +348,67 @@ def test_check_passes_different_and_new_files():
     )
 
     check(new=new)
+
+
+def test_check_passes_files_with_an_empty_reused_accession():
+    """Files whose reused accession is empty name no file, so they are new files
+    and the same as no other file, even next to a file that reuses one.
+    """
+    new = make_submission(
+        study_pid=None,
+        dataset_blocks={"ds_x": None, "ds_y": None},
+        files={
+            "file_1": ("ds_x", "GHGA.26.K7Q.1.file_a"),
+            "file_2": ("ds_x", None),
+            "file_3": ("ds_y", None),
+        },
+    )
+    assert new.content is not None
+    for file in new.content["research_data_files"][1:]:
+        file["reused_accession"] = ""
+
+    check(new=new)
+
+
+def check_own_study(*, new: Submission, study_pid: str) -> None:
+    """Index R.1 and the new submission, and check that no file of the new
+    submission reuses a file of the given study.
+    """
+    submissions = [FIRST_VERSION, new]
+    check_no_reuse_of_own_study(
+        indexed_documents=DocumentIndex.from_submissions(
+            submissions=submissions,
+            anchor_points_by_target=ANCHOR_POINTS,
+            study_class_name="Study",
+            class_names=[DATASET_CLASS],
+        ),
+        document_index=len(submissions) - 1,
+        study_pid=study_pid,
+    )
+
+
+def test_check_refuses_reuse_of_own_study():
+    """A file reusing a file of the study the submission holds the PID of is
+    refused, while files reusing another study pass, also one whose PID only
+    starts with the same characters.
+    """
+    new = make_submission(
+        study_pid=None,
+        dataset_blocks={"ds_x": None, "ds_y": None},
+        files={
+            "file_1": ("ds_x", None),
+            "file_2": ("ds_y", "GHGA.26.ABC.1.file_1"),
+            "file_3": ("ds_x", "GHGA.26.K7Q.1.file_a"),
+            "file_4": ("ds_y", "GHGA.26.ABC.10.file_b"),
+        },
+    )
+
+    with pytest.raises(MetadataValidationError) as error:
+        check_own_study(new=new, study_pid="GHGA.26.ABC.1")
+
+    (issue,) = error.value.issues
+    assert issue.value == "GHGA.26.ABC.1.file_1"
+    assert "'file_2'" in issue.message
 
 
 def test_conflicting_blocks_raise():

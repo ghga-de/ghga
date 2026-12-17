@@ -136,6 +136,12 @@ def resolve_file_governance(
     for document_index, file in indexed_documents.find_files(
         file_accession=file_accession, follow_reuse_chain=follow_reuse_chain
     ):
+        # The walk follows one direct reference per step, which is specific to the
+        # relations of the GHGA metadata schema version 2: each file has exactly one
+        # dataset, each dataset exactly one data access policy and each policy
+        # exactly one data access committee, so a link is never empty. If these
+        # relations change, the walk needs reference inference, which belongs to
+        # the transformation step.
         try:
             dataset = indexed_documents.resolve(
                 document_index=document_index,

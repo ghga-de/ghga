@@ -55,12 +55,9 @@ def split_root_and_version(study_pid: str) -> tuple[str, int]:
     return root, int(version)
 
 
-def split_dataset_pid(dataset_pid: str) -> tuple[str, DatasetRandomBlock]:
-    """Return the study PID and the random block of a dataset PID
-    '{study_pid}.DS.XXX'.
-    """
-    study_pid, _, random_block = dataset_pid.rsplit(".", 2)
-    return study_pid, random_block
+def dataset_random_block(dataset_pid: str) -> DatasetRandomBlock:
+    """Return the random block of a dataset PID '{study_pid}.DS.XXX'."""
+    return dataset_pid.rsplit(".", 1)[1]
 
 
 def generate_random_block(alphabet: str, random_block_length: int) -> str:

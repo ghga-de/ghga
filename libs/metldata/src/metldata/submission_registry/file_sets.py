@@ -24,7 +24,7 @@ from collections import defaultdict
 from collections.abc import Iterable, Iterator
 from typing import Any, NamedTuple, TypeAlias
 
-from metldata.accession_registry.accession_registry_utils import split_dataset_pid
+from metldata.accession_registry.accession_registry_utils import dataset_random_block
 from metldata.accession_registry.accession_store import DatasetRandomBlock
 from metldata.document_index import DocumentIndex
 from metldata.model_utils.essentials import FILE_DATASET_SLOT, REUSED_ACCESSION_SLOT
@@ -64,7 +64,6 @@ def _iter_file_chains(
     *,
     indexed_documents: DocumentIndex,
     document_index: int,
-    file_class_names: Iterable[str],
     dataset_class_name: str,
 ) -> Iterator[_FileChain]:
     """Yield each file of one document with its dataset and its reuse chain.
@@ -74,7 +73,7 @@ def _iter_file_chains(
     accession yet. Its reuse chain is then looked up by its `reused_accession`. If
     a file has neither accession, its reuse chain cannot be found.
     """
-    for file_class_name in file_class_names:
+    for file_class_name in indexed_documents.file_class_names:
         for file in indexed_documents.resources(
             document_index=document_index, class_name=file_class_name
         ):
@@ -84,7 +83,10 @@ def _iter_file_chains(
                 slot_name=FILE_DATASET_SLOT,
                 class_name=dataset_class_name,
             )
-            accession = file.accession or file.content.get(REUSED_ACCESSION_SLOT)
+            # an empty reused accession names no file, so it counts as absent
+            accession = (
+                file.accession or file.content.get(REUSED_ACCESSION_SLOT) or None
+            )
             yield _FileChain(
                 identifier=file.identifier,
                 dataset=dataset.identifier,
@@ -98,7 +100,6 @@ def check_files_in_one_dataset(
     *,
     indexed_documents: DocumentIndex,
     document_index: int,
-    file_class_names: Iterable[str],
     dataset_class_name: str,
 ) -> None:
     """Check that the files of one document holding the same physical file are
@@ -120,7 +121,6 @@ def check_files_in_one_dataset(
     for file in _iter_file_chains(
         indexed_documents=indexed_documents,
         document_index=document_index,
-        file_class_names=file_class_names,
         dataset_class_name=dataset_class_name,
     ):
         if file.chain is not None:
@@ -158,11 +158,48 @@ def check_files_in_one_dataset(
     raise_on_errors(sorted(errors))
 
 
+def check_no_reuse_of_own_study(
+    *,
+    indexed_documents: DocumentIndex,
+    document_index: int,
+    study_pid: str,
+) -> None:
+    """Check that no file of one document reuses a file of its own study.
+
+    The document is indexed before its files have accessions, so a file reusing a
+    file of its own study links to nothing, and `check_files_in_one_dataset` cannot
+    see that both are one file. A file can name its own study only when the study
+    PID is known in advance, for a reserved PID or a repeated run.
+
+    Raises:
+        MetadataValidationError: naming each file that reuses a file of its own
+            study.
+    """
+    own_prefix = f"{study_pid}."
+    errors = []
+    for file_class_name in indexed_documents.file_class_names:
+        for file in indexed_documents.resources(
+            document_index=document_index, class_name=file_class_name
+        ):
+            reused_accession = file.content.get(REUSED_ACCESSION_SLOT) or ""
+            if reused_accession.startswith(own_prefix):
+                errors.append(
+                    (
+                        f"the file '{file.identifier}' reuses a file of its own study"
+                        + f" '{study_pid}', while a file may only reuse a file of"
+                        + " another study",
+                        REUSED_ACCESSION_SLOT,
+                        reused_accession,
+                    )
+                )
+
+    raise_on_errors(sorted(errors))
+
+
 def resolve_file_sets(
     *,
     indexed_documents: DocumentIndex,
     document_index: int,
-    file_class_names: Iterable[str],
     dataset_class_name: str,
 ) -> dict[str, ReuseChainSet | None]:
     """Return the ReuseChainSet of each dataset in one document, keyed by the
@@ -180,7 +217,6 @@ def resolve_file_sets(
     for file in _iter_file_chains(
         indexed_documents=indexed_documents,
         document_index=document_index,
-        file_class_names=file_class_names,
         dataset_class_name=dataset_class_name,
     ):
         chains = chains_by_dataset[file.dataset]
@@ -202,7 +238,6 @@ def match_dataset_blocks(
     indexed_documents: DocumentIndex,
     new_document_index: int,
     lineage_document_indices: Iterable[int],
-    file_class_names: Iterable[str],
     dataset_class_name: str,
 ) -> dict[str, DatasetRandomBlock]:
     """Return the random block that each dataset of the new document reuses, keyed
@@ -216,7 +251,6 @@ def match_dataset_blocks(
         DatasetRandomBlockConflictError: If two datasets of the lineage hold the same
             physical files under different random blocks.
     """
-    file_class_names = list(file_class_names)
     block_by_file_set: dict[ReuseChainSet, DatasetRandomBlock] = {}
 
     for document_index in lineage_document_indices:
@@ -229,14 +263,13 @@ def match_dataset_blocks(
         file_sets = resolve_file_sets(
             indexed_documents=indexed_documents,
             document_index=document_index,
-            file_class_names=file_class_names,
             dataset_class_name=dataset_class_name,
         )
         for identifier, file_set in file_sets.items():
             dataset_pid = dataset_pids[identifier]
             if not file_set or dataset_pid is None:
                 continue
-            _, block = split_dataset_pid(dataset_pid)
+            block = dataset_random_block(dataset_pid)
             known_block = block_by_file_set.setdefault(file_set, block)
             if known_block != block:
                 raise DatasetRandomBlockConflictError(blocks={known_block, block})
@@ -244,7 +277,6 @@ def match_dataset_blocks(
     new_file_sets = resolve_file_sets(
         indexed_documents=indexed_documents,
         document_index=new_document_index,
-        file_class_names=file_class_names,
         dataset_class_name=dataset_class_name,
     )
     return {

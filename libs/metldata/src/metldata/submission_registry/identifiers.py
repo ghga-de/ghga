@@ -156,14 +156,9 @@ def get_study_pid(
         MissingStudyError: If the content holds no study.
         AccessionGenerationError: If no study PID can be generated.
     """
-    target_by_anchor_point = invert_anchor_points_by_target(
-        anchor_points_by_target=anchor_points_by_target
-    )
-    for anchor, resources in content.items():
-        class_name = lookup_class_by_anchor_point(
-            root_slot=anchor, target_by_anchor_point=target_by_anchor_point
-        )
-        if not accession_registry.is_study_class(class_name) or not resources:
+    for class_name, anchor_point in anchor_points_by_target.items():
+        anchor = anchor_point.root_slot
+        if not accession_registry.is_study_class(class_name) or not content.get(anchor):
             continue
 
         return lookup_study_pid(
@@ -219,6 +214,8 @@ def generate_accession_map(  # noqa: PLR0913
     """
     if existing_accession_map is None:
         existing_accession_map = {}
+    if reused_dataset_blocks is None:
+        reused_dataset_blocks = {}
 
     params = SubmissionParams(
         accession_registry=accession_registry,
@@ -250,7 +247,7 @@ def generate_accession_map(  # noqa: PLR0913
                 alias=alias,
                 params=params,
                 study_pid=study_pid,
-                reused_dataset_blocks=reused_dataset_blocks or {},
+                reused_dataset_blocks=reused_dataset_blocks,
             )
             for alias in get_aliases_for_resources(
                 resources=resources,

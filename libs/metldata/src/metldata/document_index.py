@@ -107,6 +107,15 @@ class DocumentIndex:
         ]
         self._index_files(documents=documents)
 
+    @property
+    def file_class_names(self) -> list[str]:
+        """The names of the file classes, which are always indexed."""
+        return [
+            class_name
+            for class_name in self._anchor_points_by_target
+            if is_file_class(class_name)
+        ]
+
     @classmethod
     def from_submissions(
         cls,
@@ -258,15 +267,13 @@ class DocumentIndex:
     ) -> IndexedResource:
         """Follow the reference in a resource's slot to the referenced resource of
         the given class.
+
+        Raises:
+            ReferenceResolutionError: if the slot holds no single reference, or the
+                reference names no resource of the class in the same document.
         """
         root_slot = self._anchor_points_by_target[class_name].root_slot
         reference = resource.content.get(slot_name)
-        # The walk follows one direct reference per step, which is specific to the
-        # relations of the GHGA metadata schema version 2: each file has exactly one
-        # dataset, each dataset exactly one data access policy and each policy
-        # exactly one data access committee, so a link is never empty. If these
-        # relations change, the walk needs reference inference, which belongs to
-        # the transformation step.
         if not isinstance(reference, str):
             raise ReferenceResolutionError(
                 root_slot=root_slot,
