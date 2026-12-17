@@ -24,7 +24,10 @@ from collections import defaultdict
 from collections.abc import Iterable, Iterator
 from typing import Any, NamedTuple, TypeAlias
 
-from metldata.accession_registry.accession_registry_utils import dataset_random_block
+from metldata.accession_registry.accession_registry_utils import (
+    belongs_to_study,
+    dataset_random_block,
+)
 from metldata.accession_registry.accession_store import DatasetRandomBlock
 from metldata.document_index import DocumentIndex
 from metldata.model_utils.essentials import FILE_DATASET_SLOT, REUSED_ACCESSION_SLOT
@@ -175,14 +178,13 @@ def check_no_reuse_of_own_study(
         MetadataValidationError: naming each file that reuses a file of its own
             study.
     """
-    own_prefix = f"{study_pid}."
     errors = []
     for file_class_name in indexed_documents.file_class_names:
         for file in indexed_documents.resources(
             document_index=document_index, class_name=file_class_name
         ):
             reused_accession = file.content.get(REUSED_ACCESSION_SLOT) or ""
-            if reused_accession.startswith(own_prefix):
+            if belongs_to_study(reused_accession, study_pid):
                 errors.append(
                     (
                         f"the file '{file.identifier}' reuses a file of its own study"

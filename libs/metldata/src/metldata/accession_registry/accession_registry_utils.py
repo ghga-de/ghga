@@ -55,6 +55,34 @@ def split_root_and_version(study_pid: str) -> tuple[str, int]:
     return root, int(version)
 
 
+def lineage_root(accession: str) -> str | None:
+    """Return the root 'PREFIX.YY.XXX' that every version in the lineage of a study
+    PID shares, or None for a flat accession, which has no lineage.
+    """
+    if not is_study_pid(accession):
+        return None
+    root, _ = split_root_and_version(accession)
+    return root
+
+
+def is_first_version(study_pid: str) -> bool:
+    """Tell whether a study PID is the first version of its lineage, which has no
+    earlier version.
+
+    The caller checks with `is_study_pid` first, since a flat accession has none.
+    """
+    _, version = split_root_and_version(study_pid)
+    return version == 1
+
+
+def belongs_to_study(accession: str, study_pid: str) -> bool:
+    """Tell whether an accession is composed under the given study PID, as the
+    accession '{study_pid}.{alias}' of an entity or the PID '{study_pid}.DS.XXX' of
+    a dataset.
+    """
+    return accession.startswith(f"{study_pid}.")
+
+
 def dataset_random_block(dataset_pid: str) -> DatasetRandomBlock:
     """Return the random block of a dataset PID '{study_pid}.DS.XXX'."""
     return dataset_pid.rsplit(".", 1)[1]

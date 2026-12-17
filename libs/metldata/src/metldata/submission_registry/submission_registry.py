@@ -22,8 +22,8 @@ from typing import NamedTuple
 from ghga_service_commons.utils.utc_dates import now_as_utc
 from metldata.accession_registry.accession_registry import AccessionRegistry
 from metldata.accession_registry.accession_registry_utils import (
-    is_study_pid,
-    split_root_and_version,
+    is_first_version,
+    lineage_root,
 )
 from metldata.accession_registry.accession_store import DatasetRandomBlock
 from metldata.custom_types import SubmissionContent
@@ -351,10 +351,8 @@ class SubmissionRegistry:
         of an earlier version in the lineage of `study_pid`, keyed by the dataset's
         alias. A study at version 1 has no earlier version, so nothing is reused.
         """
-        if not is_study_pid(study_pid):
-            return {}
-        root, version = split_root_and_version(study_pid)
-        if version == 1:
+        root = lineage_root(study_pid)
+        if root is None or is_first_version(study_pid):
             return {}
 
         lineage_document_indices = [
@@ -368,8 +366,7 @@ class SubmissionRegistry:
                     accession_map=other_submission.accession_map,
                 )
             )
-            and is_study_pid(other_pid)
-            and split_root_and_version(other_pid)[0] == root
+            and lineage_root(other_pid) == root
         ]
 
         return match_dataset_blocks(
