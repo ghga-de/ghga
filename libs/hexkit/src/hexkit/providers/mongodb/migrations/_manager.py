@@ -440,6 +440,7 @@ class MigrationManager:
             # Another instance may have migrated since the records were read above
             version = _get_db_version_from_records(await self._get_version_docs())
             if version == self.target_ver:
+                await self._clear_downgrade_flag()
                 return True
 
             if version > self.target_ver:

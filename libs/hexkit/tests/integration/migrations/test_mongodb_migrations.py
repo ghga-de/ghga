@@ -993,6 +993,48 @@ async def test_downgrade_flag_until_old_release_starts(mongodb: MongoDbFixture):
     await check_db_version(config=config, target_version=3)
 
 
+async def test_old_release_clears_flag_after_stale_read(mongodb: MongoDbFixture):
+    """Check that the old release clears the flag when it read the records before
+    the downgrade finished, and finds the DB at its version only inside the lock.
+    """
+    config = make_migration_config(mongodb.config)
+    client = mongodb.client
+    collection = client[config.db_name][TEST_COLL_NAME]
+    collection.insert_one({"_id": "item1", "length": 100})
+    migration_map: MigrationMap = {2: V2TitleMigration, 3: V3LengthMigration}
+
+    # Migrate up to version 3, then down to 2, which sets the flag
+    await run_db_migrations(
+        config=config, target_version=3, migration_map=migration_map
+    )
+    await run_db_migrations(
+        config=config, target_version=2, migration_map=migration_map
+    )
+    assert len(get_downgrade_flags(client, config)) == 1
+
+    # The first read returns the records from before the downgrade
+    get_version_docs = MigrationManager._get_version_docs
+    reads = 0
+
+    async def stale_get_version_docs(self):
+        nonlocal reads
+        reads += 1
+        docs = await get_version_docs(self)
+        if reads == 1:
+            return [doc for doc in docs if not doc["backward"]]
+        return docs
+
+    # The old release starts and reads the stale records
+    with patch.object(MigrationManager, "_get_version_docs", stale_get_version_docs):
+        await run_db_migrations(
+            config=config, target_version=2, migration_map={2: V2TitleMigration}
+        )
+
+    # It found version 2 inside the lock and cleared the flag
+    assert reads == 2
+    assert get_downgrade_flags(client, config) == []
+
+
 async def test_failed_downgrade_is_flagged(mongodb: MongoDbFixture):
     """Check that a downgrade that fails partway still blocks migrating up."""
     config = make_migration_config(mongodb.config)
