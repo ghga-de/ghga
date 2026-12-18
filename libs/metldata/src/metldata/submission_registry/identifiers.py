@@ -23,7 +23,7 @@ from uuid import uuid4
 from pydantic import Json
 
 from metldata.accession_registry import AccessionRegistry
-from metldata.accession_registry.accession_store import DatasetRandomBlock
+from metldata.accession_registry.accession_store import DatasetBlock
 from metldata.custom_types import SubmissionContent
 from metldata.metadata_utils import lookup_self_id
 from metldata.model_utils.anchors import (
@@ -73,7 +73,7 @@ def get_accession(
     alias: str,
     params: SubmissionParams,
     study_pid: str,
-    reused_dataset_blocks: Mapping[str, DatasetRandomBlock],
+    reused_dataset_blocks: Mapping[str, DatasetBlock],
 ) -> str:
     """Get the accession of the resource with the given alias, in the class under
     the given anchor.
@@ -192,7 +192,7 @@ def generate_accession_map(  # noqa: PLR0913
     accession_registry: AccessionRegistry,
     anchor_points_by_target: dict[str, AnchorPoint],
     study_pid: str | None = None,
-    reused_dataset_blocks: Mapping[str, DatasetRandomBlock] | None = None,
+    reused_dataset_blocks: Mapping[str, DatasetBlock] | None = None,
 ) -> AccessionMap:
     """Generate an accession map for the provided content, holding the study PID
     and the dataset PIDs only. Every other accession is composed from the study PID
@@ -205,7 +205,7 @@ def generate_accession_map(  # noqa: PLR0913
     The study gets `study_pid` if given, else the PID the existing map holds, else
     a new root.
 
-    `reused_dataset_blocks` maps the alias of a dataset to the random block it
+    `reused_dataset_blocks` maps the alias of a dataset to the dataset block it
     reuses from its lineage; such a dataset gets a PID built from that block.
 
     Raises:

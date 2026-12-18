@@ -147,12 +147,12 @@ def test_study_pid_exhausted(
 def test_dataset_pids(
     config_sub_fixture: SubmissionConfig,  # noqa: F811
 ):
-    """Dataset PIDs are '{study_pid}.DS.XXX', each with its own random block, which
-    is registered in the store under the study's random block.
+    """Dataset PIDs are '{study_pid}.DS.ZZZ', each with its own dataset block, which
+    is registered in the store under the study's root block.
     """
     accession_registry, accession_store = make_registry(config_sub_fixture)
     study_pid = accession_registry.generate_study_accession()
-    _, year, study_random_block, _ = study_pid.split(".")
+    _, year, root_block, _ = study_pid.split(".")
 
     dataset_pids = [
         accession_registry.generate_dataset_accession(study_pid=study_pid)
@@ -165,19 +165,17 @@ def test_dataset_pids(
     random_blocks = {dataset_pid.rsplit(".", 1)[1] for dataset_pid in dataset_pids}
     assert len(random_blocks) == 50
     assert (
-        accession_store.get_dataset_random_blocks(
-            year=year, study_random_block=study_random_block
-        )
+        accession_store.get_dataset_blocks(year=year, root_block=root_block)
         == random_blocks
     )
-    assert accession_store.get_random_blocks(year=year) == {study_random_block}
+    assert accession_store.get_random_blocks(year=year) == {root_block}
 
 
 @pytest.mark.usefixtures("one_character_blocks")
 def test_dataset_pids_unique_in_lineage(
     config_sub_fixture: SubmissionConfig,  # noqa: F811
 ):
-    """A new version draws its dataset random blocks against those of every earlier
+    """A new version draws its dataset blocks against those of every earlier
     version of the lineage, while another lineage is unaffected.
     """
     accession_registry, _ = make_registry(config_sub_fixture)
@@ -218,7 +216,7 @@ def test_dataset_pids_exhausted(
 def test_dataset_pid_under_a_flat_accession_is_refused(
     config_sub_fixture: SubmissionConfig,  # noqa: F811
 ):
-    """A flat accession has no random block to mint a dataset PID under."""
+    """A flat accession has no root block to mint a dataset PID under."""
     accession_registry, _ = make_registry(config_sub_fixture)
 
     with pytest.raises(AccessionRegistry.AccessionGenerationError):

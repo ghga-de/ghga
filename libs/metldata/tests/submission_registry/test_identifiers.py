@@ -250,7 +250,7 @@ def test_existing_dataset_pid_not_drawn_again(
     monkeypatch: pytest.MonkeyPatch,
 ):
     """A new dataset never gets the PID of a dataset already in the map, even when
-    the random draw hits it, since its random block is in the store.
+    the random draw hits it, since its dataset block is in the store.
     """
     draws = iter(["K7Q", "M2X"])
     monkeypatch.setattr(
@@ -258,9 +258,7 @@ def test_existing_dataset_pid_not_drawn_again(
     )
     accession_store = AccessionStore(config=config_sub_fixture)
     accession_store.save(year="26", random_block="ABC")
-    accession_store.save_dataset_random_block(
-        year="26", study_random_block="ABC", dataset_random_block="K7Q"
-    )
+    accession_store.save_dataset_block(year="26", root_block="ABC", dataset_block="K7Q")
     anchor_points_by_target = {
         "Study": AnchorPoint(
             root_slot="study_anchor", target_class="Study", identifier_slot="alias"

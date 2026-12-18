@@ -20,11 +20,7 @@ import re
 import secrets
 
 from ghga_service_commons.utils.accessions import STUDY_PID_PATTERN
-from metldata.accession_registry.accession_store import (
-    DatasetRandomBlock,
-    StudyRandomBlock,
-    Year,
-)
+from metldata.accession_registry.accession_store import DatasetBlock, RootBlock, Year
 
 MAX_RANDOM_ATTEMPTS = 100
 
@@ -36,13 +32,13 @@ def is_study_pid(accession: str) -> bool:
     return re.fullmatch(STUDY_PID_PATTERN, accession) is not None
 
 
-def split_study_pid(study_pid: str) -> tuple[Year, StudyRandomBlock]:
-    """Return the year and the random block of a study PID 'PREFIX.YY.XXX.V'.
+def split_study_pid(study_pid: str) -> tuple[Year, RootBlock]:
+    """Return the year and the root block of a study PID 'PREFIX.YY.XXX.V'.
 
     The caller checks with `is_study_pid` first, since a flat accession has neither.
     """
-    _, year, study_random_block, _ = study_pid.split(".")
-    return year, study_random_block
+    _, year, root_block, _ = study_pid.split(".")
+    return year, root_block
 
 
 def split_root_and_version(study_pid: str) -> tuple[str, int]:
@@ -55,7 +51,7 @@ def split_root_and_version(study_pid: str) -> tuple[str, int]:
     return root, int(version)
 
 
-def lineage_root(accession: str) -> str | None:
+def study_root(accession: str) -> str | None:
     """Return the root 'PREFIX.YY.XXX' that every version in the lineage of a study
     PID shares, or None for a flat accession, which has no lineage.
     """
@@ -77,14 +73,14 @@ def is_first_version(study_pid: str) -> bool:
 
 def belongs_to_study(accession: str, study_pid: str) -> bool:
     """Tell whether an accession is composed under the given study PID, as the
-    accession '{study_pid}.{alias}' of an entity or the PID '{study_pid}.DS.XXX' of
+    accession '{study_pid}.{alias}' of an entity or the PID '{study_pid}.DS.ZZZ' of
     a dataset.
     """
     return accession.startswith(f"{study_pid}.")
 
 
-def dataset_random_block(dataset_pid: str) -> DatasetRandomBlock:
-    """Return the random block of a dataset PID '{study_pid}.DS.XXX'."""
+def dataset_block(dataset_pid: str) -> DatasetBlock:
+    """Return the dataset block of a dataset PID '{study_pid}.DS.ZZZ'."""
     return dataset_pid.rsplit(".", 1)[1]
 
 

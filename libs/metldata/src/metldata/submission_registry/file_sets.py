@@ -17,7 +17,7 @@
 """Check that a new submission holds each physical file in one dataset only, and
 find the datasets of a new study version that hold the same physical files as a
 dataset of an earlier version in the lineage, so that they keep that dataset's
-random block.
+dataset block.
 """
 
 from collections import defaultdict
@@ -26,9 +26,9 @@ from typing import Any, NamedTuple, TypeAlias
 
 from metldata.accession_registry.accession_registry_utils import (
     belongs_to_study,
-    dataset_random_block,
+    dataset_block,
 )
-from metldata.accession_registry.accession_store import DatasetRandomBlock
+from metldata.accession_registry.accession_store import DatasetBlock
 from metldata.document_index import DocumentIndex
 from metldata.model_utils.essentials import FILE_DATASET_SLOT, REUSED_ACCESSION_SLOT
 from metldata.model_utils.metadata_validator import raise_on_errors
@@ -41,12 +41,12 @@ from metldata.model_utils.metadata_validator import raise_on_errors
 ReuseChainSet: TypeAlias = frozenset[frozenset[str]]
 
 
-class DatasetRandomBlockConflictError(RuntimeError):
+class DatasetBlockConflictError(RuntimeError):
     """Raised when two datasets of a lineage hold the same physical files under
-    different random blocks, so it is unclear which block to reuse.
+    different dataset blocks, so it is unclear which block to reuse.
     """
 
-    def __init__(self, *, blocks: Iterable[DatasetRandomBlock]):
+    def __init__(self, *, blocks: Iterable[DatasetBlock]):
         super().__init__(
             "Datasets of the lineage hold the same files under the different random"
             + f" blocks {sorted(blocks)}."
@@ -254,19 +254,19 @@ def match_dataset_blocks(
     new_document_index: int,
     lineage_document_indices: Iterable[int],
     dataset_class_name: str,
-) -> dict[str, DatasetRandomBlock]:
-    """Return the random block that each dataset of the new document reuses, keyed
+) -> dict[str, DatasetBlock]:
+    """Return the dataset block that each dataset of the new document reuses, keyed
     by the dataset's identifier.
 
-    A dataset reuses the random block of the lineage dataset with the same
+    A dataset reuses the dataset block of the lineage dataset with the same
     ReuseChainSet. A dataset is left out if no lineage dataset has the same
     ReuseChainSet, if it has no files, or if its ReuseChainSet is None.
 
     Raises:
-        DatasetRandomBlockConflictError: If two datasets of the lineage hold the same
-            physical files under different random blocks.
+        DatasetBlockConflictError: If two datasets of the lineage hold the same
+            physical files under different dataset blocks.
     """
-    block_by_file_set: dict[ReuseChainSet, DatasetRandomBlock] = {}
+    block_by_file_set: dict[ReuseChainSet, DatasetBlock] = {}
 
     for document_index in lineage_document_indices:
         dataset_pids = {
@@ -284,10 +284,10 @@ def match_dataset_blocks(
             dataset_pid = dataset_pids[identifier]
             if not file_set or dataset_pid is None:
                 continue
-            block = dataset_random_block(dataset_pid)
+            block = dataset_block(dataset_pid)
             known_block = block_by_file_set.setdefault(file_set, block)
             if known_block != block:
-                raise DatasetRandomBlockConflictError(blocks={known_block, block})
+                raise DatasetBlockConflictError(blocks={known_block, block})
 
     new_file_sets = resolve_file_sets(
         indexed_documents=indexed_documents,

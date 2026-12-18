@@ -19,13 +19,13 @@ matching the datasets of a new study version against its lineage.
 
 import pytest
 
-from metldata.accession_registry.accession_store import DatasetRandomBlock
+from metldata.accession_registry.accession_store import DatasetBlock
 from metldata.document_index import DocumentIndex
 from metldata.model_utils.anchors import AnchorPoint
 from metldata.model_utils.essentials import DATASET_CLASS
 from metldata.model_utils.metadata_validator import MetadataValidationError
 from metldata.submission_registry.file_sets import (
-    DatasetRandomBlockConflictError,
+    DatasetBlockConflictError,
     check_files_in_one_dataset,
     check_no_reuse_of_own_study,
     match_dataset_blocks,
@@ -49,12 +49,12 @@ STUDY_ALIAS = "test_study"
 def make_submission(
     *,
     study_pid: str | None,
-    dataset_blocks: dict[str, DatasetRandomBlock | None],
+    dataset_blocks: dict[str, DatasetBlock | None],
     files: dict[str, tuple[str, str | None]],
 ) -> Submission:
     """Make a submission of one study.
 
-    `dataset_blocks` maps each dataset alias to its random block, None for a dataset
+    `dataset_blocks` maps each dataset alias to its dataset block, None for a dataset
     without a PID yet. `files` maps each file alias to the alias of its dataset and
     its reused accession. Without a study PID, the accession map stays empty, as in
     a new submission before minting.
@@ -87,7 +87,7 @@ def make_submission(
 
 def match(
     *, lineage: list[Submission], new: Submission, others: tuple[Submission, ...] = ()
-) -> dict[str, DatasetRandomBlock]:
+) -> dict[str, DatasetBlock]:
     """Index the lineage, the other studies and the new submission, and match the
     new submission's datasets against the lineage.
     """
@@ -429,5 +429,5 @@ def test_conflicting_blocks_raise():
         files={"file_1": ("ds_x", "GHGA.26.K7Q.1.file_a")},
     )
 
-    with pytest.raises(DatasetRandomBlockConflictError):
+    with pytest.raises(DatasetBlockConflictError):
         match(lineage=[FIRST_VERSION, second_version], new=new)

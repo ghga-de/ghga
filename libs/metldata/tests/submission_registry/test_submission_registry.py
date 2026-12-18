@@ -25,7 +25,7 @@ import pytest
 from ghga_service_commons.utils.utc_dates import now_as_utc
 from metldata.accession_registry.accession_registry import AccessionRegistry
 from metldata.accession_registry.accession_registry_utils import (
-    dataset_random_block,
+    dataset_block,
     split_study_pid,
 )
 from metldata.accession_registry.accession_store import AccessionStore
@@ -443,18 +443,16 @@ def submit_successor(
 
 
 def lineage_dataset_blocks(accession_store: AccessionStore, study_pid: str) -> set[str]:
-    """Return the dataset random blocks the accession store holds for the lineage of
-    the given study. A reused block is never registered, only a new one is.
+    """Return the dataset blocks the accession store holds for the lineage of the
+    given study. A reused block is never registered, only a new one is.
     """
-    year, study_random_block = split_study_pid(study_pid)
-    return accession_store.get_dataset_random_blocks(
-        year=year, study_random_block=study_random_block
-    )
+    year, root_block = split_study_pid(study_pid)
+    return accession_store.get_dataset_blocks(year=year, root_block=root_block)
 
 
-def dataset_block(submission: models.Submission, alias: str) -> str:
-    """Return the random block of the PID of the submission's dataset with the alias."""
-    return dataset_random_block(submission.accession_map["datasets"][alias])
+def submission_dataset_block(submission: models.Submission, alias: str) -> str:
+    """Return the dataset block of the PID of the submission's dataset with the alias."""
+    return dataset_block(submission.accession_map["datasets"][alias])
 
 
 def test_supersede_continues_lineage(
@@ -468,7 +466,7 @@ def test_supersede_continues_lineage(
         config=config_sub_fixture, event_fixture=file_system_event_fixture
     )
     predecessor = submit_completed(submission_registry)
-    year, random_block = split_study_pid(predecessor)
+    year, root_block = split_study_pid(predecessor)
 
     successor = submit_successor(
         submission_registry,
@@ -479,16 +477,16 @@ def test_supersede_continues_lineage(
     expected_pid = predecessor.removesuffix(".1") + ".2"
     assert successor.accession_map["studies"]["test_study"] == expected_pid
     assert successor.supersedes == (predecessor,)
-    assert accession_store.get_random_blocks(year=year) == {random_block}
+    assert accession_store.get_random_blocks(year=year) == {root_block}
 
 
 def test_supersede_draws_dataset_pids_unique_in_lineage(
     config_sub_fixture: SubmissionConfig,  # noqa: F811
     file_system_event_fixture: FileSystemEventFixture,  # noqa: F811
 ):
-    """A submission continuing a lineage gets dataset PIDs whose random blocks no
+    """A submission continuing a lineage gets dataset PIDs whose dataset blocks no
     earlier version holds, and the store holds those of both versions under the
-    study's random block.
+    study's root block.
     """
     _, accession_store, submission_registry = build_submission_registry(
         config=config_sub_fixture, event_fixture=file_system_event_fixture
@@ -503,7 +501,7 @@ def test_supersede_draws_dataset_pids_unique_in_lineage(
     )
 
     successor_dataset_pid = successor.accession_map["datasets"]["test_dataset"]
-    successor_block = dataset_block(successor, "test_dataset")
+    successor_block = submission_dataset_block(successor, "test_dataset")
     assert successor_dataset_pid.startswith(predecessor.removesuffix(".1") + ".2.DS.")
     assert successor_block != predecessor_block
     assert lineage_dataset_blocks(accession_store, predecessor) == {
@@ -529,7 +527,7 @@ def test_submit_pending_reuses_dataset_block_of_lineage(
     """A continued submission that stopped before completing is upserted again as
     `submit-pending` does, without a predecessor to continue. Its lineage comes from
     the study PID it holds, so a dataset whose files equal those of the
-    predecessor's dataset reuses that dataset's random block, although the first
+    predecessor's dataset reuses that dataset's dataset block, although the first
     run gave it a new one.
     """
     submission_store, accession_store, submission_registry = build_submission_registry(
@@ -537,7 +535,7 @@ def test_submit_pending_reuses_dataset_block_of_lineage(
     )
     predecessor = submit_completed(submission_registry)
     (predecessor_block,) = lineage_dataset_blocks(accession_store, predecessor)
-    # the first run holds new files, so its dataset gets a new random block
+    # the first run holds new files, so its dataset gets a new dataset block
     first_run = submit_successor(
         submission_registry,
         predecessor=predecessor,
@@ -561,7 +559,7 @@ def test_supersede_reuses_dataset_block_with_same_files(
     file_system_event_fixture: FileSystemEventFixture,  # noqa: F811
 ):
     """A dataset whose files all reuse the files of a dataset of the predecessor
-    keeps that dataset's random block, and no new block is registered.
+    keeps that dataset's dataset block, and no new block is registered.
     """
     _, accession_store, submission_registry = build_submission_registry(
         config=config_sub_fixture, event_fixture=file_system_event_fixture
@@ -588,7 +586,7 @@ def test_supersede_draws_new_dataset_block_with_added_file(
     file_system_event_fixture: FileSystemEventFixture,  # noqa: F811
 ):
     """A dataset that reuses the files of a dataset of the predecessor but adds a new
-    file gets a new random block, which is registered in the accession store.
+    file gets a new dataset block, which is registered in the accession store.
     """
     _, accession_store, submission_registry = build_submission_registry(
         config=config_sub_fixture, event_fixture=file_system_event_fixture
@@ -608,7 +606,7 @@ def test_supersede_draws_new_dataset_block_with_added_file(
         submission_registry, predecessor=predecessor, content=content
     )
 
-    successor_block = dataset_block(successor, "test_dataset")
+    successor_block = submission_dataset_block(successor, "test_dataset")
     assert successor_block != predecessor_block
     assert lineage_dataset_blocks(accession_store, predecessor) == {
         predecessor_block,
@@ -709,8 +707,8 @@ def test_supersede_rerun_keeps_pid_and_supersedes(
     rerun_dataset_pid = rerun.accession_map["datasets"]["test_dataset"]
     assert rerun_dataset_pid != first_dataset_pid
     assert {
-        dataset_block(first_run, "test_dataset"),
-        dataset_block(rerun, "test_dataset"),
+        submission_dataset_block(first_run, "test_dataset"),
+        submission_dataset_block(rerun, "test_dataset"),
     } <= lineage_dataset_blocks(accession_store, predecessor)
     assert rerun.supersedes == (predecessor,)
 
@@ -780,10 +778,10 @@ def test_merge_reuses_dataset_blocks_of_continued_lineage_only(
     assert successor.accession_map["studies"]["test_study"] == (
         continued.removesuffix(".1") + ".2"
     )
-    assert dataset_block(successor, "test_dataset") == continued_block
+    assert submission_dataset_block(successor, "test_dataset") == continued_block
     assert lineage_dataset_blocks(accession_store, continued) == {
         continued_block,
-        dataset_block(successor, "second_dataset"),
+        submission_dataset_block(successor, "second_dataset"),
     }
 
 
@@ -810,8 +808,8 @@ def test_new_root_after_merge_keeps_no_dataset_blocks(
     assert study_pid.endswith(".1")
     assert study_pid not in (first, second)
     assert lineage_dataset_blocks(accession_store, study_pid) == {
-        dataset_block(successor, "test_dataset"),
-        dataset_block(successor, "second_dataset"),
+        submission_dataset_block(successor, "test_dataset"),
+        submission_dataset_block(successor, "second_dataset"),
     }
 
 
@@ -842,7 +840,8 @@ def test_datasets_without_files_get_different_blocks(
     )
 
     empty_blocks = {
-        dataset_block(successor, dataset["alias"]) for dataset in empty_datasets
+        submission_dataset_block(successor, dataset["alias"])
+        for dataset in empty_datasets
     }
     assert len(empty_blocks) == 2
     assert empty_blocks.isdisjoint(predecessor_blocks)

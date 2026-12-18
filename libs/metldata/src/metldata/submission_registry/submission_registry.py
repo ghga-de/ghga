@@ -23,9 +23,9 @@ from ghga_service_commons.utils.utc_dates import now_as_utc
 from metldata.accession_registry.accession_registry import AccessionRegistry
 from metldata.accession_registry.accession_registry_utils import (
     is_first_version,
-    lineage_root,
+    study_root,
 )
-from metldata.accession_registry.accession_store import DatasetRandomBlock
+from metldata.accession_registry.accession_store import DatasetBlock
 from metldata.custom_types import SubmissionContent
 from metldata.document_index import DocumentIndex
 from metldata.model_utils.anchors import get_anchors_points_by_target
@@ -35,6 +35,7 @@ from metldata.model_utils.metadata_validator import MetadataValidator
 from metldata.submission_registry import models
 from metldata.submission_registry.event_publisher import SourceEventPublisher
 from metldata.submission_registry.file_sets import (
+    DatasetBlockConflictError,
     check_files_in_one_dataset,
     check_no_reuse_of_own_study,
     match_dataset_blocks,
@@ -86,6 +87,7 @@ class SubmissionRegistry:
     PredecessorError = PredecessorError
     PredecessorNotFoundError = PredecessorNotFoundError
     PredecessorSupersededByPendingError = PredecessorSupersededByPendingError
+    DatasetBlockConflictError = DatasetBlockConflictError
 
     class StatusError(RuntimeError):
         """Raised when the requested action requires a different submission status."""
@@ -346,12 +348,12 @@ class SubmissionRegistry:
 
     def _find_reused_dataset_blocks(
         self, *, indexed_submissions: _IndexedSubmissions, study_pid: str
-    ) -> dict[str, DatasetRandomBlock]:
-        """Return the random block each dataset of the content reuses from a dataset
+    ) -> dict[str, DatasetBlock]:
+        """Return the dataset block each dataset of the content reuses from a dataset
         of an earlier version in the lineage of `study_pid`, keyed by the dataset's
         alias. A study at version 1 has no earlier version, so nothing is reused.
         """
-        root = lineage_root(study_pid)
+        root = study_root(study_pid)
         if root is None or is_first_version(study_pid):
             return {}
 
@@ -366,7 +368,7 @@ class SubmissionRegistry:
                     accession_map=other_submission.accession_map,
                 )
             )
-            and lineage_root(other_pid) == root
+            and study_root(other_pid) == root
         ]
 
         return match_dataset_blocks(
@@ -411,6 +413,9 @@ class SubmissionRegistry:
                 study PID.
             SubmissionRegistry.StudyPidInUseError:
                 when another submission holds the study PID already.
+            SubmissionRegistry.DatasetBlockConflictError:
+                when two datasets of the lineage hold the same physical files under
+                different dataset blocks, so it is unclear which block to reuse.
         """
         submission = self._get_submission_with_status(
             id_=submission_id,

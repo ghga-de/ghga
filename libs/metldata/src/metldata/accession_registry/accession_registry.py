@@ -29,10 +29,7 @@ from metldata.accession_registry.accession_registry_utils import (
     split_root_and_version,
     split_study_pid,
 )
-from metldata.accession_registry.accession_store import (
-    AccessionStore,
-    DatasetRandomBlock,
-)
+from metldata.accession_registry.accession_store import AccessionStore, DatasetBlock
 from metldata.model_utils.config import ModelClassesConfig
 
 
@@ -53,9 +50,9 @@ class AccessionRegistry:
         """Compose the study PID root 'PREFIX.YY.XXX'."""
         return f"{STUDY_PID_PREFIX}.{year}.{random_block}"
 
-    def _compose_dataset_pid(self, *, study_pid: str, random_block: str) -> str:
-        """Compose the dataset PID '{study_pid}.DS.XXX'."""
-        return f"{study_pid}.{DATASET_PID_PREFIX}.{random_block}"
+    def _compose_dataset_pid(self, *, study_pid: str, dataset_block: str) -> str:
+        """Compose the dataset PID '{study_pid}.DS.ZZZ'."""
+        return f"{study_pid}.{DATASET_PID_PREFIX}.{dataset_block}"
 
     def _compose_study_pid(self, *, root: str, version: int) -> str:
         """Compose the study PID '{root}.V'."""
@@ -115,15 +112,15 @@ class AccessionRegistry:
         return self._compose_study_pid(root=root, version=1)
 
     def generate_dataset_accession(
-        self, *, study_pid: str, reused_dataset_block: DatasetRandomBlock | None = None
+        self, *, study_pid: str, reused_dataset_block: DatasetBlock | None = None
     ) -> str:
-        """Generate the PID '{study_pid}.DS.XXX' of a dataset.
+        """Generate the PID '{study_pid}.DS.ZZZ' of a dataset.
 
         With `reused_dataset_block`, the PID is built from that block, which a dataset
         of an earlier version in the lineage holds already, so nothing is drawn or
-        registered. Otherwise the random block 'XXX' must be unique in the lineage,
-        across all versions of the study, so it is drawn against the dataset random
-        blocks the store holds under the study's random block, and registered there.
+        registered. Otherwise the dataset block 'ZZZ' must be unique in the lineage,
+        across all versions of the study, so it is drawn against the dataset blocks
+        the store holds under the study's root block, and registered there.
 
         Raises:
             AccessionGenerationError: If `study_pid` is not a study PID, or every
@@ -137,30 +134,30 @@ class AccessionRegistry:
 
         if reused_dataset_block is not None:
             return self._compose_dataset_pid(
-                study_pid=study_pid, random_block=reused_dataset_block
+                study_pid=study_pid, dataset_block=reused_dataset_block
             )
 
-        year, study_random_block = split_study_pid(study_pid)
+        year, root_block = split_study_pid(study_pid)
 
-        random_block = choose_unused_pid(
+        dataset_block = choose_unused_pid(
             alphabet=BASE32_ALPHABET,
             random_block_length=RANDOM_BLOCK_LENGTH,
-            used_pids=self._accession_store.get_dataset_random_blocks(
-                year=year, study_random_block=study_random_block
+            used_pids=self._accession_store.get_dataset_blocks(
+                year=year, root_block=root_block
             ),
         )
-        if random_block is None:
+        if dataset_block is None:
             raise self.AccessionGenerationError(
                 f"All dataset PIDs of the lineage of '{study_pid}' are in use."
             )
 
-        self._accession_store.save_dataset_random_block(
-            year=year,
-            study_random_block=study_random_block,
-            dataset_random_block=random_block,
+        self._accession_store.save_dataset_block(
+            year=year, root_block=root_block, dataset_block=dataset_block
         )
 
-        return self._compose_dataset_pid(study_pid=study_pid, random_block=random_block)
+        return self._compose_dataset_pid(
+            study_pid=study_pid, dataset_block=dataset_block
+        )
 
     def is_study_class(self, class_name: str) -> bool:
         """Tell whether the given class is the one whose entity takes the study PID."""

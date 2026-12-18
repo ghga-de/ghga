@@ -21,7 +21,7 @@ import pytest
 from metldata.accession_registry.accession_registry_utils import (
     belongs_to_study,
     is_first_version,
-    lineage_root,
+    study_root,
 )
 
 
@@ -33,9 +33,9 @@ from metldata.accession_registry.accession_registry_utils import (
         ("GHGAS00000000000001", None),
     ],
 )
-def test_lineage_root(accession: str, root: str | None):
+def test_study_root(accession: str, root: str | None):
     """A study PID's lineage root drops its version; a flat accession has none."""
-    assert lineage_root(accession) == root
+    assert study_root(accession) == root
 
 
 @pytest.mark.parametrize(
