@@ -208,7 +208,8 @@ From those, `migrate_or_wait()` determines what to do:
 - **Another instance holds the lock**: sleep `migration_wait_sec` seconds and check again, until the migrations are complete or `migration_max_wait_sec` is exceeded, which raises a `MigrationTimeoutError`.
 
 A missing entry in the migration map raises a `NotImplementedError`, and a failing migration step raises a [`MigrationStepError`](../../reference/providers.mongodb.migrations.MigrationStepError.qmd) naming the version and direction that failed; in both cases the lock is released on context exit so other instances are not blocked forever.
-The migrations that finished before the failing one stay applied and recorded, so a retry starts with the one that failed.
+A record is added to `dbVersions` as each migration step finishes rather than at the very end of all migration logic.
+This means that if there's a failure in a multistep migration, a rerun will skip the steps logged in `dbVersions` as already completed.
 Since a failed migration raises, the service does not start: a separate step fails before the service is launched, and a migration at startup fails like any other startup error.
 
 ## Checking the Database Version
