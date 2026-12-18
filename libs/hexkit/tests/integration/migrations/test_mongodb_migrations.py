@@ -1035,8 +1035,10 @@ async def test_old_release_clears_flag_after_stale_read(mongodb: MongoDbFixture)
     assert get_downgrade_flags(client, config) == []
 
 
-async def test_failed_downgrade_is_flagged(mongodb: MongoDbFixture):
-    """Check that a downgrade that fails partway still blocks migrating up."""
+async def test_failed_downgrade_is_flagged_until_retried(mongodb: MongoDbFixture):
+    """Check that a downgrade that fails partway still blocks migrating up, and
+    that only the release at the target version clears the flag after a retry.
+    """
     config = make_migration_config(mongodb.config)
     client = mongodb.client
     collection = client[config.db_name][TEST_COLL_NAME]
@@ -1070,6 +1072,67 @@ async def test_failed_downgrade_is_flagged(mongodb: MongoDbFixture):
             config=config, target_version=3, migration_map=migration_map
         )
     assert collection.find().to_list() == [{"_id": "Title: item1", "length": 100}]
+
+    # The release at version 2 starts, which keeps the flag for version 1
+    await run_db_migrations(
+        config=config, target_version=2, migration_map={2: V2TitleMigration}
+    )
+    assert len(get_downgrade_flags(client, config)) == 1
+
+    # The downgrade is retried with a working V2 and reaches version 1
+    migration_map = {2: V2TitleMigration, 3: V3LengthMigration}
+    await run_db_migrations(
+        config=config, target_version=1, migration_map=migration_map
+    )
+    await check_db_version(config=config, target_version=1)
+    assert len(get_downgrade_flags(client, config)) == 1
+
+    # The release at version 1 starts, which clears the flag
+    await run_db_migrations(config=config, target_version=1, migration_map={})
+    assert get_downgrade_flags(client, config) == []
+
+    # The newer release now migrates up
+    await run_db_migrations(
+        config=config, target_version=3, migration_map=migration_map
+    )
+    assert collection.find().to_list() == [{"_id": "Title: item1", "length": 101}]
+
+
+async def test_downgrade_failing_in_first_step_is_flagged(mongodb: MongoDbFixture):
+    """Check that a downgrade whose first step fails changes nothing but the flag."""
+    config = make_migration_config(mongodb.config)
+    client = mongodb.client
+    collection = client[config.db_name][TEST_COLL_NAME]
+    collection.insert_one({"_id": "item1", "length": 100})
+
+    class V3FailingMigration(V3LengthMigration):
+        """V3 migration that fails to unapply"""
+
+        async def unapply(self):
+            raise RuntimeError("Intentionally failing V3")
+
+    migration_map: MigrationMap = {2: V2TitleMigration, 3: V3FailingMigration}
+
+    # Migrate up to version 3, then try to go down to 2, with V3 failing
+    await run_db_migrations(
+        config=config, target_version=3, migration_map=migration_map
+    )
+    with pytest.raises(MigrationStepError, match="Unable to unapply DB version 3"):
+        await run_db_migrations(
+            config=config, target_version=2, migration_map=migration_map
+        )
+
+    # Nothing was unapplied, but the flag is set
+    assert collection.find().to_list() == [{"_id": "Title: item1", "length": 101}]
+    await check_db_version(config=config, target_version=3)
+    [flag] = get_downgrade_flags(client, config)
+    assert flag["version"] == 2
+
+    # The newer release still starts at version 3, and keeps the flag
+    await run_db_migrations(
+        config=config, target_version=3, migration_map=migration_map
+    )
+    assert len(get_downgrade_flags(client, config)) == 1
 
 
 async def test_irreversible_downgrade_sets_no_flag(mongodb: MongoDbFixture):
