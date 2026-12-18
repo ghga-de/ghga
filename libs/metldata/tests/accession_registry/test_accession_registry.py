@@ -23,11 +23,13 @@ from ghga_service_commons.utils.accessions import (
     BASE32_ALPHABET,
     DATASET_PID_PATTERN,
     DATASET_PID_PREFIX,
+    RANDOM_BLOCK_LENGTH,
     STUDY_PID_PATTERN,
     STUDY_PID_PREFIX,
 )
 from ghga_service_commons.utils.utc_dates import now_as_utc
 from metldata.accession_registry import accession_registry as accession_registry_module
+from metldata.accession_registry import accession_registry_utils
 from metldata.accession_registry.accession_registry import AccessionRegistry
 from metldata.accession_registry.accession_store import AccessionStore
 from metldata.config import SubmissionConfig
@@ -44,8 +46,15 @@ def make_registry(config: SubmissionConfig) -> tuple[AccessionRegistry, Accessio
 
 @pytest.fixture
 def one_character_blocks(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Shrink the random blocks to one character, so that a test can use up all 32."""
+    """Shrink the random blocks to one character, so that a test can use up all 32,
+    and the study PID pattern with them, so that 'GHGA.26.K.1' is a study PID.
+    """
     monkeypatch.setattr(accession_registry_module, "RANDOM_BLOCK_LENGTH", 1)
+    monkeypatch.setattr(
+        accession_registry_utils,
+        "STUDY_PID_PATTERN",
+        STUDY_PID_PATTERN.replace(f"{{{RANDOM_BLOCK_LENGTH}}}", "{1}"),
+    )
 
 
 def test_fresh_study_pid(
@@ -138,47 +147,80 @@ def test_study_pid_exhausted(
 def test_dataset_pids(
     config_sub_fixture: SubmissionConfig,  # noqa: F811
 ):
-    """Dataset PIDs are '{study_pid}.DS.XXX', never one already used in the study,
-    and nothing is registered in the store.
+    """Dataset PIDs are '{study_pid}.DS.ZZZ', each with its own dataset block, which
+    is registered in the store under the study's root block.
     """
     accession_registry, accession_store = make_registry(config_sub_fixture)
     study_pid = accession_registry.generate_study_accession()
-    used_accessions: set[str] = set()
+    _, year, root_block, _ = study_pid.split(".")
 
-    for _ in range(50):
-        dataset_pid = accession_registry.generate_dataset_accession(
-            study_pid=study_pid, used_accessions=used_accessions
-        )
+    dataset_pids = [
+        accession_registry.generate_dataset_accession(study_pid=study_pid)
+        for _ in range(50)
+    ]
+
+    for dataset_pid in dataset_pids:
         assert re.fullmatch(DATASET_PID_PATTERN, dataset_pid)
         assert dataset_pid.startswith(f"{study_pid}.{DATASET_PID_PREFIX}.")
-        assert dataset_pid not in used_accessions
-        used_accessions.add(dataset_pid)
+    random_blocks = {dataset_pid.rsplit(".", 1)[1] for dataset_pid in dataset_pids}
+    assert len(random_blocks) == 50
+    assert (
+        accession_store.get_dataset_blocks(year=year, root_block=root_block)
+        == random_blocks
+    )
+    assert accession_store.get_random_blocks(year=year) == {root_block}
 
-    year = now_as_utc().strftime("%y")
-    assert len(accession_store.get_random_blocks(year=year)) == 1
+
+@pytest.mark.usefixtures("one_character_blocks")
+def test_dataset_pids_unique_in_lineage(
+    config_sub_fixture: SubmissionConfig,  # noqa: F811
+):
+    """A new version draws its dataset blocks against those of every earlier
+    version of the lineage, while another lineage is unaffected.
+    """
+    accession_registry, _ = make_registry(config_sub_fixture)
+    first_version_blocks = {
+        accession_registry.generate_dataset_accession(study_pid="GHGA.26.K.1")[-1]
+        for _ in BASE32_ALPHABET[:-1]
+    }
+    (last_unused_block,) = set(BASE32_ALPHABET) - first_version_blocks
+
+    second_version_pid = accession_registry.generate_dataset_accession(
+        study_pid="GHGA.26.K.2"
+    )
+
+    assert second_version_pid == f"GHGA.26.K.2.{DATASET_PID_PREFIX}.{last_unused_block}"
+    with pytest.raises(AccessionRegistry.AccessionGenerationError):
+        accession_registry.generate_dataset_accession(study_pid="GHGA.26.K.3")
+    assert accession_registry.generate_dataset_accession(study_pid="GHGA.26.L.1")
 
 
 @pytest.mark.usefixtures("one_character_blocks")
 def test_dataset_pids_exhausted(
     config_sub_fixture: SubmissionConfig,  # noqa: F811
 ):
-    """Every dataset PID of the study is found before minting one more fails."""
+    """Every dataset PID of the lineage is found before minting one more fails."""
     accession_registry, _ = make_registry(config_sub_fixture)
     study_pid = "GHGA.26.K.1"
-    used_accessions: set[str] = set()
 
-    for _ in BASE32_ALPHABET:
-        used_accessions.add(
-            accession_registry.generate_dataset_accession(
-                study_pid=study_pid, used_accessions=used_accessions
-            )
-        )
+    dataset_pids = {
+        accession_registry.generate_dataset_accession(study_pid=study_pid)
+        for _ in BASE32_ALPHABET
+    }
 
-    assert len(used_accessions) == len(BASE32_ALPHABET)
+    assert len(dataset_pids) == len(BASE32_ALPHABET)
     with pytest.raises(AccessionRegistry.AccessionGenerationError):
-        accession_registry.generate_dataset_accession(
-            study_pid=study_pid, used_accessions=used_accessions
-        )
+        accession_registry.generate_dataset_accession(study_pid=study_pid)
+
+
+def test_dataset_pid_under_a_flat_accession_is_refused(
+    config_sub_fixture: SubmissionConfig,  # noqa: F811
+):
+    """A flat accession has no root block to mint a dataset PID under."""
+    accession_registry, _ = make_registry(config_sub_fixture)
+
+    with pytest.raises(AccessionRegistry.AccessionGenerationError):
+        accession_registry.generate_dataset_accession(study_pid="GHGAS00000000000001")
 
 
 def test_get_accession_by_class(
@@ -195,7 +237,6 @@ def test_get_accession_by_class(
             class_name=class_name,
             alias=alias,
             study_pid=study_pid,
-            used_accessions=set(),
         )
 
     assert get_accession("Study", "STUDY_1") == study_pid

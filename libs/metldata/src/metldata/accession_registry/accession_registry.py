@@ -26,8 +26,10 @@ from ghga_service_commons.utils.utc_dates import now_as_utc
 from metldata.accession_registry.accession_registry_utils import (
     choose_unused_pid,
     is_study_pid,
+    split_root_and_version,
+    split_study_pid,
 )
-from metldata.accession_registry.accession_store import AccessionStore
+from metldata.accession_registry.accession_store import AccessionStore, DatasetBlock
 from metldata.model_utils.config import ModelClassesConfig
 
 
@@ -48,9 +50,9 @@ class AccessionRegistry:
         """Compose the study PID root 'PREFIX.YY.XXX'."""
         return f"{STUDY_PID_PREFIX}.{year}.{random_block}"
 
-    def _compose_dataset_pid(self, *, study_pid: str, random_block: str) -> str:
-        """Compose the dataset PID '{study_pid}.DS.XXX'."""
-        return f"{study_pid}.{DATASET_PID_PREFIX}.{random_block}"
+    def _compose_dataset_pid(self, *, study_pid: str, dataset_block: str) -> str:
+        """Compose the dataset PID '{study_pid}.DS.ZZZ'."""
+        return f"{study_pid}.{DATASET_PID_PREFIX}.{dataset_block}"
 
     def _compose_study_pid(self, *, root: str, version: int) -> str:
         """Compose the study PID '{root}.V'."""
@@ -71,8 +73,8 @@ class AccessionRegistry:
                 f"'{study_pid}' is not a study PID, so its lineage cannot be continued."
             )
 
-        root, version = study_pid.rsplit(".", 1)
-        return self._compose_study_pid(root=root, version=int(version) + 1)
+        root, version = split_root_and_version(study_pid)
+        return self._compose_study_pid(root=root, version=version + 1)
 
     def generate_study_accession(
         self, *, predecessor_to_continue: str | None = None
@@ -97,7 +99,6 @@ class AccessionRegistry:
         random_block = choose_unused_pid(
             alphabet=BASE32_ALPHABET,
             random_block_length=RANDOM_BLOCK_LENGTH,
-            compose=lambda random_block: random_block,
             used_pids=self._accession_store.get_random_blocks(year=year),
         )
         if random_block is None:
@@ -111,36 +112,52 @@ class AccessionRegistry:
         return self._compose_study_pid(root=root, version=1)
 
     def generate_dataset_accession(
-        self, *, study_pid: str, used_accessions: set[str]
+        self, *, study_pid: str, reused_dataset_block: DatasetBlock | None = None
     ) -> str:
-        """Generate the PID '{study_pid}.DS.XXX' of a new dataset.
+        """Generate the PID '{study_pid}.DS.ZZZ' of a dataset.
 
-        The random block must be unique among the datasets of the study, so the
-        caller passes the accessions the submission holds.
+        With `reused_dataset_block`, the PID is built from that block, which a dataset
+        of an earlier version in the lineage holds already, so nothing is drawn or
+        registered. Otherwise the dataset block 'ZZZ' must be unique in the lineage,
+        across all versions of the study, so it is drawn against the dataset blocks
+        the store holds under the study's root block, and registered there.
 
         Raises:
-            AccessionGenerationError: If every dataset PID of the study is taken.
+            AccessionGenerationError: If `study_pid` is not a study PID, or every
+                dataset PID of the lineage is taken.
         """
-        # TODO: across revisions of a study, the epic wants (1) a dataset whose file
-        # set is unchanged from the predecessor revision to keep its random block, and
-        # (2) a new or changed dataset to get a random block not used anywhere in the
-        # lineage. Neither is done yet: every revision draws fresh random blocks,
-        # checked only against the datasets of the same revision.
-        # For (2), the store will have to keep every dataset block of the lineage.
-        dataset_pid = choose_unused_pid(
-            alphabet=BASE32_ALPHABET,
-            random_block_length=RANDOM_BLOCK_LENGTH,
-            compose=lambda random_block: self._compose_dataset_pid(
-                study_pid=study_pid, random_block=random_block
-            ),
-            used_pids=used_accessions,
-        )
-        if dataset_pid is None:
+        if not is_study_pid(study_pid):
             raise self.AccessionGenerationError(
-                f"All dataset PIDs of the study '{study_pid}' are in use."
+                f"'{study_pid}' is not a study PID, so no dataset PID can be minted"
+                + " under it."
             )
 
-        return dataset_pid
+        if reused_dataset_block is not None:
+            return self._compose_dataset_pid(
+                study_pid=study_pid, dataset_block=reused_dataset_block
+            )
+
+        year, root_block = split_study_pid(study_pid)
+
+        dataset_block = choose_unused_pid(
+            alphabet=BASE32_ALPHABET,
+            random_block_length=RANDOM_BLOCK_LENGTH,
+            used_pids=self._accession_store.get_dataset_blocks(
+                year=year, root_block=root_block
+            ),
+        )
+        if dataset_block is None:
+            raise self.AccessionGenerationError(
+                f"All dataset PIDs of the lineage of '{study_pid}' are in use."
+            )
+
+        self._accession_store.save_dataset_block(
+            year=year, root_block=root_block, dataset_block=dataset_block
+        )
+
+        return self._compose_dataset_pid(
+            study_pid=study_pid, dataset_block=dataset_block
+        )
 
     def is_study_class(self, class_name: str) -> bool:
         """Tell whether the given class is the one whose entity takes the study PID."""
@@ -156,26 +173,22 @@ class AccessionRegistry:
         """
         return self.is_study_class(class_name) or self.is_dataset_class(class_name)
 
-    def generate_accession(
-        self, *, class_name: str, alias: str, study_pid: str, used_accessions: set[str]
-    ) -> str:
+    def generate_accession(self, *, class_name: str, alias: str, study_pid: str) -> str:
         """Get the accession of a resource of the given class within a study.
 
-        The study entity takes the study PID, and datasets get a PID unique among
-        `used_accessions`. Every other resource is accessioned from the study PID and
-        its alias by the `add_accessions` transformation, so it gets none here.
+        The study entity takes the study PID, and datasets get a new PID unique in
+        the lineage. Every other resource is accessioned from the study PID and its
+        alias by the `add_accessions` transformation, so it gets none here.
 
         Raises:
             AccessionGenerationError: If the class is neither the study nor the
-                dataset class, or every dataset PID of the study is taken.
+                dataset class, or every dataset PID of the lineage is taken.
         """
         if self.is_study_class(class_name):
             return study_pid
 
         if self.is_dataset_class(class_name):
-            return self.generate_dataset_accession(
-                study_pid=study_pid, used_accessions=used_accessions
-            )
+            return self.generate_dataset_accession(study_pid=study_pid)
 
         raise self.AccessionGenerationError(
             f"The class '{class_name}' is neither the study nor the dataset class, so"

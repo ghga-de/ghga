@@ -22,7 +22,10 @@ from metldata.accession_registry.accession_registry import AccessionRegistry
 from metldata.accession_registry.accession_store import AccessionStore
 from metldata.config import SubmissionConfig
 from metldata.model_utils.anchors import AnchorPoint
-from metldata.submission_registry.identifiers import generate_accession_map
+from metldata.submission_registry.identifiers import (
+    generate_accession_map,
+    get_study_pid,
+)
 from tests.fixtures.config import config_sub_fixture  # noqa: F401
 
 
@@ -53,9 +56,7 @@ class FakeAccessionRegistry:
             return f"{predecessor_to_continue}.continued"
         return "generated_study_pid"
 
-    def generate_accession(
-        self, *, class_name: str, alias: str, study_pid: str, used_accessions: set[str]
-    ) -> str:
+    def generate_accession(self, *, class_name: str, alias: str, study_pid: str) -> str:
         """Generate the accession of a resource of the specified class in a study."""
         if self.is_study_class(class_name):
             return study_pid
@@ -187,27 +188,36 @@ def test_new_study_alias_keeps_pid():
 def generate_map_continuing_abc(
     existing_accession_map: dict[str, dict[str, str]],
 ) -> dict[str, dict[str, str]]:
-    """Generate the accession map of a study with one dataset, continuing the
-    predecessor 'GHGA.24.ABC.1', with the fake registry.
+    """Get the study PID continuing the predecessor 'GHGA.24.ABC.1' unless the
+    existing map holds one, then generate the accession map of a study with one
+    dataset from it, as the upsert does, with the fake registry.
     """
-    return generate_accession_map(
-        content={
-            "study_anchor": [{"alias": "test_study"}],
-            "dataset_anchor": [{"alias": "DS_A"}],
-        },
-        existing_accession_map=existing_accession_map,
-        accession_registry=FakeAccessionRegistry(),  # type: ignore
-        anchor_points_by_target={
-            "Study": AnchorPoint(
-                root_slot="study_anchor", target_class="Study", identifier_slot="alias"
-            ),
-            "Dataset": AnchorPoint(
-                root_slot="dataset_anchor",
-                target_class="Dataset",
-                identifier_slot="alias",
-            ),
-        },
+    content = {
+        "study_anchor": [{"alias": "test_study"}],
+        "dataset_anchor": [{"alias": "DS_A"}],
+    }
+    anchor_points_by_target = {
+        "Study": AnchorPoint(
+            root_slot="study_anchor", target_class="Study", identifier_slot="alias"
+        ),
+        "Dataset": AnchorPoint(
+            root_slot="dataset_anchor", target_class="Dataset", identifier_slot="alias"
+        ),
+    }
+    accession_registry = FakeAccessionRegistry()
+
+    study_pid = get_study_pid(
+        content=content,
+        accession_map=existing_accession_map,
+        accession_registry=accession_registry,  # type: ignore
+        anchor_points_by_target=anchor_points_by_target,
         predecessor_to_continue="GHGA.24.ABC.1",
+    )
+    return generate_accession_map(
+        content=content,
+        accession_registry=accession_registry,  # type: ignore
+        anchor_points_by_target=anchor_points_by_target,
+        study_pid=study_pid,
     )
 
 
@@ -240,12 +250,15 @@ def test_existing_dataset_pid_not_drawn_again(
     monkeypatch: pytest.MonkeyPatch,
 ):
     """A new dataset never gets the PID of a dataset already in the map, even when
-    the random draw hits it.
+    the random draw hits it, since its dataset block is in the store.
     """
     draws = iter(["K7Q", "M2X"])
     monkeypatch.setattr(
         accession_registry_utils, "generate_random_block", lambda *_: next(draws)
     )
+    accession_store = AccessionStore(config=config_sub_fixture)
+    accession_store.save(year="26", random_block="ABC")
+    accession_store.save_dataset_block(year="26", root_block="ABC", dataset_block="K7Q")
     anchor_points_by_target = {
         "Study": AnchorPoint(
             root_slot="study_anchor", target_class="Study", identifier_slot="alias"
@@ -265,8 +278,7 @@ def test_existing_dataset_pid_not_drawn_again(
             "dataset_anchor": {"DS_A": "GHGA.26.ABC.1.DS.K7Q"},
         },
         accession_registry=AccessionRegistry(
-            config=config_sub_fixture,
-            accession_store=AccessionStore(config=config_sub_fixture),
+            config=config_sub_fixture, accession_store=accession_store
         ),
         anchor_points_by_target=anchor_points_by_target,
     )

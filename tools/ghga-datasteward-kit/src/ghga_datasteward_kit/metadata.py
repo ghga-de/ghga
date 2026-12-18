@@ -192,6 +192,7 @@ def submit_metadata(  # noqa: PLR0913
         SubmissionRegistry.ValidationError,
         SubmissionRegistry.PredecessorError,
         SubmissionRegistry.StudyPidInUseError,
+        SubmissionRegistry.DatasetBlockConflictError,
         MissingStudyError,
         AccessionRegistry.AccessionGenerationError,
         OSError,

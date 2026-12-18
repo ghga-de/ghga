@@ -112,20 +112,26 @@ The test bed runs the same sequence against a deployment, in `testbed/steps/test
 - Engine: `AccessionRegistry` in `accession_registry/accession_registry.py`.
   A study gets the PID `GHGA.YY.XXX.1`: `YY` is the two-digit UTC year, `XXX` three random RFC 4648 base32 characters, unique within the year.
   A study that supersedes a single study with a study PID (`submit --replaces`) continues its lineage: same root, version raised by one, nothing registered in the accession store.
+  A merge, which supersedes several studies, continues the lineage of the one the data steward picks, or gets a new root if the steward picks none; dskit offers only the predecessors with a study PID.
   Any other study gets a new root at `.1`.
-- A dataset gets `{study_pid}.DS.xxx`, unique within its study.
+- A dataset gets `{study_pid}.DS.ZZZ`, unique within its lineage: the dataset block `ZZZ` is drawn against the dataset blocks the accession store holds under the study's root block `XXX`, which every version shares, and saved there.
+  From version 2 on, a dataset whose files equal those of a dataset in an earlier version of the lineage gets that dataset's `ZZZ` instead (`file_sets.py`, called by `SubmissionRegistry`).
+  Files are compared by reuse chain: the accessions that `reused_accession` links to one physical file, across all submissions in the store.
+  Every upsert accessions the datasets anew and keeps only the study PID, since the content of a pending submission may change between runs.
   The submission's accession map stores the study and dataset PIDs only.
   Which classes are the study and the dataset is set by `study_class_name` and `dataset_class_name` in the config; loading the model checks that it anchors both.
 - Every other entity gets `{study_pid}.{alias}`, which is never stored: the `add_accessions` transformation composes it on every run, from the study PID in the map (`complete_accession_map` in `builtin_transformations/add_accessions/metadata_transform.py`).
   It takes the study class from its own `study_class_name`, which dskit sets from the top-level one, and composes nothing for a flat study accession, whose map must hold every class.
   The alias is normalized by `normalize_alias` in `metadata_utils.py`: stripped and lowercased, and every character other than `a–z`, `0–9`, `_` and `-` becomes `-`, so the accession is safe in URLs and file names and holds no further dot.
   The metadata and the accession map keep the alias as submitted.
-- A random block is drawn up to 100 times; if every draw collides, one is picked from the blocks still unused, and `AccessionGenerationError` is raised when none is left.
+- A block is drawn up to 100 times; if every draw collides, the block space is walked from a random start until an unused block turns up, and `AccessionGenerationError` is raised when none is left.
 - Aliases must hold ASCII characters only and be unique across all entities of a submission once normalized, checked by `MetadataValidator.check_aliases_are_ascii` and `check_alias_uniqueness` before anything is minted.
-- Persisted in **one JSON file** (`accession_store.py`): `years` holds the minted `XXX` blocks per `YY`, and `legacy` holds the flat accessions (`GHGAS…`, `GHGAF…`), those minted before study PIDs, those dskit's `amend` and `submit-legacy` mint, and the study accessions given to `submit-legacy`.
-  Dataset and alias accessions are not stored there: a dataset's `xxx` is drawn against the accessions its submission already holds, and an alias accession is unique once the study PID is.
+- Persisted in **one JSON file** (`accession_store.py`): `years` holds the minted root blocks `XXX` per `YY`, each with the dataset blocks `ZZZ` minted under it, and `legacy` holds the flat accessions (`GHGAS…`, `GHGAF…`), those minted before study PIDs, those dskit's `amend` and `submit-legacy` mint, and the study accessions given to `submit-legacy`.
+  Alias accessions are not stored there, since one is unique once the study PID is.
   The file is an index; the submission store holds which study and dataset PID belongs to which entity, and every accession of a flat-accessioned submission.
-- Alias↔accession stability (`generate_accession_map` in `submission_registry/identifiers.py`): within one submission object, re-upserting the same dataset alias **reuses** its PID; new aliases get new ones; dropped aliases fall out.
+- Alias↔accession stability (`generate_accession_map` in `submission_registry/identifiers.py`): given an existing accession map, a dataset alias that is still in the content **keeps** its PID; new aliases get new ones; dropped aliases fall out.
+  `amend` relies on this.
+  The upsert passes no existing map, so every run of `submit` or `submit-pending` accessions the datasets anew, as said above.
   Every other accession follows from the study PID and the alias, so it stays the same as long as both do.
   `submit` always calls `init_submission` (fresh UUID, empty map), so a new `submit` run of the same aliases mints *fresh* accessions.
   **`dskit metadata amend --submission-id <id>` extends a submission accessioned in the flat scheme**, whose study accession is `GHGA`, one letter and 14 digits.
@@ -150,10 +156,11 @@ The test bed runs the same sequence against a deployment, in `testbed/steps/test
   It then shows the current title of the submission and asks the data steward to confirm that the metadata belongs there, since no check can tell.
   It then runs `upsert_submission_content` and `complete_submission` as `submit` does: `upsert` refuses a submission that is not pending, and `get_study_pid` keeps the PID whatever its alias, so the map files it under the real study alias and the dataset PIDs derive from it.
   The title and description replace the internal name through `update_submission_header`, only once the metadata has passed validation.
-  A pending submission that already has content is accepted too, so a run that stopped before completing can be repeated, keeping its PIDs; this also finishes a `metadata submit` run that stopped before completing, which a second `submit` would accession anew.
+  A pending submission that already has content is accepted too, so a run that stopped before completing can be repeated, keeping its study PID while its datasets are accessioned anew; this also finishes a `metadata submit` run that stopped before completing, which a second `submit` would give a second study PID.
   `list-pending` prints every pending submission with its study PID, ID and title, through the registry's `get_pending_submissions`, so a reservation or a stopped run can be found again.
   The commands live in dskit (`ghga_datasteward_kit/study_pid_reservation.py` and `submit_pending.py`) and only chain `SubmissionRegistry` steps; the PID keeps the year of its reservation.
-  There is still no accession stability *across* submissions. → [changed by the feature](../epics/epic-0093-giraffe.md).
+  Across submissions, only a dataset block carries over: within a lineage, a dataset with the same files as a dataset of an earlier version gets that dataset's block back, under the new study PID.
+  Every other accession changes with the study PID.
 
 ### The LinkML model (current testbed model)
 
@@ -284,7 +291,7 @@ dataset accession → **ARS** access request/grant (`dataset_id: Accession`) →
 
 Collected here as a checklist; details in [`docs/epics/epic-0093-giraffe.md`](../epics/epic-0093-giraffe.md).
 
-1. **Accession format** was `{prefix}{14 random digits}` with no structure/version → done: `submit` mints `GHGA.YY.XXX.1` for studies, `{study_pid}.{alias}` for child entities and `{study_pid}.DS.xxx` for datasets (see [accession generation](#accession-generation-offline-random-study-pids)); only `amend` and `submit-legacy` still mint flat accessions, for already-accessioned submissions and for studies with a pre-assigned flat accession.
+1. **Accession format** was `{prefix}{14 random digits}` with no structure/version → done: `submit` mints `GHGA.YY.XXX.1` for studies, `{study_pid}.{alias}` for child entities and `{study_pid}.DS.ZZZ` for datasets (see [accession generation](#accession-generation-offline-random-study-pids)); only `amend` and `submit-legacy` still mint flat accessions, for already-accessioned submissions and for studies with a pre-assigned flat accession.
 2. **No cross-submission stability / no versioning** → studies gain a stable lineage (`GHGA.YY.XXX`) with an incrementing version; study-level supersession is **declared by the steward** (`--replaces` / `replace-study`) and recorded by metldata — never inferred from version order, since a predecessor may be a legacy accession that carries no version at all.
    The portal is the only online reader, via metldata's successor endpoint; RS's `superseded_by_id` stays unset and MASS only ever sees the existing `searchable_resource_deleted`.
 3. **File mapping is 1:1 and box-centric, with mapping as a prerequisite for archival** → many-accessions-per-file, study/submission-centric mapping, and the dependency **inverted**: files are archived first, then mapped against archived boxes.

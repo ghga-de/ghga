@@ -130,9 +130,7 @@ class LegacyAccessionRegistry(AccessionRegistry):
         """
         return True
 
-    def generate_accession(
-        self, *, class_name: str, alias: str, study_pid: str, used_accessions: set[str]
-    ) -> str:
+    def generate_accession(self, *, class_name: str, alias: str, study_pid: str) -> str:
         """Get the flat accession of a resource of the given class.
 
         The study keeps its accession, which `generate_accession_map` passes as

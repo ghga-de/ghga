@@ -19,13 +19,14 @@
 A submission lists in `supersedes` the studies its study supersedes. A study is
 superseded at most once, so its successor is unique, while a successor may supersede
 several studies, which is a merge. The functions here only compute; reading the
-submissions from the store is the caller's job.
+submissions from the store is the caller's job, or is done through the reader the
+caller passes.
 """
 
 from collections import Counter
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
-from typing import Self
+from typing import NamedTuple, Self
 
 from metldata.accession_registry.accession_registry_utils import is_study_pid
 from metldata.submission_registry.identifiers import lookup_study_pid
@@ -217,3 +218,51 @@ class SupersedeIndex:
             raise PredecessorAlreadySupersededError(
                 study_pid=study_pid, successor=successor
             )
+
+
+class SettledPredecessors(NamedTuple):
+    """The studies a submission supersedes, and the supersede index they were
+    checked against, or None if the submission supersedes none.
+    """
+
+    supersedes: tuple[str, ...]
+    supersede_index: SupersedeIndex | None
+
+
+def settle_predecessors(
+    *,
+    submission: SubmissionSummary,
+    supersedes: Sequence[str] | None,
+    predecessor_to_continue: str | None,
+    read_supersede_index: Callable[[], SupersedeIndex],
+) -> SettledPredecessors:
+    """Settle the studies the submission supersedes and check them before anything
+    is minted.
+
+    Without `supersedes`, the studies the submission declared in an earlier run are
+    kept, so that a run that stopped can be repeated without declaring them again.
+    The supersede index is read only if there are studies to check.
+
+    Raises:
+        PredecessorError: If a study cannot be superseded, or
+            `predecessor_to_continue` is not one of the superseded studies with a
+            study PID.
+    """
+    settled_supersedes = (
+        submission.supersedes if supersedes is None else tuple(supersedes)
+    )
+
+    supersede_index = None
+    if settled_supersedes:
+        supersede_index = read_supersede_index()
+        supersede_index.validate_predecessors(settled_supersedes)
+
+    if predecessor_to_continue is not None:
+        check_predecessor_to_continue(
+            predecessors=settled_supersedes,
+            predecessor_to_continue=predecessor_to_continue,
+        )
+
+    return SettledPredecessors(
+        supersedes=settled_supersedes, supersede_index=supersede_index
+    )

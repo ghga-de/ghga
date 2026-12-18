@@ -17,18 +17,33 @@
 """Logic for handling submissions."""
 
 from collections.abc import Sequence
+from typing import NamedTuple
 
 from ghga_service_commons.utils.utc_dates import now_as_utc
 from metldata.accession_registry.accession_registry import AccessionRegistry
+from metldata.accession_registry.accession_registry_utils import (
+    is_first_version,
+    study_root,
+)
+from metldata.accession_registry.accession_store import DatasetBlock
 from metldata.custom_types import SubmissionContent
+from metldata.document_index import DocumentIndex
 from metldata.model_utils.anchors import get_anchors_points_by_target
 from metldata.model_utils.config import MetadataModelConfig
+from metldata.model_utils.essentials import REUSED_ACCESSION_SLOT, is_file_class
 from metldata.model_utils.metadata_validator import MetadataValidator
 from metldata.submission_registry import models
 from metldata.submission_registry.event_publisher import SourceEventPublisher
+from metldata.submission_registry.file_sets import (
+    DatasetBlockConflictError,
+    check_files_in_one_dataset,
+    check_no_reuse_of_own_study,
+    match_dataset_blocks,
+)
 from metldata.submission_registry.identifiers import (
     generate_accession_map,
     generate_submission_id,
+    get_study_pid,
     lookup_study_pid,
 )
 from metldata.submission_registry.submission_store import SubmissionStore
@@ -37,12 +52,26 @@ from metldata.submission_registry.supersede import (
     PredecessorNotFoundError,
     PredecessorSupersededByPendingError,
     SupersedeIndex,
-    check_predecessor_to_continue,
+    settle_predecessors,
 )
 
 # a Submission is a SubmissionHeader too, so a header argument may carry the other
 # fields of a submission, which must not be copied with the header
 HEADER_FIELDS = set(models.SubmissionHeader.model_fields)
+
+
+class _IndexedSubmissions(NamedTuple):
+    """The other stored submissions, and their index with the new content as the
+    last document.
+    """
+
+    indexed_documents: DocumentIndex
+    other_submissions: list[models.Submission]
+
+    @property
+    def new_document_index(self) -> int:
+        """The index of the new content's document."""
+        return len(self.other_submissions)
 
 
 class SubmissionRegistryConfig(MetadataModelConfig):
@@ -58,6 +87,7 @@ class SubmissionRegistry:
     PredecessorError = PredecessorError
     PredecessorNotFoundError = PredecessorNotFoundError
     PredecessorSupersededByPendingError = PredecessorSupersededByPendingError
+    DatasetBlockConflictError = DatasetBlockConflictError
 
     class StatusError(RuntimeError):
         """Raised when the requested action requires a different submission status."""
@@ -117,6 +147,13 @@ class SubmissionRegistry:
         self._event_publisher = event_publisher
         self._accession_registry = accession_registry
         self._anchor_points_by_target = get_anchors_points_by_target(model=model)
+        self._study_class_name = config.study_class_name
+        self._dataset_class_name = config.dataset_class_name
+        self._file_class_names = [
+            class_name
+            for class_name in self._anchor_points_by_target
+            if is_file_class(class_name)
+        ]
         self._study_anchor = self._anchor_points_by_target[
             config.study_class_name
         ].root_slot
@@ -272,6 +309,75 @@ class SubmissionRegistry:
         if supersedes:
             self._read_supersede_index().validate_predecessors(supersedes)
 
+    def _has_reused_accession(self, content: SubmissionContent) -> bool:
+        """Return whether a file of the content carries a reused accession."""
+        return any(
+            file.get(REUSED_ACCESSION_SLOT)
+            for class_name in self._file_class_names
+            for file in content.get(
+                self._anchor_points_by_target[class_name].root_slot, []
+            )
+        )
+
+    def _index_with_other_submissions(
+        self, *, submission_id: str, content: SubmissionContent
+    ) -> _IndexedSubmissions:
+        """Index every other submission, and the content as the last document.
+
+        Every other submission is read in full, since a file may reuse a file of any
+        study. The submission's own stored content is left out, so that a run that
+        is repeated is not compared with its earlier run.
+        """
+        other_submissions = [
+            self._submission_store.get_by_id(other_id)
+            for other_id in self._submission_store.get_all_submission_ids()
+            if other_id != submission_id
+        ]
+        # indexed without accessions, so its files are found through their reused
+        # accessions, and its datasets need no PID yet
+        new_submission = models.Submission(id=submission_id, title="", content=content)
+        indexed_documents = DocumentIndex.from_submissions(
+            submissions=[*other_submissions, new_submission],
+            anchor_points_by_target=self._anchor_points_by_target,
+            study_class_name=self._study_class_name,
+            class_names=[self._dataset_class_name],
+        )
+        return _IndexedSubmissions(
+            indexed_documents=indexed_documents, other_submissions=other_submissions
+        )
+
+    def _find_reused_dataset_blocks(
+        self, *, indexed_submissions: _IndexedSubmissions, study_pid: str
+    ) -> dict[str, DatasetBlock]:
+        """Return the dataset block each dataset of the content reuses from a dataset
+        of an earlier version in the lineage of `study_pid`, keyed by the dataset's
+        alias. A study at version 1 has no earlier version, so nothing is reused.
+        """
+        root = study_root(study_pid)
+        if root is None or is_first_version(study_pid):
+            return {}
+
+        lineage_document_indices = [
+            index
+            for index, other_submission in enumerate(
+                indexed_submissions.other_submissions
+            )
+            if (
+                other_pid := lookup_study_pid(
+                    anchor=self._study_anchor,
+                    accession_map=other_submission.accession_map,
+                )
+            )
+            and study_root(other_pid) == root
+        ]
+
+        return match_dataset_blocks(
+            indexed_documents=indexed_submissions.indexed_documents,
+            new_document_index=indexed_submissions.new_document_index,
+            lineage_document_indices=lineage_document_indices,
+            dataset_class_name=self._dataset_class_name,
+        )
+
     def upsert_submission_content(
         self,
         *,
@@ -296,7 +402,9 @@ class SubmissionRegistry:
             SubmissionRegistry.SubmissionDoesNotExistError:
                 when no submission exists for the specified id.
             SubmissionRegistry.ValidationError:
-                when the provided content failed validation against the metadata model.
+                when the provided content failed validation against the metadata model,
+                or holds one file, compared by reuse chain, in two datasets or twice
+                in one dataset, or reuses a file of the study PID it holds already.
             SubmissionRegistry.StatusError:
                 when the status of the specified submission is not pending.
             SubmissionRegistry.PredecessorError:
@@ -305,6 +413,9 @@ class SubmissionRegistry:
                 study PID.
             SubmissionRegistry.StudyPidInUseError:
                 when another submission holds the study PID already.
+            SubmissionRegistry.DatasetBlockConflictError:
+                when two datasets of the lineage hold the same physical files under
+                different dataset blocks, so it is unclear which block to reuse.
         """
         submission = self._get_submission_with_status(
             id_=submission_id,
@@ -316,40 +427,71 @@ class SubmissionRegistry:
         self._metadata_validator.check_aliases_are_ascii(content)
         self._metadata_validator.check_alias_uniqueness(content)
 
-        supersedes = submission.supersedes if supersedes is None else tuple(supersedes)
-
-        # the store is read only for a submission that supersedes studies, since
-        # only then are there predecessors to check and a continued PID to look up
-        supersede_index = None
-        if supersedes:
-            supersede_index = self._read_supersede_index(
+        # the stored submission is left out, so that it does not count as superseding
+        # its own predecessors
+        predecessors = settle_predecessors(
+            submission=submission,
+            supersedes=supersedes,
+            predecessor_to_continue=predecessor_to_continue,
+            read_supersede_index=lambda: self._read_supersede_index(
                 excluded_submission_id=submission_id
-            )
-            supersede_index.validate_predecessors(supersedes)
+            ),
+        )
 
-        if predecessor_to_continue is not None:
-            check_predecessor_to_continue(
-                predecessors=supersedes, predecessor_to_continue=predecessor_to_continue
+        # A file of new content is the same as another file only through a reused
+        # accession. Without one, there is nothing to check and no dataset block to
+        # reuse, so the other submissions are not read.
+        indexed_submissions = None
+        if self._has_reused_accession(content):
+            indexed_submissions = self._index_with_other_submissions(
+                submission_id=submission_id, content=content
             )
+            check_files_in_one_dataset(
+                indexed_documents=indexed_submissions.indexed_documents,
+                document_index=indexed_submissions.new_document_index,
+                dataset_class_name=self._dataset_class_name,
+            )
+            held_study_pid = lookup_study_pid(
+                anchor=self._study_anchor, accession_map=submission.accession_map
+            )
+            if held_study_pid is not None:
+                check_no_reuse_of_own_study(
+                    indexed_documents=indexed_submissions.indexed_documents,
+                    document_index=indexed_submissions.new_document_index,
+                    study_pid=held_study_pid,
+                )
 
-        updated_accession_map = generate_accession_map(
+        # settled after the checks, since a new root is minted here; its lineage
+        # decides which dataset blocks are reused
+        study_pid = get_study_pid(
             content=content,
-            existing_accession_map=submission.accession_map,
+            accession_map=submission.accession_map,
             accession_registry=self._accession_registry,
             anchor_points_by_target=self._anchor_points_by_target,
             predecessor_to_continue=predecessor_to_continue,
         )
 
+        # no existing map: the content may differ from an earlier run of this
+        # pending submission, so every dataset is accessioned again
+        updated_accession_map = generate_accession_map(
+            content=content,
+            study_pid=study_pid,
+            accession_registry=self._accession_registry,
+            anchor_points_by_target=self._anchor_points_by_target,
+            reused_dataset_blocks=(
+                {}
+                if indexed_submissions is None
+                else self._find_reused_dataset_blocks(
+                    indexed_submissions=indexed_submissions, study_pid=study_pid
+                )
+            ),
+        )
+
         # the submission store is the source of truth for the study PIDs, and a
         # continued PID is registered nowhere else, while a new root is kept unique
         # by the accession store
-        study_pid = lookup_study_pid(
-            anchor=self._study_anchor, accession_map=updated_accession_map
-        )
-        if (
-            supersede_index is not None
-            and study_pid is not None
-            and (holder := supersede_index.submissions_by_study.get(study_pid))
+        if predecessors.supersede_index is not None and (
+            holder := predecessors.supersede_index.submissions_by_study.get(study_pid)
         ):
             raise self.StudyPidInUseError(study_pid=study_pid, submission_id=holder.id)
 
@@ -357,7 +499,7 @@ class SubmissionRegistry:
             update={
                 "content": content,
                 "accession_map": updated_accession_map,
-                "supersedes": supersedes,
+                "supersedes": predecessors.supersedes,
             }
         )
         self._submission_store.update_existing(submission=updated_submission)

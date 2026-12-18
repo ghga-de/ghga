@@ -20,7 +20,7 @@
   The file name corresponds to the event key.
   The event type is stored together with the payload in the event file.
 
-- **`accession_store_path`** *(string, format: path)*: A JSON file holding the random blocks of the study PIDs minted so far, by year, so that none is minted twice, and the accessions minted before study PIDs.
+- **`accession_store_path`** *(string, format: path)*: A JSON file holding the root blocks of the study PIDs minted so far, by year, each with the dataset blocks minted under it, so that none is minted twice, and the accessions minted before study PIDs.
 
 - **`study_class_name`** *(string)*: Name of the metadata model class whose entity takes the study PID.
   The model must anchor it on the 'studies' slot.

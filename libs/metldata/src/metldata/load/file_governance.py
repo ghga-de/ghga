@@ -20,16 +20,13 @@ from typing import TypeAlias
 
 from hexkit.protocols.dao import Dao, DaoFactoryProtocol
 from metldata.artifacts_rest.models import ArtifactInfo
-from metldata.governance import (
-    GovernanceMetadata,
-    GovernanceResolutionError,
-    resolve_files_governance,
-)
+from metldata.document_index import DocumentIndex
+from metldata.governance import GovernanceResolutionError, resolve_files_governance
 from metldata.load.models import ArtifactResourceDict, FileGovernanceRecord
 from metldata.load.validate import ArtifactResourcesInvalid
 from metldata.metadata_utils import SelfIdLookUpError, lookup_self_id
 from metldata.model_utils.anchors import AnchorPointNotFoundError
-from metldata.model_utils.essentials import is_file_class
+from metldata.model_utils.essentials import GOVERNANCE_CLASSES, is_file_class
 
 FILE_GOVERNANCE_COLLECTION_NAME = "file_governance"
 
@@ -87,8 +84,10 @@ def resolve_governance_records(
             ]
             governance_by_file_accession = resolve_files_governance(
                 file_accessions=file_accessions,
-                metadata=GovernanceMetadata.from_artifacts(
-                    contents=[content], anchor_points_by_target=anchor_points_by_target
+                indexed_documents=DocumentIndex.from_artifacts(
+                    contents=[content],
+                    anchor_points_by_target=anchor_points_by_target,
+                    class_names=GOVERNANCE_CLASSES,
                 ),
             )
         except (

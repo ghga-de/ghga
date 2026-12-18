@@ -115,6 +115,12 @@ The new study's PID depends on what it supersedes:
 - one flat accession: it gets a new lineage at version `1`;
 - several studies, a merge: the command lists those with a study PID and asks which lineage to continue, or none for a new lineage, so it has to run in a terminal; a merge of flat accessions only gets a new lineage without asking.
 
+A dataset of a continued study can keep its block, the last part of its PID.
+If its files are the same as those of a dataset in any earlier version of the lineage, it gets that dataset's block, such as `GHGA.24.ABC.2.DS.K7Q` after `GHGA.24.ABC.1.DS.K7Q`.
+Files count as the same through `reused_accession`: a file that reuses an earlier file, directly or through other files, is that file.
+A dataset without files always gets a new block.
+A new lineage gets new blocks for all its datasets, also after a merge.
+
 A study can be superseded only once.
 Before writing anything, the command refuses a study that is named twice, that no stored submission holds, whose submission is not completed, or that another study supersedes already.
 If that other study's submission is pending, such as one left by a run that stopped before completing, the message names it; finish it with `metadata submit-pending`.
@@ -197,7 +203,8 @@ The command refuses, before writing anything:
 - a submission that is not pending, such as one already submitted;
 - metadata that fails validation; the reservation then stays as it was, and the corrected metadata can be submitted to it.
 
-If the command fails after the metadata is stored but before the submission is completed, run it again with the same arguments: it keeps every PID and completes the submission.
+If the command fails after the metadata is stored but before the submission is completed, run it again with the same arguments: it keeps the study PID and completes the submission.
+The datasets get their PIDs anew on every run, since the metadata may have changed in between; a dataset whose files are the same as those of a dataset in an earlier version of the study, compared through `reused_accession`, gets that dataset's block again.
 A `metadata submit` run that stopped before completing can be finished the same way, with the ID and study PID of its stored submission, where running `metadata submit` again would mint a second study PID.
 Do not run `metadata submit` for a study with a reserved PID, since it mints a second PID for the study; use `submit-pending` with the reserved PID instead.
 `metadata list-pending` shows the ID, study PID and title of every pending submission.

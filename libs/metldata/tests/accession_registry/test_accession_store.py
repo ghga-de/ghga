@@ -62,11 +62,63 @@ def test_save_duplicate_rejected(
         accession_store.save(year="26", random_block="CBR")
 
 
+def test_save_dataset_blocks(
+    config_sub_fixture: SubmissionConfig,  # noqa: F811
+):
+    """Dataset blocks are kept under their root block, so the same block may exist
+    under two root blocks or two years.
+    """
+    accession_store = AccessionStore(config=config_sub_fixture)
+    accession_store.save(year="26", random_block="CBR")
+    accession_store.save(year="26", random_block="JTF")
+    accession_store.save(year="27", random_block="CBR")
+
+    accession_store.save_dataset_block(year="26", root_block="CBR", dataset_block="M4X")
+    accession_store.save_dataset_block(year="26", root_block="CBR", dataset_block="P2A")
+    accession_store.save_dataset_block(year="26", root_block="JTF", dataset_block="M4X")
+    accession_store.save_dataset_block(year="27", root_block="CBR", dataset_block="M4X")
+
+    assert accession_store.get_dataset_blocks(year="26", root_block="CBR") == {
+        "M4X",
+        "P2A",
+    }
+    assert accession_store.get_dataset_blocks(year="26", root_block="JTF") == {"M4X"}
+    assert accession_store.get_dataset_blocks(year="27", root_block="CBR") == {"M4X"}
+    assert accession_store.get_random_blocks(year="26") == {"CBR", "JTF"}
+
+
+def test_no_dataset_blocks(
+    config_sub_fixture: SubmissionConfig,  # noqa: F811
+):
+    """A new root block holds no dataset blocks, and neither does one the store does
+    not hold.
+    """
+    accession_store = AccessionStore(config=config_sub_fixture)
+    accession_store.save(year="26", random_block="CBR")
+
+    assert accession_store.get_dataset_blocks(year="26", root_block="CBR") == set()
+    assert accession_store.get_dataset_blocks(year="26", root_block="JTF") == set()
+
+
+def test_save_dataset_duplicate_rejected(
+    config_sub_fixture: SubmissionConfig,  # noqa: F811
+):
+    """A dataset block cannot be saved twice under the same root block."""
+    accession_store = AccessionStore(config=config_sub_fixture)
+    accession_store.save(year="26", random_block="CBR")
+    accession_store.save_dataset_block(year="26", root_block="CBR", dataset_block="M4X")
+
+    with pytest.raises(AccessionStore.DatasetAccessionAlreadyExistsError):
+        accession_store.save_dataset_block(
+            year="26", root_block="CBR", dataset_block="M4X"
+        )
+
+
 def test_file_format_keeps_legacy(
     config_sub_fixture: SubmissionConfig,  # noqa: F811
 ):
-    """The store is a JSON file with the random blocks per year, and saving keeps
-    the legacy accessions in it untouched.
+    """The store is a JSON file with the root blocks per year, each with its dataset
+    blocks, and saving keeps the legacy accessions in it untouched.
     """
     store_path = config_sub_fixture.accession_store_path
     store_path.write_text(
@@ -76,10 +128,12 @@ def test_file_format_keeps_legacy(
     accession_store = AccessionStore(config=config_sub_fixture)
 
     accession_store.save(year="26", random_block="CBR")
+    accession_store.save(year="26", random_block="JTF")
+    accession_store.save_dataset_block(year="26", root_block="CBR", dataset_block="M4X")
 
     assert json.loads(store_path.read_text(encoding="utf-8")) == {
         "legacy": ["GHGAS12345678901234"],
-        "years": {"26": ["CBR"]},
+        "years": {"26": {"CBR": ["M4X"], "JTF": []}},
     }
 
 
@@ -120,7 +174,7 @@ def test_migrate_legacy_store(
 
     assert json.loads((tmp_path / "accession_store").read_text(encoding="utf-8")) == {
         "legacy": ["GHGAS12345678901234", "GHGAF98765432109876"],
-        "years": {"26": ["CBR"]},
+        "years": {"26": {"CBR": []}},
     }
     assert (tmp_path / "accession_store.bak").read_text(encoding="utf-8") == FLAT_STORE
 

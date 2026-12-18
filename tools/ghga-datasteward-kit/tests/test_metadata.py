@@ -21,12 +21,14 @@ import os
 import re
 import shutil
 import sys
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from functools import partial
 from pathlib import Path
+from typing import NamedTuple
 
 import pytest
 import typer
+import yaml
 
 from ghga_datasteward_kit import study_pid_reservation
 from ghga_datasteward_kit.amendment import amendment, legacy_accessioning
@@ -45,6 +47,7 @@ from ghga_datasteward_kit.cli.metadata import (
 from ghga_datasteward_kit.cli.metadata import submit_legacy as submit_legacy_command
 from ghga_datasteward_kit.cli.metadata import submit_pending as submit_pending_command
 from ghga_service_commons.utils.accessions import STUDY_PID_PATTERN
+from metldata.metadata_utils import normalize_alias
 from metldata.model_utils.anchors import AnchorPoint
 from metldata.model_utils.metadata_validator import MetadataValidationError
 from metldata.submission_registry.models import Submission
@@ -1102,9 +1105,11 @@ def test_submit_pending_refuses_completed_submission_before_asking(
 
 
 @pytest.mark.usefixtures("confirm_submit_pending")
-def test_submit_pending_invalid_metadata_keeps_reservation(example_workdir: Path):
-    """Test that metadata failing validation leaves the reservation as it was, the
-    internal name included.
+def test_submit_pending_invalid_metadata_keeps_reservation(
+    example_workdir: Path, capsys: pytest.CaptureFixture[str]
+):
+    """Test that metadata failing validation is refused with the validation message,
+    and leaves the reservation as it was, the internal name included.
     """
     submission_id, study_pid = reserve()
     submission_before = read_submission(submission_id=submission_id)
@@ -1112,13 +1117,16 @@ def test_submit_pending_invalid_metadata_keeps_reservation(example_workdir: Path
         old="  - alias: test_sample_02\n", new="  - alias: test_sample_01\n"
     )
 
-    with pytest.raises(MetadataValidationError, match="test_sample_01"):
+    with pytest.raises(typer.Abort):
         submit_reserved(
             submission_id=submission_id,
             study_pid=study_pid,
             metadata_path=metadata_path,
         )
 
+    message = capsys.readouterr().out.splitlines()[-1]
+    assert message.startswith("Validation failed due to following issues:")
+    assert "test_sample_01" in message
     assert read_submission(submission_id=submission_id) == submission_before
 
 
@@ -1127,7 +1135,8 @@ def test_submit_pending_rerun_after_stop_before_completion(
     example_workdir: Path, monkeypatch: pytest.MonkeyPatch
 ):
     """Test that a run that stopped after storing the metadata but before completing
-    the submission can be repeated, keeping every PID it minted.
+    the submission can be repeated. It keeps the study PID, while the datasets are
+    accessioned again, since the metadata may have changed between the runs.
     """
     submission_id, study_pid = reserve()
 
@@ -1144,7 +1153,12 @@ def test_submit_pending_rerun_after_stop_before_completion(
     submit_reserved(submission_id=submission_id, study_pid=study_pid)
 
     submission = read_submission(submission_id=submission_id)
-    assert submission["accession_map"] == stopped["accession_map"]
+    assert submission["accession_map"]["studies"] == stopped["accession_map"]["studies"]
+    assert set(submission["accession_map"]["datasets"]) == set(
+        stopped["accession_map"]["datasets"]
+    )
+    for alias, dataset_pid in submission["accession_map"]["datasets"].items():
+        assert dataset_pid != stopped["accession_map"]["datasets"][alias]
     assert submission["status_history"][-1]["new_status"] == "completed"
 
 
@@ -1363,6 +1377,54 @@ def test_submit_failed_completion_reports_the_pending_submission(
     assert "stopped before completing" in output
 
 
+def failing_upsert(self: SubmissionRegistry, **kwargs) -> None:
+    """Stand in for a lineage whose datasets hold the same files under different
+    dataset blocks.
+    """
+    raise SubmissionRegistry.DatasetBlockConflictError(blocks={"K7P", "M3Q"})
+
+
+def test_submit_reports_a_dataset_block_conflict(
+    example_workdir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+):
+    """A dataset block conflict in the lineage ends `submit` with a message naming
+    the blocks and the pending submission it leaves, not with a traceback.
+    """
+    monkeypatch.setattr(SubmissionRegistry, "upsert_submission_content", failing_upsert)
+
+    with pytest.raises(typer.Abort):
+        submit_study()
+
+    submission = read_single_submission()
+    output = capsys.readouterr().out
+    assert f"Submission {submission['id']} was created but not completed" in output
+    assert "['K7P', 'M3Q']" in output
+
+
+@pytest.mark.usefixtures("confirm_submit_pending")
+def test_submit_pending_reports_a_dataset_block_conflict(
+    example_workdir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+):
+    """A dataset block conflict in the lineage ends `submit-pending` with a message
+    naming the blocks, not with a traceback, and leaves the submission as it was.
+    """
+    submission_id, study_pid = reserve()
+    submission_before = read_submission(submission_id=submission_id)
+    monkeypatch.setattr(SubmissionRegistry, "upsert_submission_content", failing_upsert)
+
+    with pytest.raises(typer.Abort):
+        submit_reserved(submission_id=submission_id, study_pid=study_pid)
+
+    assert capsys.readouterr().out.splitlines()[-1] == str(
+        SubmissionRegistry.DatasetBlockConflictError(blocks={"K7P", "M3Q"})
+    )
+    assert read_submission(submission_id=submission_id) == submission_before
+
+
 def test_submit_replaces_again_after_a_stopped_run_names_the_pending_submission(
     example_workdir: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1397,3 +1459,269 @@ def test_submit_replaces_again_after_a_stopped_run_names_the_pending_submission(
     )
     assert f"held by the pending submission '{pending_id}'" in output
     assert "Finish it with 'dskit metadata submit-pending'." in output
+
+
+def file_accession(study_pid: str, alias: str) -> str:
+    """Return the accession of the file with the given alias in the given study."""
+    return f"{study_pid}.{normalize_alias(alias)}"
+
+
+def write_metadata_reusing(
+    *,
+    reused_accessions: tuple[str, str],
+    in_two_datasets: bool = False,
+    path: Path = Path("reusing_metadata.yaml"),
+) -> Path:
+    """Write the original metadata with its two sample files reusing the given
+    accessions, and return its path. With `in_two_datasets`, the second sample file
+    and the second experiment file move to a second dataset.
+    """
+    metadata = yaml.safe_load(ORIGINAL_METADATA_PATH.read_text(encoding="utf-8"))
+    first_file, second_file = metadata["sample_files"]
+    first_file["reused_accession"], second_file["reused_accession"] = reused_accessions
+
+    if in_two_datasets:
+        (first_dataset,) = metadata["datasets"]
+        first_dataset["sample_files"].remove("test_sample_01_R2")
+        first_dataset["experiment_files"].remove("test_sample_02_R2")
+        metadata["datasets"].append(
+            {
+                "alias": "test_dataset_02",
+                "data_access_policy": "test_dap_01",
+                "sample_files": ["test_sample_01_R2"],
+                "experiment_files": ["test_sample_02_R2"],
+            }
+        )
+        second_file["dataset"] = "test_dataset_02"
+        metadata["experiment_files"][1]["dataset"] = "test_dataset_02"
+
+    path.write_text(yaml.safe_dump(metadata), encoding="utf-8")
+    return path
+
+
+def submit_reusing_study(*, predecessor: str) -> str:
+    """Submit a study whose sample files reuse those of the predecessor, without
+    superseding it, and return its study PID.
+    """
+    paths_before = submission_paths()
+    submit(
+        submission_title="Reusing",
+        submission_description="Reuses the predecessor's files",
+        metadata_path=write_metadata_reusing(
+            reused_accessions=(
+                file_accession(predecessor, "test_sample_01_R1"),
+                file_accession(predecessor, "test_sample_01_R2"),
+            ),
+            path=Path("reusing_study.yaml"),
+        ),
+        config_path=METADATA_CONFIG_PATH,
+    )
+    (path,) = submission_paths() - paths_before
+    return study_pid_of(json.loads(path.read_text(encoding="utf-8")))
+
+
+class DskitStudies(NamedTuple):
+    """The completed studies a flow may supersede: a study with a study PID, a
+    second one whose files reuse the first one's, and one with a legacy accession.
+    """
+
+    predecessor: str
+    reusing_study: str
+    legacy_study: str
+
+
+def _replaces_legacy(studies: DskitStudies) -> list[str]:
+    return [studies.legacy_study]
+
+
+def _merges(studies: DskitStudies) -> list[str]:
+    return [studies.predecessor, studies.reusing_study]
+
+
+def _continues(studies: DskitStudies) -> list[str]:
+    return [studies.predecessor]
+
+
+# The `--replaces` values of each way of running `submit`. A merge prompt is
+# answered with a new lineage by `run_submit`.
+SUBMIT_FLOWS: dict[str, Callable[[DskitStudies], list[str]]] = {
+    "fresh_root": lambda _: [],
+    "replaces_legacy": _replaces_legacy,
+    "merge_new_root": _merges,
+    "replaces_continued": _continues,
+}
+
+
+def run_submit(
+    *, replaces: list[str], metadata_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Run `submit`, answering a merge prompt with a new lineage."""
+    pretend_terminal(monkeypatch)
+    # the last option of the merge prompt starts a new lineage
+    monkeypatch.setattr(typer, "prompt", lambda *args, **kwargs: len(replaces) + 1)
+    submit(
+        submission_title="Test Title",
+        submission_description="Test Description",
+        metadata_path=metadata_path,
+        config_path=METADATA_CONFIG_PATH,
+        replaces=replaces,
+    )
+
+
+@pytest.fixture
+def stored_studies(example_workdir: Path) -> DskitStudies:
+    """Store a study with a study PID, a study reusing its files, and a study with a
+    legacy accession.
+    """
+    predecessor = study_pid_of(submit_study())
+    reusing_study = submit_reusing_study(predecessor=predecessor)
+    _, legacy_map = submit_legacy()
+    legacy_study = next(iter(legacy_map["studies"].values()))
+    return DskitStudies(
+        predecessor=predecessor,
+        reusing_study=reusing_study,
+        legacy_study=legacy_study,
+    )
+
+
+def metadata_holding_one_file_twice(
+    studies: DskitStudies, *, through_chain: bool, in_two_datasets: bool
+) -> Path:
+    """Write metadata whose two sample files reuse the predecessor's first file, by
+    the same accession or through the reusing study's file, in one dataset or two.
+    """
+    second = studies.reusing_study if through_chain else studies.predecessor
+    return write_metadata_reusing(
+        reused_accessions=(
+            file_accession(studies.predecessor, "test_sample_01_R1"),
+            file_accession(second, "test_sample_01_R1"),
+        ),
+        in_two_datasets=in_two_datasets,
+    )
+
+
+ONE_FILE_TWICE = pytest.mark.parametrize(
+    "through_chain, in_two_datasets",
+    [(False, True), (True, True), (False, False), (True, False)],
+    ids=[
+        "literal_two_datasets",
+        "chain_two_datasets",
+        "literal_one_dataset",
+        "chain_one_dataset",
+    ],
+)
+
+
+@ONE_FILE_TWICE
+@pytest.mark.parametrize("flow", SUBMIT_FLOWS.values(), ids=SUBMIT_FLOWS.keys())
+def test_submit_refuses_one_file_twice(
+    flow: Callable[[DskitStudies], list[str]],
+    through_chain: bool,
+    in_two_datasets: bool,
+    stored_studies: DskitStudies,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+):
+    """`submit` refuses metadata holding one file in two datasets or twice in one
+    dataset, on every way of running it. It mints nothing, and the message names the
+    files and the pending submission it leaves without a study PID.
+    """
+    accession_store_before = Path("accession_store").read_bytes()
+    paths_before = submission_paths()
+    capsys.readouterr()
+
+    with pytest.raises(typer.Abort):
+        run_submit(
+            replaces=flow(stored_studies),
+            metadata_path=metadata_holding_one_file_twice(
+                stored_studies,
+                through_chain=through_chain,
+                in_two_datasets=in_two_datasets,
+            ),
+            monkeypatch=monkeypatch,
+        )
+
+    (path,) = submission_paths() - paths_before
+    pending = json.loads(path.read_text(encoding="utf-8"))
+    assert pending["accession_map"] == {}
+    output = capsys.readouterr().out
+    assert f"Submission {pending['id']} was created but not completed" in output
+    assert "test_sample_01_R1, test_sample_01_R2" in output
+    assert Path("accession_store").read_bytes() == accession_store_before
+
+
+def _stop_submit(replaces: list[str], monkeypatch: pytest.MonkeyPatch) -> str:
+    """Run `submit` with the original metadata, stopping before completion, and
+    return the ID of the pending submission it leaves.
+    """
+    paths_before = submission_paths()
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            SubmissionRegistry, "complete_submission", failing_complete_submission
+        )
+        with pytest.raises(typer.Abort):
+            run_submit(
+                replaces=replaces,
+                metadata_path=ORIGINAL_METADATA_PATH,
+                monkeypatch=patch,
+            )
+    (path,) = submission_paths() - paths_before
+    return path.stem
+
+
+# How each way of reaching `submit-pending` leaves its pending submission: a
+# reserved study PID, or a `submit` run that stopped before completing.
+PENDING_FLOWS: dict[str, Callable[[DskitStudies, pytest.MonkeyPatch], str]] = {
+    "reserved": lambda _, __: reserve()[0],
+    "stopped_fresh_root": lambda _, monkeypatch: _stop_submit([], monkeypatch),
+    "stopped_replaces_legacy": lambda studies, monkeypatch: _stop_submit(
+        _replaces_legacy(studies), monkeypatch
+    ),
+    "stopped_merge_new_root": lambda studies, monkeypatch: _stop_submit(
+        _merges(studies), monkeypatch
+    ),
+    "stopped_replaces_continued": lambda studies, monkeypatch: _stop_submit(
+        _continues(studies), monkeypatch
+    ),
+}
+
+
+@ONE_FILE_TWICE
+@pytest.mark.parametrize("flow", PENDING_FLOWS.values(), ids=PENDING_FLOWS.keys())
+def test_submit_pending_refuses_one_file_twice(
+    flow: Callable[[DskitStudies, pytest.MonkeyPatch], str],
+    through_chain: bool,
+    in_two_datasets: bool,
+    stored_studies: DskitStudies,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+):
+    """`submit-pending` refuses metadata holding one file in two datasets or twice
+    in one dataset, on every kind of pending submission. It aborts with the
+    validation message, and leaves the pending submission and the accession store
+    as they were.
+    """
+    submission_id = flow(stored_studies, monkeypatch)
+    submission_before = read_submission(submission_id=submission_id)
+    study_pid = study_pid_of(submission_before)
+    accession_store_before = Path("accession_store").read_bytes()
+    pretend_terminal(monkeypatch)
+    monkeypatch.setattr(typer, "confirm", lambda *args, **kwargs: True)
+    capsys.readouterr()
+
+    with pytest.raises(typer.Abort):
+        submit_reserved(
+            submission_id=submission_id,
+            study_pid=study_pid,
+            metadata_path=metadata_holding_one_file_twice(
+                stored_studies,
+                through_chain=through_chain,
+                in_two_datasets=in_two_datasets,
+            ),
+        )
+
+    message = capsys.readouterr().out.splitlines()[-1]
+    assert message.startswith("Validation failed due to following issues:")
+    assert "test_sample_01_R1, test_sample_01_R2" in message
+    assert read_submission(submission_id=submission_id) == submission_before
+    assert Path("accession_store").read_bytes() == accession_store_before

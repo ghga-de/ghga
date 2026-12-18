@@ -16,13 +16,14 @@
 
 """Logic for handling identifiers and accessions."""
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from uuid import uuid4
 
 from pydantic import Json
 
 from metldata.accession_registry import AccessionRegistry
+from metldata.accession_registry.accession_store import DatasetBlock
 from metldata.custom_types import SubmissionContent
 from metldata.metadata_utils import lookup_self_id
 from metldata.model_utils.anchors import (
@@ -72,13 +73,14 @@ def get_accession(
     alias: str,
     params: SubmissionParams,
     study_pid: str,
-    used_accessions: set[str],
+    reused_dataset_blocks: Mapping[str, DatasetBlock],
 ) -> str:
     """Get the accession of the resource with the given alias, in the class under
     the given anchor.
 
-    The accession in the existing map is kept. An alias without one gets a new
-    accession from the accession registry, which is added to `used_accessions`.
+    The accession in the existing map is kept. A dataset whose alias is in
+    `reused_dataset_blocks` gets a PID built from that block. Any other alias gets
+    an accession from the accession registry.
 
     Raises:
         AccessionGenerationError: If the accession registry finds no unused accession.
@@ -92,16 +94,16 @@ def get_accession(
     class_name = lookup_class_by_anchor_point(
         root_slot=anchor, target_by_anchor_point=params.target_by_anchor_point
     )
-    accession = params.accession_registry.generate_accession(
-        class_name=class_name,
-        alias=alias,
-        study_pid=study_pid,
-        used_accessions=used_accessions,
+    if params.accession_registry.is_dataset_class(class_name):
+        reused_dataset_block = reused_dataset_blocks.get(alias)
+        if reused_dataset_block is not None:
+            return params.accession_registry.generate_dataset_accession(
+                study_pid=study_pid, reused_dataset_block=reused_dataset_block
+            )
+
+    return params.accession_registry.generate_accession(
+        class_name=class_name, alias=alias, study_pid=study_pid
     )
-
-    used_accessions.add(accession)
-
-    return accession
 
 
 def get_aliases_for_resources(
@@ -137,7 +139,9 @@ def lookup_study_pid(*, anchor: str, accession_map: AccessionMap) -> str | None:
 def get_study_pid(
     *,
     content: SubmissionContent,
-    params: SubmissionParams,
+    accession_map: AccessionMap,
+    accession_registry: AccessionRegistry,
+    anchor_points_by_target: dict[str, AnchorPoint],
     predecessor_to_continue: str | None = None,
 ) -> str:
     """Get the PID of the study in the provided content.
@@ -146,22 +150,20 @@ def get_study_pid(
     in the provided accession map is kept, whatever its alias, so re-upserting a
     submission never changes it. Otherwise one is requested from the accession
     registry: the next version of `predecessor_to_continue` if given, else a new
-    lineage.
+    root.
 
     Raises:
         MissingStudyError: If the content holds no study.
         AccessionGenerationError: If no study PID can be generated.
     """
-    for anchor, resources in content.items():
-        class_name = lookup_class_by_anchor_point(
-            root_slot=anchor, target_by_anchor_point=params.target_by_anchor_point
-        )
-        if not params.accession_registry.is_study_class(class_name) or not resources:
+    for class_name, anchor_point in anchor_points_by_target.items():
+        anchor = anchor_point.root_slot
+        if not accession_registry.is_study_class(class_name) or not content.get(anchor):
             continue
 
         return lookup_study_pid(
-            anchor=anchor, accession_map=params.accession_map
-        ) or params.accession_registry.generate_study_accession(
+            anchor=anchor, accession_map=accession_map
+        ) or accession_registry.generate_study_accession(
             predecessor_to_continue=predecessor_to_continue
         )
 
@@ -183,13 +185,14 @@ def get_pid_anchors(
     }
 
 
-def generate_accession_map(
+def generate_accession_map(  # noqa: PLR0913
     *,
     content: SubmissionContent,
     existing_accession_map: AccessionMap | None = None,
     accession_registry: AccessionRegistry,
     anchor_points_by_target: dict[str, AnchorPoint],
-    predecessor_to_continue: str | None = None,
+    study_pid: str | None = None,
+    reused_dataset_blocks: Mapping[str, DatasetBlock] | None = None,
 ) -> AccessionMap:
     """Generate an accession map for the provided content, holding the study PID
     and the dataset PIDs only. Every other accession is composed from the study PID
@@ -199,15 +202,20 @@ def generate_accession_map(
     new accessions are added for new content resources. Existing accessions are kept if
     the corresponding content resource still exists, otherwise they are removed.
 
-    The study PID is settled first, since every other accession derives from it. A
-    new one continues the lineage of `predecessor_to_continue` if given.
+    The study gets `study_pid` if given, else the PID the existing map holds, else
+    a new root.
+
+    `reused_dataset_blocks` maps the alias of a dataset to the dataset block it
+    reuses from its lineage; such a dataset gets a PID built from that block.
 
     Raises:
-        MissingStudyError: If the content holds no study.
+        MissingStudyError: If no `study_pid` is given and the content holds no study.
         AccessionGenerationError: If the accession registry finds no unused accession.
     """
     if existing_accession_map is None:
         existing_accession_map = {}
+    if reused_dataset_blocks is None:
+        reused_dataset_blocks = {}
 
     params = SubmissionParams(
         accession_registry=accession_registry,
@@ -217,18 +225,16 @@ def generate_accession_map(
         accession_map=existing_accession_map,
     )
 
-    study_pid = get_study_pid(
-        content=content,
-        params=params,
-        predecessor_to_continue=predecessor_to_continue,
-    )
+    if study_pid is None:
+        study_pid = get_study_pid(
+            content=content,
+            accession_map=existing_accession_map,
+            accession_registry=accession_registry,
+            anchor_points_by_target=anchor_points_by_target,
+        )
 
-    existing_accessions = {
-        accession
-        for accessions_by_alias in existing_accession_map.values()
-        for accession in accessions_by_alias.values()
-    }
-
+    # the anchors of the study and dataset classes, such as 'studies' and 'datasets',
+    # since the map holds the accessions of these two classes only
     pid_anchors = get_pid_anchors(
         accession_registry=accession_registry,
         anchor_points_by_target=anchor_points_by_target,
@@ -241,7 +247,7 @@ def generate_accession_map(
                 alias=alias,
                 params=params,
                 study_pid=study_pid,
-                used_accessions=existing_accessions,
+                reused_dataset_blocks=reused_dataset_blocks,
             )
             for alias in get_aliases_for_resources(
                 resources=resources,

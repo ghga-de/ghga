@@ -26,6 +26,7 @@ classes:
       - checksum
       - sample
       - dataset
+      - reused_accession
     slot_usage:
       alias:
         required: true
@@ -56,6 +57,7 @@ classes:
       - checksum
       - experiment
       - dataset
+      - reused_accession
     slot_usage:
       alias:
         required: true
@@ -248,6 +250,9 @@ slots:
     description: >-
       The dataset associated with an entity.
     range: Dataset
+
+  reused_accession:
+    description: The accession of an earlier file that this file reuses.
 
   data_access_policies:
     description: >-
