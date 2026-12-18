@@ -1377,6 +1377,54 @@ def test_submit_failed_completion_reports_the_pending_submission(
     assert "stopped before completing" in output
 
 
+def failing_upsert(self: SubmissionRegistry, **kwargs) -> None:
+    """Stand in for a lineage whose datasets hold the same files under different
+    dataset blocks.
+    """
+    raise SubmissionRegistry.DatasetBlockConflictError(blocks={"K7P", "M3Q"})
+
+
+def test_submit_reports_a_dataset_block_conflict(
+    example_workdir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+):
+    """A dataset block conflict in the lineage ends `submit` with a message naming
+    the blocks and the pending submission it leaves, not with a traceback.
+    """
+    monkeypatch.setattr(SubmissionRegistry, "upsert_submission_content", failing_upsert)
+
+    with pytest.raises(typer.Abort):
+        submit_study()
+
+    submission = read_single_submission()
+    output = capsys.readouterr().out
+    assert f"Submission {submission['id']} was created but not completed" in output
+    assert "['K7P', 'M3Q']" in output
+
+
+@pytest.mark.usefixtures("confirm_submit_pending")
+def test_submit_pending_reports_a_dataset_block_conflict(
+    example_workdir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+):
+    """A dataset block conflict in the lineage ends `submit-pending` with a message
+    naming the blocks, not with a traceback, and leaves the submission as it was.
+    """
+    submission_id, study_pid = reserve()
+    submission_before = read_submission(submission_id=submission_id)
+    monkeypatch.setattr(SubmissionRegistry, "upsert_submission_content", failing_upsert)
+
+    with pytest.raises(typer.Abort):
+        submit_reserved(submission_id=submission_id, study_pid=study_pid)
+
+    assert capsys.readouterr().out.splitlines()[-1] == str(
+        SubmissionRegistry.DatasetBlockConflictError(blocks={"K7P", "M3Q"})
+    )
+    assert read_submission(submission_id=submission_id) == submission_before
+
+
 def test_submit_replaces_again_after_a_stopped_run_names_the_pending_submission(
     example_workdir: Path,
     monkeypatch: pytest.MonkeyPatch,
