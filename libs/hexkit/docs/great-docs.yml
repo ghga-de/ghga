@@ -325,6 +325,7 @@ reference:
       - providers.mongodb.migrations.validate_doc
       - providers.mongodb.migrations.MigrationStepError
       - providers.mongodb.migrations.DbVersionMismatchError
+      - providers.mongodb.migrations.DbDowngradedError
       - providers.mongodb.migrations.helpers.convert_uuids_and_datetimes_v6
       - providers.mongodb.migrations.helpers.convert_outbox_correlation_id_v6
       - providers.mongodb.migrations.helpers.convert_persistent_event_v6

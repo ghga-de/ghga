@@ -16,6 +16,7 @@
 """Database migration tools for MongoDB"""
 
 from ._manager import (
+    DbDowngradedError,
     MigrationManager,
     MigrationMap,
     MigrationStepError,
@@ -31,6 +32,7 @@ from ._utils import (
 )
 
 __all__ = [
+    "DbDowngradedError",
     "DbVersionMismatchError",
     "Document",
     "MigrationConfig",
