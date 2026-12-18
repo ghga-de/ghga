@@ -129,6 +129,22 @@
               <strong class="inline-block min-w-50">Contact email:</strong>
               <span>
                 <a [href]="'mailto:' + ar.email" tabindex="-1">{{ ar.email }}</a>
+                @if (contactEmailState(); as state) {
+                  @switch (state.kind) {
+                    @case ('verified') {
+                      <span class="text-success">
+                        (verified on
+                        {{ state.verifiedAt | date: friendlyDateFormat }})
+                      </span>
+                    }
+                    @case ('login') {
+                      <span class="text-secondary">(LS Login email)</span>
+                    }
+                    @default {
+                      <span class="text-warning">(not verified)</span>
+                    }
+                  }
+                }
               </span>
             </p>
             <p class="flex">
@@ -334,6 +350,17 @@
         </mat-card>
       </div>
     </div>
+
+    @if (ar.form; as answers) {
+      <mat-card class="smaller-mat-card-title">
+        <mat-card-header>
+          <mat-card-title><h2>Form Answers</h2></mat-card-title>
+        </mat-card-header>
+        <mat-card-content>
+          <app-access-request-form-answers [form]="answers" />
+        </mat-card-content>
+      </mat-card>
+    }
 
     <div class="mt-8 flex flex-col gap-8 sm:flex-row sm:gap-0">
       @if (ivasAreLoading() || !changeable()) {

@@ -212,6 +212,16 @@ describe('UserUploadBoxDetailsDialog', () => {
     expect(screen.getByText(/still empty/i)).toBeInTheDocument();
   });
 
+  it('should list the uploads of a box that has only deleted ones', async () => {
+    const { fixture, service } = await createComponent();
+    service.setBox({ ...box, file_count: 0 });
+    service.setFiles([{ ...file, state: 'cancelled' }]);
+    await fixture.whenStable();
+    expect(service.reloadFileUploadsForBox).toHaveBeenCalledWith('box-1');
+    expect(screen.getByRole('row', { name: /alpha\.txt deleted/ })).toBeVisible();
+    expect(screen.queryByText(/still empty/i)).not.toBeInTheDocument();
+  });
+
   it('should show an error message when loading fails', async () => {
     const { fixture, service } = await createComponent();
     service.setError(new Error('boom'));

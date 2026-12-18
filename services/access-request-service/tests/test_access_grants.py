@@ -30,7 +30,7 @@ from ars.core.models import BaseAccessGrant
 from ghga_service_commons.http.mock_api import respond
 from hexkit.utils import now_utc_ms_prec
 
-from .fixtures.access_grants import GRANT_ID, AccessGrantsMock
+from .fixtures.access_grants import GRANT_ID, IVA, AccessGrantsMock
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
@@ -58,6 +58,7 @@ GRANT = BaseAccessGrant(
 
 GRANT_URL = f"{ADAPTER_ACCESS_URL}/users/{USER_ID}/ivas/{IVA_ID}/datasets/{DATASET_ID}"
 GRANTS_URL = f"{ADAPTER_ACCESS_URL}/grants"
+IVA_URL = f"{ADAPTER_ACCESS_URL}/users/{USER_ID}/ivas/{IVA_ID}"
 
 
 def as_json(grant: BaseAccessGrant, **kwargs) -> dict:
@@ -171,6 +172,59 @@ async def test_grant_download_access_with_timeout(
             valid_from=VALID_FROM,
             valid_until=VALID_UNTIL,
         )
+
+
+async def test_get_iva(
+    grants_adapter: AccessGrantsAdapter, access_grants: AccessGrantsMock
+):
+    """Test getting the type and value of an IVA of a user"""
+    iva = await grants_adapter.get_iva(USER_ID, IVA_ID)
+
+    assert iva.model_dump(mode="json") == IVA
+    [request] = access_grants.requests
+    assert request.method == "GET"
+    assert str(request.url) == IVA_URL
+
+
+async def test_get_iva_of_somebody_else(
+    grants_adapter: AccessGrantsAdapter, access_grants: AccessGrantsMock
+):
+    """Test getting an IVA that the user does not have"""
+    access_grants.on_get_iva = respond(404, json={"detail": "The IVA was not found."})
+
+    with pytest.raises(grants_adapter.IvaNotFoundError):
+        await grants_adapter.get_iva(USER_ID, IVA_ID)
+
+
+@pytest.mark.parametrize(
+    "handler, message",
+    [
+        (respond(500), "Unexpected response status code 500"),
+        # a missing route, not an IVA of somebody else
+        (respond(404, json={"detail": "Not Found"}), "status code 404"),
+        (time_out, "Simulated network problem"),
+        # a value of the wrong type, which pydantic would quote
+        (
+            respond(200, json={"type": "Phone", "value": ["Musterstadt"]}),
+            "Unexpected response data format",
+        ),
+    ],
+    ids=["server-error", "missing-route", "timeout", "bad-data"],
+)
+async def test_get_iva_with_error(
+    handler,
+    message: str,
+    grants_adapter: AccessGrantsAdapter,
+    access_grants: AccessGrantsMock,
+):
+    """Test getting an IVA when the API fails, without quoting the IVA value"""
+    access_grants.on_get_iva = handler
+
+    with pytest.raises(grants_adapter.AccessGrantsError, match=message) as error:
+        await grants_adapter.get_iva(USER_ID, IVA_ID)
+
+    assert not isinstance(error.value, grants_adapter.IvaNotFoundError)
+    assert "Musterstadt" not in str(error.value)
 
 
 @pytest.mark.parametrize("with_params", [False, True])

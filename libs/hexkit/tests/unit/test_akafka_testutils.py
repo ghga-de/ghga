@@ -22,7 +22,12 @@ from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
-from aiokafka.errors import NodeNotReadyError
+from aiokafka.errors import (
+    LeaderNotAvailableError,
+    NodeNotReadyError,
+    NotLeaderForPartitionError,
+    PolicyViolationError,
+)
 
 from hexkit.providers.akafka import testutils
 from hexkit.providers.akafka.provider.eventsub import (
@@ -32,12 +37,18 @@ from hexkit.providers.akafka.provider.eventsub import (
 from hexkit.providers.akafka.testutils import (
     EventRecorder,
     KafkaContainerFixture,
+    KafkaFixture,
     UndecodableEventError,
 )
 
 pytestmark = pytest.mark.asyncio()
 
 KAFKA_SERVERS = ["localhost:9093"]
+RETRIED_DELETION_ERRORS = [
+    PolicyViolationError,
+    NotLeaderForPartitionError,
+    LeaderNotAvailableError,
+]
 
 
 def patch_admin_client(monkeypatch: pytest.MonkeyPatch, outcomes: Any) -> None:
@@ -78,6 +89,37 @@ async def test_wait_for_broker_gives_up_after_the_timeout(
         await KafkaContainerFixture._wait_for_broker(KAFKA_SERVERS, timeout=0.05)
 
     assert exc_info.value.__cause__ is not_ready
+
+
+@pytest.mark.parametrize("error", RETRIED_DELETION_ERRORS)
+async def test_delete_records_retries_a_passing_refusal(
+    monkeypatch: pytest.MonkeyPatch, error: type[Exception]
+):
+    """Test that a deletion refused while a policy change is pending or a new
+    partition has no leader yet is retried.
+    """
+    monkeypatch.setattr(testutils, "CLEAR_TOPIC_RETRY_POLL_INTERVAL", 0)
+    admin_client = AsyncMock()
+    admin_client.delete_records.side_effect = [error(), error(), None]
+
+    await KafkaFixture._delete_records(admin_client, {})
+
+    assert admin_client.delete_records.await_count == 3
+
+
+@pytest.mark.parametrize("error", RETRIED_DELETION_ERRORS)
+async def test_delete_records_gives_up_after_the_timeout(
+    monkeypatch: pytest.MonkeyPatch, error: type[Exception]
+):
+    """Test that a deletion the broker keeps refusing is reported, not retried forever."""
+    monkeypatch.setattr(testutils, "CLEAR_TOPIC_RETRY_POLL_INTERVAL", 0)
+    admin_client = AsyncMock()
+    admin_client.delete_records.side_effect = error()
+
+    with pytest.raises(error):
+        await KafkaFixture._delete_records(admin_client, {}, timeout=0.05)
+
+    assert admin_client.delete_records.await_count > 1
 
 
 @dataclass

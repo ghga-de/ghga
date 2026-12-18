@@ -353,7 +353,8 @@ class HttpPartSizeError(HttpCustomExceptionBase):
 
 class HttpIncompleteOrFailedError(HttpCustomExceptionBase):
     """Thrown when locking or archiving a box that still has in-progress uploads
-    or uploads that have failed the re-encryption step and require attention.
+    or uploads that have failed the re-encryption step and require attention, or when
+    locking a box with uploads that failed or were deleted (`not_uploaded`).
     In the case of locking the box, the `force` parameter can be used to override
     the error.
     """
@@ -366,6 +367,7 @@ class HttpIncompleteOrFailedError(HttpCustomExceptionBase):
         box_id: UUID4
         incomplete_uploads: list[tuple[UUID4, str]]
         need_attention: list[tuple[UUID4, str]]
+        not_uploaded: list[tuple[UUID4, str]]
 
     def __init__(
         self,
@@ -373,6 +375,7 @@ class HttpIncompleteOrFailedError(HttpCustomExceptionBase):
         box_id: UUID4,
         incomplete_uploads: list[tuple[UUID4, str]],
         need_attention: list[tuple[UUID4, str]],
+        not_uploaded: list[tuple[UUID4, str]],
         status_code: int = 409,
     ):
         """Construct message and init the exception."""
@@ -385,6 +388,7 @@ class HttpIncompleteOrFailedError(HttpCustomExceptionBase):
                     [str(fid), alias] for fid, alias in incomplete_uploads
                 ],
                 "need_attention": [[str(fid), alias] for fid, alias in need_attention],
+                "not_uploaded": [[str(fid), alias] for fid, alias in not_uploaded],
             },
         )
 

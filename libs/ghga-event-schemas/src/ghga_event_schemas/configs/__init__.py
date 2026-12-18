@@ -29,6 +29,7 @@ from .stateful import (
 )
 from .stateless import (
     AuditEventsConfig,
+    ContactEmailCodeEventsConfig,
     DownloadServedEventsConfig,
     FileDeletedEventsConfig,
     FileDeletionRequestEventsConfig,
@@ -49,6 +50,7 @@ __all__ = [
     "AccessRequestEventsConfig",
     "ArtifactEventsConfig",
     "AuditEventsConfig",
+    "ContactEmailCodeEventsConfig",
     "DatasetEventsConfig",
     "DownloadServedEventsConfig",
     "FileAccessionMappingEventsConfig",

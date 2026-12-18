@@ -1,0 +1,25 @@
+# The docs toolchain (ADR-0039), locked apart from the workspace in its own uv.lock and
+# installed into .venv-docs by `just docs-install`. Not a workspace member.
+#
+# It used to be a `docs` dependency group in the root pyproject.toml. great-docs 0.18
+# needs click >= 8.2, but the workspace is held below 8.2 by linkml 1.10 (metldata,
+# ghga-validator), so the two cannot share one lock: linkml 1.11 changes metldata's
+# validation results, and linkml 1.12 needs a curies release that metldata's pin excludes.
+# TODO: Once metldata runs on a newer linkml or has dropped it, check whether the root lock
+# resolves click >= 8.2. If so, move great-docs back into a `docs` group there, delete this
+# directory and revert the `docs-install` and `lock` recipes; see the click row in
+# docs/dependencies.md.
+#
+# NB: `great-docs build` also needs the Quarto CLI, which is not a Python package. The
+# workflow installs it with quarto-dev/quarto-actions/setup, and `just docs` checks for it.
+[project]
+name = "ghga-docs-toolchain"
+version = "0.0.0"
+requires-python = ">=3.14"
+dependencies = [
+    "great-docs>=0.18,<0.19",
+]
+
+[tool.uv]
+# Only an environment to install into; there is nothing to build.
+package = false

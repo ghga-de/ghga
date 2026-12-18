@@ -8,7 +8,7 @@
       >There was an error retrieving the upload box. Please try again later.</p
     >
   } @else if (box(); as box) {
-    <div class="flex flex-col gap-4 pt-2">
+    <div class="flex min-h-0 flex-col gap-4 pt-2">
       <div>
         <p>
           <strong class="inline-block w-40">Title:</strong>
@@ -33,7 +33,7 @@
         </p>
       </div>
 
-      <div>
+      <div class="flex min-h-0 flex-col">
         <div class="mb-2 flex items-center justify-between">
           <p><strong>Files:</strong></p>
           <app-refresh-button
@@ -43,22 +43,20 @@
             (refresh)="refreshFiles()"
           />
         </div>
-        @if (box.file_count > 0) {
-          <app-upload-box-files-table
-            [pageFiles]="pageFiles()"
-            [boxState]="box.state"
-            [loading]="filesLoading()"
-            [totalCount]="filesTotalCount()"
-            [pageIndex]="filesPageIndex()"
-            [pageSize]="filesPageSize()"
-            [sortActive]="filesSortState().column"
-            [sortDirection]="filesSortState().direction"
-            (page)="onFilesPage($event)"
-            (sortChange)="onFilesSort($event)"
-          />
-        } @else {
-          <p class="text-warning">This upload box is still empty.</p>
-        }
+        <app-upload-box-files-table
+          class="flex min-h-0 flex-col"
+          [scrollGutter]="true"
+          [pageFiles]="pageFiles()"
+          [boxState]="box.state"
+          [loading]="filesLoading()"
+          [totalCount]="filesTotalCount()"
+          [pageIndex]="filesPageIndex()"
+          [pageSize]="filesPageSize()"
+          [sortActive]="filesSortState().column"
+          [sortDirection]="filesSortState().direction"
+          (page)="onFilesPage($event)"
+          (sortChange)="onFilesSort($event)"
+        />
       </div>
     </div>
   }

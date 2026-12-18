@@ -82,14 +82,15 @@ class SecretsHandler(SecretsHandlerPort):
             base64_file_secret = decrypt(encrypted_secret, self._private_key)
         except Exception as err:
             error: Exception = self.SecretDecryptionError()
-            log.error(error)
+            # Log only the cause's type, its message could contain bytes of the secret
+            log.error(error, extra={"cause": type(err).__name__})
             raise error from err
 
         try:
             file_secret = base64.urlsafe_b64decode(base64_file_secret)
         except Exception as err:
             error = self.SecretDecodeError()
-            log.error(error)
+            log.error(error, extra={"cause": str(err)})
             raise error from err
 
         try:

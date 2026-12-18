@@ -162,6 +162,7 @@ async def rest_api_factory(  # noqa: PLR0913
             await create_stats_using_aggregator(
                 artifact_infos=artifact_info_dict,
                 primary_artifact_name=primary_artifact_name,
+                primary_dataset_name=config.primary_dataset_name,
                 db_aggregator=db_aggregator,
             )
 

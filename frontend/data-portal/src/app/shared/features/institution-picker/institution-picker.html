@@ -1,0 +1,47 @@
+<mat-form-field class="w-full" subscriptSizing="dynamic">
+  <mat-label>{{ label() }}</mat-label>
+  <input
+    #input
+    matInput
+    type="text"
+    autocomplete="off"
+    [value]="value().name"
+    [required]="required()"
+    [matAutocomplete]="suggestions"
+    [errorStateMatcher]="errorStateMatcher"
+    (input)="onInput($event)"
+    (blur)="touch.emit()"
+  />
+  <mat-autocomplete
+    #suggestions="matAutocomplete"
+    [displayWith]="displayWith"
+    (optionSelected)="onSelected($event)"
+  >
+    @for (org of organizations(); track org.id; let i = $index) {
+      <mat-option [value]="org">
+        <span class="block">{{ org.name }}</span>
+        @if (details()[i]) {
+          <span class="text-secondary block text-xs">{{ details()[i] }}</span>
+        }
+      </mat-option>
+    }
+    @if (typedOption()) {
+      <mat-option [value]="typedName()">{{ typedOption() }}</mat-option>
+    }
+  </mat-autocomplete>
+  @if (help(); as text) {
+    <app-field-help matIconSuffix class="mr-2" [label]="label()" [text]="text" />
+  }
+  @if (touched() && invalid()) {
+    <mat-error>{{ errorMessage() }}</mat-error>
+  } @else if (value().ror_id; as rorId) {
+    <mat-hint>
+      Linked to ROR.
+      <a appExtLink class="underline" [href]="rorId">Open the record</a>
+      to check it's your institution.
+      {{ note() }}
+    </mat-hint>
+  } @else if (hint()) {
+    <mat-hint>{{ hint() }} {{ note() }}</mat-hint>
+  }
+</mat-form-field>

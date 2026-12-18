@@ -79,7 +79,33 @@ class EventSubTranslator(EventSubscriberProtocol):
         key: Ascii,
         event_id: UUID,
     ) -> None:
-        """Consumes an event"""
+        """Consumes an event.
+
+        A notification that carries a verification code is dropped when it fails,
+        since the dead letter queue would keep the code in plain text while it is
+        still valid, which is days for some codes. Every other error goes to the DLQ.
+        Nothing retries a dropped notification, so the log names the event key, by
+        which its publisher tells whose code was lost.
+        """
+        # Read the flag from the raw payload, so that it also holds for an invalid one
+        if payload.get("contains_code") is not True:
+            await self._process(payload=payload, type_=type_, event_id=event_id)
+            return
+        try:
+            await self._process(payload=payload, type_=type_, event_id=event_id)
+        except Exception as error:
+            # Only the class: the error text may contain the recipient's address
+            log.error(
+                "Dropped a notification carrying a code after %s. Key=%s, event_id=%s",
+                type(error).__name__,
+                key,
+                event_id,
+            )
+
+    async def _process(
+        self, *, payload: JsonObject, type_: Ascii, event_id: UUID
+    ) -> None:
+        """Sends a notification once, raising any error."""
         # Don't need to check for topic and type because we only subscribe to one topic
         # and hexkit ensures that the event is of the correct type.
         with suppress(ResourceNotFoundError):
@@ -87,7 +113,6 @@ class EventSubTranslator(EventSubscriberProtocol):
             log.info("Notification already processed, skipping. Event_id=%s", event_id)
             return
 
-        # Let the DLQ handle any errors that bubble up
         log.info("Processing notification. Event_id=%s", event_id)
         match type_:
             case self._config.email_notification_type:

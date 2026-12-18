@@ -183,6 +183,7 @@ async def test_get_stats_endpoint(mongodb: MongoDbFixture):
         await create_stats_using_aggregator(
             artifact_infos=get_artifact_info_dict(artifact_infos=artifact_infos),
             primary_artifact_name=artifact_infos[-1].name,
+            primary_dataset_name="Dataset",
             db_aggregator=db_aggregator,
         )
 

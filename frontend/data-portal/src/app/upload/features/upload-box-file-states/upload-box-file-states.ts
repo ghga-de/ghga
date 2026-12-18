@@ -10,10 +10,12 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import {
   countFileUploadStateGroup,
+  countNotUploaded,
   FILE_UPLOAD_STATE_GROUPS,
   FileUploadStateCounts,
   FileUploadStateGroup,
   FileUploadStatePrintable,
+  NOT_UPLOADED_STATES,
 } from '@app/upload/models/file-upload';
 
 /** One segment of the stacked bar */
@@ -29,7 +31,8 @@ interface FileStateSegment {
  *
  * Shows the file count of an upload box next to a stacked bar with one segment
  * per group of file states, so that a list of boxes needs a single column for
- * them. The tooltip breaks the groups down into the individual states.
+ * them. The tooltip breaks the groups down into the individual states. A warning
+ * next to the bar counts the uploads that failed or were deleted.
  */
 @Component({
   selector: 'app-upload-box-file-states',
@@ -73,12 +76,11 @@ export class UploadBoxFileStates {
   );
 
   /**
-   * The individual states, one per line. The ellipsis that marks a running
-   * state in the file table is dropped, since a count is not running.
+   * The individual states of the files in the box, one per line. The ellipsis that
+   * marks a running state in the file table is dropped, since a count is not running.
    */
   protected details = computed(() => {
-    const counts = this.counts();
-    if (!counts) return '';
+    const counts = this.counts() ?? {};
     return FILE_UPLOAD_STATE_GROUPS.flatMap((info) => info.states)
       .filter((state) => counts[state])
       .map(
@@ -86,6 +88,28 @@ export class UploadBoxFileStates {
           `${this.#format(counts[state]!)} ${FileUploadStatePrintable[state].replace(/…$/, '')}`,
       )
       .join('\n');
+  });
+
+  /** The number of uploads that failed or were deleted and not uploaded again */
+  protected notUploadedCount = computed(() => countNotUploaded(this.counts() ?? {}));
+
+  /** The label of the warning about these uploads, which itself shows only a number */
+  protected notUploadedLabel = computed(
+    () => `${this.#format(this.notUploadedCount())} not uploaded`,
+  );
+
+  /**
+   * The label, then how many of these uploads failed and how many were deleted, one
+   * per line. They are called uploads to tell them from the failed re-encryptions
+   * next to them.
+   */
+  protected notUploadedDetails = computed(() => {
+    const counts = this.counts() ?? {};
+    const lines = NOT_UPLOADED_STATES.filter((state) => counts[state]).map((state) => {
+      const noun = counts[state] === 1 ? 'upload' : 'uploads';
+      return `${this.#format(counts[state]!)} ${noun} ${FileUploadStatePrintable[state]}`;
+    });
+    return [`${this.notUploadedLabel()}:`, ...lines].join('\n');
   });
 
   /**

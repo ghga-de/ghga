@@ -29,7 +29,7 @@ class MockIvaService {
     state: undefined,
   });
   setAllIvasFilter = () => undefined;
-  loadAllIvas = vitest.fn();
+  reloadAllIvas = vitest.fn();
   ambiguousUserIds = () => new Set<string>();
 }
 
@@ -65,6 +65,6 @@ describe('IvaManager', () => {
   });
 
   it('should load all the IVAs upon initialization', () => {
-    expect(ivaService.loadAllIvas).toHaveBeenCalled();
+    expect(ivaService.reloadAllIvas).toHaveBeenCalled();
   });
 });

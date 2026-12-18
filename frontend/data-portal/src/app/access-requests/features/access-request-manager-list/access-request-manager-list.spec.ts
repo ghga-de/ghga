@@ -139,4 +139,27 @@ describe('AccessRequestManagerList', () => {
       expect(cell.querySelector('a')).toBeNull();
     }
   });
+
+  describe('the state of the contact email', () => {
+    /**
+     * Get the requester cells of the table, in the order of the requests
+     * @returns the text of each cell
+     */
+    function requesterCells(): string[] {
+      const cells = (fixture.nativeElement as HTMLElement).querySelectorAll(
+        'td.mat-column-requester',
+      );
+      return [...cells].map((cell) => cell.textContent ?? '');
+    }
+
+    it('shows the date, the LS Login email or that it is not verified', () => {
+      const cells = requesterCells();
+      // the requester's LS Login email when the request was made
+      expect(cells[0]).toContain('LS Login email');
+      // verified with a code
+      expect(cells[1]).toContain('verified on 2023-05-11');
+      // neither, as in requests made before contact emails were verified
+      expect(cells[2]).toContain('not verified');
+    });
+  });
 });

@@ -162,7 +162,7 @@ class MockStudyService {
     error: () => undefined,
   };
 
-  loadStudies = vitest.fn();
+  reloadStudies = vitest.fn();
   loadFileIds = vitest.fn(() => of({}));
 }
 
@@ -306,6 +306,30 @@ describe('UploadBoxManagerDetail', () => {
     it('should show "No upload grants found" when grants list is empty', () => {
       expect(screen.getByText(/no upload grants found/i)).toBeVisible();
     });
+  });
+
+  it('should list the uploads of a box that has only deleted ones', async () => {
+    const box = { ...TEST_BOX, file_count: 0 };
+    uploadBoxService.setUploadBoxes([box]);
+    uploadBoxService.setFileUploads([
+      { ...uploadBox1FileUploads[0], alias: 'gone.txt', state: 'cancelled' },
+    ]);
+    fixture.componentRef.setInput('id', box.id);
+    await fixture.whenStable();
+    expect(uploadBoxService.reloadFileUploadsForBox).toHaveBeenCalledWith(box.id);
+    expect(screen.getByRole('row', { name: /gone\.txt deleted/ })).toBeVisible();
+    expect(screen.queryByText(/still empty/i)).not.toBeInTheDocument();
+  });
+
+  it('should load the uploads of a fetched box without files', async () => {
+    uploadBoxService.setUploadBoxes([]);
+    fixture.componentRef.setInput('id', TEST_BOX.id);
+    await fixture.whenStable();
+    expect(uploadBoxService.reloadFileUploadsForBox).not.toHaveBeenCalled();
+    uploadBoxService.setSingleBox({ ...TEST_BOX, file_count: 0 });
+    await fixture.whenStable();
+    expect(uploadBoxService.reloadFileUploadsForBox).toHaveBeenCalledWith(TEST_BOX.id);
+    expect(screen.getByText(/still empty/i)).toBeVisible();
   });
 
   describe('when box is not in cache and must be fetched', () => {
@@ -810,6 +834,44 @@ describe('UploadBoxManagerDetail', () => {
               title: 'Unresolved files detected!',
               message:
                 'Locking failed because 1 file failed re-encryption. ' +
+                'Do you want to lock the box anyway?',
+            }),
+          }),
+        );
+        expect(uploadBoxService.lockUploadBox).toHaveBeenLastCalledWith(
+          TEST_BOX.id,
+          TEST_BOX.version,
+          true,
+        );
+      });
+
+      it('should report failed or deleted uploads when only they block the lock', async () => {
+        mockDialog.open.mockReturnValue({ afterClosed: () => of(true) });
+        const conflict = Object.assign(new Error('Conflict'), {
+          status: 409,
+          error: {
+            exception_id: 'incompleteOrFailed',
+            data: {
+              incomplete_uploads: [],
+              need_attention: [],
+              not_uploaded: ['file1'],
+            },
+          },
+        });
+        uploadBoxService.lockUploadBox.mockReturnValueOnce(throwError(() => conflict));
+
+        component.lockBox();
+        await fixture.whenStable();
+
+        expect(mockDialog.open).toHaveBeenNthCalledWith(
+          2,
+          expect.anything(),
+          expect.objectContaining({
+            data: expect.objectContaining({
+              title: 'Failed or deleted uploads detected!',
+              message:
+                'Locking failed because 1 file upload failed or was deleted. ' +
+                'The file list shows which files are affected. ' +
                 'Do you want to lock the box anyway?',
             }),
           }),

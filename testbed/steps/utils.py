@@ -16,6 +16,8 @@
 """Utilities used in step functions"""
 
 import json
+import os
+import pty
 import re
 import subprocess
 from collections.abc import Mapping
@@ -65,18 +67,33 @@ def is_legacy_accession(accession: str) -> bool:
     return re.fullmatch(r"GHGA[A-Z][0-9]{14}", accession) is not None
 
 
-def run_dskit(*args: str | Path, timeout: int = 600) -> subprocess.CompletedProcess:
+def run_dskit(
+    *args: str | Path, timeout: int = 600, answer: str | None = None
+) -> subprocess.CompletedProcess:
     """Run a 'ghga-datasteward-kit' command with the given arguments, print what
     it reported, and return the finished process.
+
+    With an answer, stdin is a terminal that holds the answer for a question of the
+    kit.
     """
-    completed = subprocess.run(  # nosec B607, B603
-        ["ghga-datasteward-kit", *args],
-        capture_output=True,
-        check=False,
-        encoding="utf-8",
-        text=True,
-        timeout=timeout,
-    )
+    # the kit asks on a terminal only; the answer waits in the terminal's input queue
+    terminal = pty.openpty() if answer is not None else ()
+    try:
+        if terminal:
+            # Ctrl-D after the answer ends input, so a further question fails at once
+            os.write(terminal[0], f"{answer}\n\x04".encode())
+        completed = subprocess.run(  # nosec B607, B603
+            ["ghga-datasteward-kit", *args],
+            stdin=terminal[1] if terminal else None,
+            capture_output=True,
+            check=False,
+            encoding="utf-8",
+            text=True,
+            timeout=timeout,
+        )
+    finally:
+        for file_descriptor in terminal:
+            os.close(file_descriptor)
 
     if completed.stdout:
         print(completed.stdout)
@@ -105,6 +122,7 @@ FILE_OVERVIEW_KEYS = {
 }
 EXPECTED_NOTIFICATIONS = {
     "access_request_created": "New Data Access Request by John Doe",
+    "access_request_to_dac": "New Data Access Request for",
     "access_request_allowed": "Access Request for John Doe has been approved",
     "access_request_registered": "Your data download access request has been registered",
     "access_request_accepted": "Your data download access request has been accepted",
@@ -114,16 +132,19 @@ EXPECTED_NOTIFICATIONS = {
     "iva_code_requested": "IVA Request Received",
     "iva_verification_requested": "Contact Address Verification Request Received",
     "iva_code_transmitted": "Contact Address Verification Code Transmitted",
+    "contact_email_code": "GHGA contact email verification code",
 }
 
 # The phone numbers of the SMS addresses the suite creates, by the word the features
 # use for them: feature 110 verifies the main one and keeps it, and feature 501 asks
 # for consent before an SMS to the other one, from the US block reserved for fiction,
-# and deletes it again
+# and deletes it again. Feature 400 sends the DAC verification SMS to a third number,
+# kept apart so that each feature's lookup by phone finds only its own SMS
 USER_PHONE_NUMBERS = {
     "main": "+491710000001",
     "other": "+12025550123",
 }
+DAC_PHONE_NUMBER = "+491710000002"
 
 IVA_TYPE_NAMES = {
     "Phone": "SMS",
@@ -168,7 +189,12 @@ class Notification(BaseModel):
     receiver: EmailStr
     created_time: datetime
     subject: str
-    body_text: str
+    # Filled in by wait_for_email, as Mailpit's message list carries no body
+    body_text: str = ""
+    cc: list[str] = []
+    reply_to: str | None = None
+    # Every address the email was delivered to, including blind copies
+    recipients: list[str] = []
 
     def is_recent(self, seconds: int = 30) -> bool:
         """Check if the notification is recent"""
@@ -283,17 +309,26 @@ def get_dataset_search_summary(content: dict) -> dict:
 
 
 def parse_notifications(raw_data: dict) -> list[Notification]:
-    """Parse Email data from Mailhog into a sorted list of Notification instances."""
+    """Parse a Mailpit message list into a sorted list of Notification instances."""
     return [
         Notification(
             id=item["ID"],
-            sender=item["Raw"]["From"],
-            receiver=item["Raw"]["To"][0],
+            sender=item["From"]["Address"],
+            receiver=item["To"][0]["Address"],
             created_time=datetime.fromisoformat(item["Created"]),
-            subject=item["Content"]["Headers"]["Subject"][0],
-            body_text=item["Content"]["Body"].split("--", 1)[0].strip(),
+            subject=item["Subject"],
+            cc=[address["Address"] for address in item["Cc"] or []],
+            reply_to=item["ReplyTo"][0]["Address"] if item["ReplyTo"] else None,
+            # Mailpit adds envelope recipients missing from the headers to Bcc
+            recipients=[
+                address["Address"]
+                for field in ("To", "Cc", "Bcc")
+                for address in item[field] or []
+            ],
         )
-        for item in sorted(raw_data["items"], key=lambda x: x["Created"], reverse=True)
+        for item in sorted(
+            raw_data["messages"], key=lambda x: x["Created"], reverse=True
+        )
     ]
 
 

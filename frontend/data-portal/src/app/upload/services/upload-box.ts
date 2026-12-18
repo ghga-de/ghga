@@ -8,8 +8,11 @@ import { HttpClient, HttpParams, httpResource } from '@angular/common/http';
 import { computed, inject, resource, Service, signal } from '@angular/core';
 import { AuthService } from '@app/auth/services/auth';
 import { ConfigService } from '@app/shared/services/config';
-import { volatileCacheContext } from '@app/shared/utils/http-cache';
-import { CacheBucket, HttpCacheManager } from '@ngneat/cashew';
+import {
+  CacheBucket,
+  HttpCacheManager,
+  volatileCacheContext,
+} from '@app/shared/utils/http-cache';
 import { firstValueFrom, fromEvent, map, Observable, takeUntil, tap } from 'rxjs';
 import { AccessionMapRequest } from '../models/accession-map';
 import {
@@ -63,12 +66,12 @@ export class UploadBoxService {
   #wkvsUrl = this.#config.wkvsUrl;
   #storageLabelsUrl = `${this.#wkvsUrl}/values/storage_labels`;
 
-  // All GET requests are cached by the cashew interceptor (see app.config.ts),
-  // keyed by their URL including query parameters. Reloading a resource without
-  // dropping its cache entry first would simply replay the cached body, so every
-  // resource below collects its cache keys in a bucket. Deleting a bucket
-  // invalidates all variants of that endpoint at once, which matters for the
-  // paginated and sorted file uploads, where the keys are not known upfront.
+  // All GET requests are cached by the `httpCacheInterceptor`, keyed by their URL
+  // including query parameters. Reloading a resource without dropping its cache
+  // entry first would simply replay the cached body, so every resource below
+  // collects its cache keys in a bucket. Deleting a bucket invalidates all variants
+  // of that endpoint at once, which matters for the paginated and sorted file
+  // uploads, where the keys are not known upfront.
   #boxesBucket = new CacheBucket();
   #fileStateCountsBucket = new CacheBucket();
   #boxBucket = new CacheBucket();
@@ -153,7 +156,7 @@ export class UploadBoxService {
 
   /**
    * Resource for loading the file state counts of the open and locked upload
-   * boxes with files; the others need none (see `fileStateCountsOf`). The RS
+   * boxes; the archived ones need none (see `fileStateCountsOf`). The RS
    * computes them on request, which takes longer than loading the boxes, so they
    * come in a request of their own and the list does not wait for them.
    */
@@ -448,9 +451,7 @@ export class UploadBoxService {
    * list, as far as they need them.
    * @param boxes - the upload boxes on the current page
    */
-  showFileStateCountsOf(
-    boxes: Pick<ResearchDataUploadBox, 'id' | 'state' | 'file_count'>[],
-  ): void {
+  showFileStateCountsOf(boxes: Pick<ResearchDataUploadBox, 'id' | 'state'>[]): void {
     this.#visibleBoxIds.set(
       boxes
         .filter(needsFileStateCounts)
@@ -750,7 +751,7 @@ export class UploadBoxService {
    * Send a PATCH request to set the upload box state to locked (submitted).
    * @param boxId - the ID of the upload box
    * @param currentVersion - the current box version
-   * @param force - lock even if some file uploads are still incomplete
+   * @param force - lock even if some file uploads are incomplete, failed or deleted
    * @returns An observable that completes when the lock is accepted
    */
   lockUploadBox(
@@ -762,9 +763,9 @@ export class UploadBoxService {
       version: currentVersion,
       state: UploadBoxState.locked,
     };
-    // `force` makes the backend lock the box despite incomplete uploads; it is
-    // a request flag, not part of the persisted box state, so it is kept out of
-    // the local update below. The backend only accepts it on the open→locked
+    // `force` makes the backend lock the box despite incomplete, failed or deleted
+    // uploads; it is a request flag, not part of the persisted box state, so it is
+    // kept out of the local update below. The backend only accepts it on the open→locked
     // transition, so it lives here rather than on the generic updateUploadBox.
     const body = force ? { ...changes, force: true } : changes;
     return this.#http
@@ -961,6 +962,7 @@ export class UploadBoxService {
    * @param request - the submitted accession map request
    */
   #applyFileMappingLocally(boxId: string, request: AccessionMapRequest): void {
+    this.#httpCache.delete(this.#fileUploadsBucket);
     // Invert the mapping: boxFileId -> accession
     const accessionByBoxFileId = new Map<string, string>(
       Object.entries(request.mapping).map(([accession, boxFileId]) => [

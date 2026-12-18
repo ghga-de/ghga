@@ -65,6 +65,10 @@ We avoid adding complex backend logic to mocks to prevent duplicating server beh
 The same mock layer also serves the Playwright tests, so this decision shapes what those tests are able to prove.
 See [Automated tests](#automated-tests) for the consequences.
 
+The institution search is mocked too, and returns the same three organizations for every query.
+To try it against the real ROR API, set `USE_REAL_ROR` in `src/mocks/data.ts` to `true` while you test by hand.
+A unit test fails while the switch is on, so that it is not committed that way.
+
 ### The four modes
 
 The API and the authentication are two independent switches, giving four modes:
@@ -322,11 +326,15 @@ They need only the development server — the API is mocked in the browser — s
 If a run hangs with no output at all, that competition is the first thing to check; `just down` frees it.
 `playwright.config.ts` prints a warning when memory is already low.
 
-- `pnpm e2e` - run e2e-tests in headless mode on Chromium (fast local default)
-- `pnpm e2e:all` - run e2e-tests in headless mode on all configured browsers using `--workers=2`
+- `pnpm e2e` - run e2e-tests in headless mode on Chromium (fast local default).
+  `just fe-e2e` does the same from the repo root and takes the same arguments, e.g. `just fe-e2e tests/public-pages/home.spec.ts`
+- `pnpm e2e:all` - run e2e-tests in headless mode on all configured browsers using `--workers=2` (CI runs Chromium only)
 - `pnpm e2e:headed` - run e2e tests in headed mode
 - `pnpm e2e:debug` - run e2e tests in headed mode with Playwright inspector
 - `pnpm e2e:report` - open HTML report for e2e tests
+
+Outside CI, the tests use whatever server already answers on port 8080.
+Stop a server started with `just fe-dev-backend` or `just fe-prod` first, since the tests need the mocks and fail without them.
 
 Worker configuration:
 
@@ -337,7 +345,7 @@ Worker configuration:
 Stopping early:
 
 - A local run stops at the first failure, which is usually what you want while fixing something.
-- CI stops after 5, so that a single broken test can be reported for each of the three browsers rather than aborting the remaining tests after the first of them.
+- CI stops after 5, so that one run reports several broken tests rather than only the first of them.
   Beyond that the suite is broken enough that stopping saves more than it hides.
 
 Timeouts:
@@ -360,6 +368,9 @@ Reports are still generated in `playwright-report/` and can be viewed on demand:
 - Open the report file directly: `playwright-report/index.html`
 - Or start the Playwright report server manually: `pnpm e2e:report`
 
+In CI, the `e2e-frontend` job attaches the report to its workflow run as the artifact `playwright-report-0`.
+Open the downloaded file with `pnpm e2e:report <file>.zip`; for a test that failed on its first attempt, it includes the trace of that attempt.
+
 Like for unit testing, you can also [use the VS Code extension for Playwright](https://playwright.dev/docs/getting-started-vscode) to run tests interactively using the test explorer in the side bar.
 VS Code is able to support different test providers (like Vitest and Playwright) along with each other.
 
@@ -377,7 +388,7 @@ The directory `/tmp/.X11-unix` should exist in the container and should be mount
 If you run `ls /tmp/.X11-unix`, it should show `X0`.
 You may also need to add `/tmp/.X11-unix` to the virtual file shares in Docker Desktop under Linux, and run `xhost +local:docker` on the host system.
 
-Note that a headed run is rarely the shortest way to see what a failing test saw: the HTML report and the Playwright trace it embeds are available from a plain headless run, and neither needs a display.
+Note that a headed run is rarely the shortest way to see what a failing test saw: a headless run with `pnpm e2e --trace=retain-on-failure` writes an HTML report that includes the Playwright trace, and neither needs a display.
 
 ## Analytics
 

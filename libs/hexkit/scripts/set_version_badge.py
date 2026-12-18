@@ -17,53 +17,68 @@
 
 """Quarto pre-render hook: show this package's own version in the navbar badge.
 
-great-docs fills the badge from ``_package_meta.json``, which it derives from the
-latest GitHub Release of the repository named by ``repo:``. In a monorepo that is
-whichever component was tagged last, not this package. This hook rewrites the file
-from the version declared in the package's own ``pyproject.toml`` — the version the
-PyPI lane releases from.
+great-docs writes the badge into the navbar title of the generated ``_quarto.yml``
+from the latest GitHub Release of the repository named by ``repo:``. In a monorepo
+that is whichever component was released last, and its tag carries the component
+prefix (``vhexkit/11.0.0``). This hook rewrites the badge from the version declared
+in the package's own ``pyproject.toml``, the version the PyPI lane releases from.
+Quarto reads the project configuration again after the pre-render scripts ran, so
+the rewritten badge is the one rendered.
 
-``published_at`` is omitted: a declared version is often not tagged yet, so any date
-would be a guess, and the badge then shows no tooltip.
+The release date tooltip is dropped: a declared version is often not tagged yet, so
+the date of the latest release would belong to another version.
 
 Registered via ``pre_render:`` in ``great-docs.yml``. Quarto runs it with the build
 project directory as CWD and also exposes ``QUARTO_PROJECT_DIR``.
 
-TODO: Drop this once great-docs can be told the version directly (as of 0.17.0 there
+TODO: Drop this once great-docs can be told the version directly (as of 0.18.0 there
 is no config key for it).
 """
 
 from __future__ import annotations
 
-import json
 import os
+import re
 import sys
 import tomllib
 from pathlib import Path
 
-META_FILE = "_package_meta.json"
+# great-docs renders the badge as a raw HTML span in the navbar title. The span can
+# be folded over several lines of the YAML scalar, hence the whitespace tolerance.
+BADGE_RE = re.compile(r'<span\s+class="version-badge"[^>]*>[^<]*</span>')
 
 
 def _project_dir() -> Path:
     env = os.environ.get("QUARTO_PROJECT_DIR")
-    if env:
-        return Path(env)
-    # Script is copied to <project>/scripts/, so the project dir is its grandparent.
-    return Path(__file__).resolve().parent.parent
+    return Path(env) if env else Path.cwd()
+
+
+def _package_pyproject(start: Path) -> Path | None:
+    """The first ``pyproject.toml`` above the build directory, the package's own."""
+    for directory in start.resolve().parents:
+        candidate = directory / "pyproject.toml"
+        if candidate.is_file():
+            return candidate
+    return None
 
 
 def main() -> int:
     project_dir = _project_dir()
-    # The build directory sits inside the package, so the manifest is one level up.
-    pyproject = project_dir.parent / "pyproject.toml"
-    if not pyproject.is_file():
-        print(f"[set_version_badge] no pyproject.toml at {pyproject}; skipping")
+    pyproject = _package_pyproject(project_dir)
+    if pyproject is None:
+        print(f"[set_version_badge] no pyproject.toml above {project_dir}; skipping")
         return 0
+    quarto_yml = project_dir / "_quarto.yml"
+    text = quarto_yml.read_text(encoding="utf-8")
 
     version = tomllib.loads(pyproject.read_text(encoding="utf-8"))["project"]["version"]
-    (project_dir / META_FILE).write_text(
-        json.dumps({"version": version}), encoding="utf-8"
-    )
+    badge = f'<span class="version-badge">v{version}</span>'
+    new_text, count = BADGE_RE.subn(badge, text, count=1)
+    if not count:
+        print("[set_version_badge] no version badge in _quarto.yml; skipping")
+        return 0
+
+    quarto_yml.write_text(new_text, encoding="utf-8")
     print(f"[set_version_badge] set the navbar badge to v{version}")
     return 0
 

@@ -14,6 +14,34 @@
 
   @if (source() === 'upload') {
     <app-upload-box-metadata-alignment />
+  } @else if (allFilesMapped()) {
+    <!-- A mapping was submitted before, but the box was not archived -->
+    <mat-card>
+      <mat-card-header>
+        <mat-card-title><h2>File Mapping</h2></mat-card-title>
+      </mat-card-header>
+      <mat-card-content>
+        <p>
+          All files in this upload box are already mapped. The box only needs to be
+          archived.
+        </p>
+        <button
+          mat-raised-button
+          color="primary"
+          [disabled]="!canArchive()"
+          [attr.aria-describedby]="
+            archiveBlockedReason() ? 'archive-blocked-reason' : null
+          "
+          (click)="onArchive()"
+        >
+          <mat-icon fontIcon="archive" />
+          Archive upload box
+        </button>
+        @if (archiveBlockedReason(); as reason) {
+          <p id="archive-blocked-reason" class="text-warning mt-2">{{ reason }}</p>
+        }
+      </mat-card-content>
+    </mat-card>
   } @else {
     <!-- Study card -->
     <mat-card>
@@ -25,6 +53,10 @@
         @if (studiesLoading()) {
           <!-- Studies still loading -->
           <mat-progress-bar mode="indeterminate" class="my-[1em]" />
+        } @else if (studiesError()) {
+          <p class="text-error"
+            >There was an error loading the studies. Please try again later.</p
+          >
         } @else if (selectedStudy(); as study) {
           <!-- Study details with change button -->
           <p class="flex items-center">
@@ -54,6 +86,14 @@
             <strong class="inline-block w-40">Datasets:</strong>
             <span>{{ study.num_datasets }}</span>
           </p>
+          @if (mappedToOtherStudy()) {
+            <p id="mapped-to-other-study" class="text-error mt-2">
+              Some files in this upload box are already mapped to a different study, and
+              all files in a box must belong to the same study. Please select that
+              study. If it is not offered, it has no unmapped files left for the new
+              files in this box.
+            </p>
+          }
         } @else {
           <!-- Intro text + study selector -->
           <p
@@ -78,7 +118,7 @@
     </mat-card>
 
     <!-- File Mapping card (only shown when a study is selected) -->
-    @if (selectedStudyId()) {
+    @if (selectedStudy()) {
       <mat-card>
         <mat-card-header>
           <mat-card-title><h2>File Mapping</h2></mat-card-title>
@@ -104,6 +144,10 @@
               @if (metadataFilesLoading() || boxFilesLoading()) {
                 <!-- Files still loading -->
                 <mat-progress-bar mode="indeterminate" class="my-[0.5em]" />
+              } @else if (filesError()) {
+                <p class="text-error"
+                  >There was an error loading the files. Please try again later.</p
+                >
               }
               <div class="flex text-base">
                 <span class="w-1/2 pl-4"
@@ -111,8 +155,11 @@
                   {{ metadataFiles().length }}</span
                 >
                 <span class="w-1/2 pl-4"
-                  ><strong>Files in Upload Box:</strong> {{ boxFiles().length }}</span
-                >
+                  ><strong>Files in Upload Box:</strong> {{ boxFiles().length }}
+                  @if (mappedFilesCount() > 0) {
+                    ({{ mappedFilesCount() }} more already mapped)
+                  }
+                </span>
               </div>
               <mat-form-field appearance="outline" class="mt-2 w-full">
                 <mat-label>Filter by part of filename or extension</mat-label>
@@ -303,9 +350,7 @@
                   mat-raised-button
                   color="primary"
                   [disabled]="!canConfirmAndArchive()"
-                  [attr.aria-describedby]="
-                    archiveBlockedReason() ? 'archive-blocked-reason' : null
-                  "
+                  [attr.aria-describedby]="confirmDescribedBy()"
                   (click)="onConfirmAndArchive()"
                 >
                   <mat-icon fontIcon="archive" />

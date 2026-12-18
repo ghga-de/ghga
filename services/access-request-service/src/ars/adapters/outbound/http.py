@@ -25,13 +25,26 @@ import httpx2
 from pydantic import UUID4, Field, ValidationError
 from pydantic_settings import BaseSettings
 
-from ars.core.models import BaseAccessGrant, GrantValidity
+from ars.core.models import BaseAccessGrant, GrantValidity, IvaBasicData
 from ars.ports.outbound.access_grants import AccessGrantsPort
 from ghga_service_commons.utils.utc_dates import UTCDatetime
 
 __all__ = ["AccessGrantsAdapter", "AccessGrantsConfig"]
 
 TIMEOUT = 60
+# the auth service's answer for an IVA the user does not have; a 404 with another
+# detail comes from a missing route, such as during a rollout, and is a server error
+IVA_NOT_FOUND_DETAIL = "The IVA was not found."
+# a requester waits for this lookup when sending a request
+IVA_TIMEOUT = 10
+
+
+def _detail(response: httpx2.Response) -> object:
+    """Get the detail of an error response, or None if it has none."""
+    try:
+        return response.json().get("detail")
+    except ValueError, AttributeError:
+        return None
 
 
 class AccessGrantsConfig(BaseSettings):
@@ -112,6 +125,31 @@ class AccessGrantsAdapter(AccessGrantsPort):
                 f"Unexpected response data format: {error}"
             ) from error
         return grant_id
+
+    async def get_iva(self, user_id: UUID4, iva_id: UUID4) -> IvaBasicData:
+        """Get the type and value of an IVA that belongs to the given user.
+
+        May raise an `IvaNotFoundError` if the user has no such IVA,
+        or a general `AccessGrantsError`.
+        """
+        url = f"{self._url}/users/{user_id}/ivas/{iva_id}"
+        try:
+            response = await self._client.get(url, timeout=IVA_TIMEOUT)
+        except httpx2.RequestError as error:
+            raise self.AccessGrantsError(f"HTTP request error: {error}") from error
+        if response.status_code == httpx2.codes.NOT_FOUND and _detail(response) == (
+            IVA_NOT_FOUND_DETAIL
+        ):
+            raise self.IvaNotFoundError("The user has no IVA with this ID")
+        if response.status_code != httpx2.codes.OK:
+            raise self.AccessGrantsError(
+                f"Unexpected response status code {response.status_code}"
+            )
+        try:
+            return IvaBasicData.model_validate_json(response.content)
+        except ValidationError:
+            # the validation error would quote the IVA value, which is personal data
+            raise self.AccessGrantsError("Unexpected response data format") from None
 
     async def get_download_access_grants(
         self,

@@ -7,7 +7,7 @@
 import { HttpClient, httpResource } from '@angular/common/http';
 import { computed, inject, Service, signal } from '@angular/core';
 import { ConfigService } from '@app/shared/services/config';
-import { HttpCacheManager } from '@ngneat/cashew';
+import { HttpCacheManager } from '@app/shared/utils/http-cache';
 import { Observable, tap } from 'rxjs';
 import {
   RegisteredUser,

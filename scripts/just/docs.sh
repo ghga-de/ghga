@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# `just docs [member]`: build the documentation site(s) into <member>/great-docs/_site.
+# `just docs [member]`: build the documentation site(s) into <member>/docs/_site.
 #
-# A member is documented iff it carries a `great-docs.yml`; scripts/docs_members.py is the
+# A member is documented iff it carries a `docs/great-docs.yml`; scripts/docs_members.py is the
 # same discovery docs-publish.yaml reads, so a local build cannot drift from the deployed one.
 set -euo pipefail
 
@@ -24,12 +24,12 @@ uv run --script "$root/scripts/docs_members.py" --check
 members="${1:-}"
 [ -n "$members" ] || members=$(uv run --script "$root/scripts/docs_members.py")
 for member in $members; do
-    [ -f "$root/$member/great-docs.yml" ] || {
-        echo "error: $member carries no great-docs.yml, so it is not documented." >&2
+    [ -f "$root/$member/docs/great-docs.yml" ] || {
+        echo "error: $member carries no docs/great-docs.yml, so it is not documented." >&2
         exit 1
     }
     echo "== great-docs build $member =="
-    # cwd = the member directory: great-docs resolves great-docs.yml, the pre_render
-    # hooks and its build output relative to it.
+    # cwd = the member directory: great-docs finds docs/great-docs.yml from there and
+    # resolves the pre_render hooks and its build output relative to that file.
     (cd "$root/$member" && "$root/.venv-docs/bin/great-docs" build)
 done

@@ -169,7 +169,7 @@ async def populate_storage(
 @pytest_asyncio.fixture(scope="session", loop_scope="session")
 async def s3_fixture() -> AsyncGenerator[S3Fixture, None]:
     """Pytest fixture for tests depending on the ObjectStorageS3 DAO."""
-    with LocalStackContainer(image="localstack/localstack:0.14.5").with_services(
+    with LocalStackContainer(image="localstack/localstack:4.14.0").with_services(
         "s3"
     ) as localstack:
         config = config_from_localstack_container(localstack)

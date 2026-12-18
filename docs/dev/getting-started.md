@@ -70,7 +70,7 @@ Forwarding a port as well creates a loop that hangs the connection; leave VS Cod
 | 9000 | MinIO, the demo's S3 | Pre-signed URLs name the host `ghga-minio`, so that name must resolve to `127.0.0.1`; the dev container maps it, and `just testbed-hosts` does it elsewhere. |
 | 8080 | `just fe-dev` | The data portal with mocked APIs. |
 | 443 | `just fe-dev-oidc` and `just fe-dev-backend-oidc` | The OIDC provider redirects to a URL without a port; the recipe allows `node` to bind it. |
-| 8025 | MailHog, forwarded by `just testbed` | The suite reads the mails the platform sends. |
+| 8025 | Mailpit, forwarded by `just testbed` | The suite reads the mails the platform sends. |
 | 18080 | the lox24 SMS mock, forwarded by `just testbed` | Not the mock's own 8080, which `just fe-dev` uses. |
 | 9323 | `just testbed-trace` | The Playwright trace viewer. |
 
@@ -91,7 +91,7 @@ Each level is defined in the root [AGENTS.md](../../AGENTS.md#test-levels) and t
   A service's suite gets real Kafka, MongoDB and S3 from testcontainers, so persistence and event handling are tested there.
 - **Consumers of a library:** after a change under `libs/`, run `just test-affected`, which tests every member `just affected` lists.
 - **Chart tests** (`just charts-test`, `just demo-template`) render the charts; run them for any change under `deploy/`.
-- **Front-end tests** are Vitest unit tests (`just fe-test`) and mocked E2E tests with Playwright ([data portal README](../../frontend/data-portal/README.md#test-levels)).
+- **Front-end tests** are Vitest unit tests (`just fe-test`) and mocked E2E tests with Playwright (`just fe-e2e`, [data portal README](../../frontend/data-portal/README.md#test-levels)).
 - **The test bed** (`just testbed`) runs full E2E tests on the whole platform on the local cluster, and is the only level that checks a flow across services.
   It is slow to set up; run it locally when your change crosses services, following the [walkthrough](../../README.md#run-the-test-bed-locally).
 

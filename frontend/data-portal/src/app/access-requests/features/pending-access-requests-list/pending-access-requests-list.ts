@@ -8,6 +8,7 @@ import { DatePipe } from '@angular/common';
 import { Component, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { AccessRequestService } from '@app/access-requests/services/access-request';
+import { AccessRequestFormAnswers } from '../access-request-form-answers/access-request-form-answers';
 import { FRIENDLY_DATE_FORMAT } from '@app/shared/utils/date-formats';
 import { Stencil } from '../../../shared/ui/stencil/stencil/stencil';
 
@@ -16,7 +17,7 @@ import { Stencil } from '../../../shared/ui/stencil/stencil/stencil';
  */
 @Component({
   selector: 'app-pending-access-requests-list',
-  imports: [RouterLink, Stencil, DatePipe],
+  imports: [AccessRequestFormAnswers, RouterLink, Stencil, DatePipe],
   templateUrl: './pending-access-requests-list.html',
 })
 export class PendingAccessRequestsList {

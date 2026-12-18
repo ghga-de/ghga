@@ -11,6 +11,13 @@ sample_files:
     checksum: de44d5e9d2103cd5f9de899a5c231430f5d05c66ecf17a2bb8daf1660a41994a
     size: 234243
     sample: test_sample_01
+  - alias: test_sample_03_R1
+    filename: test_sample_03_R1.fastq
+    format: fastq
+    checksum: 5f0a8a3c1d2c8e0b7f4a9d6e3b1c0f2e4d6a8c0e2f4b6d8a0c2e4f6a8b0d2c4e
+    size: 187654
+    sample: test_sample_02
+    included_in_submission: false
 experiment_files:
   - alias: test_sample_02_R1
     filename: test_sample_02_R1.fastq
@@ -29,6 +36,7 @@ datasets:
     sample_files:
       - test_sample_01_R1
       - test_sample_01_R2
+      - test_sample_03_R1
     experiment_files:
       - test_sample_02_R1
       - test_sample_02_R2

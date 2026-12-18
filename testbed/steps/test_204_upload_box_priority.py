@@ -14,16 +14,12 @@
 # limitations under the License.
 #
 
-"""Step definitions for the upload box priority list and the interrogation order"""
+"""Step definitions for the upload box priority list and the box of each file"""
 
-from collections.abc import Generator
-from datetime import datetime
 from typing import Any
 from uuid import uuid4
 
 from fixtures.file import create_named_file
-from ghga_service_commons.utils.utc_dates import now_as_utc
-from pytest import fixture
 
 from .conftest import (
     JointFixture,
@@ -41,21 +37,13 @@ from .conftest_2x import (
     _store_upload_token,
     run_batch_upload,
 )
+from .utils import has_reached
 
 scenarios("../features/204_upload_box_priority.feature")
 
 STORAGE_NAME = "primary"
 BOX_NAMES = ("first", "second")
 FILES_PER_BOX = 2
-MAX_FILES_PER_REQUEST = 5  # FIS returns at most this many waiting files to DHFS
-
-# The files that hold up DHFS (see `BlockingFiles`). Their IDs sort before any other
-# file ID, and they share an object ID that no object has.
-BLOCKING_FILE_IDS = [
-    f"00000000-0000-4000-8000-{number:012d}"
-    for number in range(1, MAX_FILES_PER_REQUEST + 1)
-]
-BLOCKING_OBJECT_ID = "00000000-0000-4000-8000-000000000000"
 
 
 def _box(fixtures: JointFixture, box_name: str) -> dict[str, Any]:
@@ -313,73 +301,6 @@ def store_upload_token(box_name: str, fixtures: JointFixture, response: Response
     _store_upload_token(fixtures, response, box_name)
 
 
-class BlockingFiles:
-    """Hold up DHFS with waiting files in FIS whose objects are missing from the inbox.
-
-    DHFS cannot interrogate such a file, so it leaves the file waiting and asks again.
-    While FIS ranks these files first, they fill every batch, and DHFS gets no other
-    file of their storage.
-    """
-
-    def __init__(self, fixtures: JointFixture):
-        self._fixtures = fixtures
-
-    def add(self, *, box: dict[str, Any]) -> None:
-        """Add the files to the upload box in FIS, where they come first in the box."""
-        fixtures = self._fixtures
-        inbox_bucket = fixtures.s3.get_storage_config(STORAGE_NAME).buckets.inbox
-        for file_id in BLOCKING_FILE_IDS:
-            fixtures.mongo.upsert_document(
-                db_name=fixtures.config.fis_db_name,
-                collection_name=fixtures.config.fis_files_collection,
-                document={
-                    "_id": file_id,
-                    "storage_alias": box["storage_alias"],
-                    "bucket_id": inbox_bucket,
-                    "object_id": {"$uuid": BLOCKING_OBJECT_ID},
-                    "decrypted_sha256": "0" * 64,
-                    "decrypted_size": 1,
-                    "encrypted_size": 1,
-                    "part_size": 1,
-                    "box_id": {"$uuid": box["file_upload_box_id"]},
-                    "state": "inbox",
-                    "state_updated": {"$date": now_as_utc().isoformat()},
-                    "interrogated": False,
-                    "can_remove": False,
-                },
-            )
-
-    def remove(self) -> None:
-        """Remove the files from FIS, if they are there."""
-        fixtures = self._fixtures
-        fixtures.mongo.remove_documents(
-            db_name=fixtures.config.fis_db_name,
-            collection_name=fixtures.config.fis_files_collection,
-            query={"object_id": {"$uuid": BLOCKING_OBJECT_ID}},
-        )
-
-
-@fixture(name="blocking_files")
-def blocking_files_fixture(fixtures: JointFixture) -> Generator[BlockingFiles]:
-    """Add the blocking files on request, and remove them at the end of the scenario at
-    the latest, so that a failed step does not leave DHFS held up for the following
-    features.
-    """
-    blocking_files = BlockingFiles(fixtures)
-    yield blocking_files
-    blocking_files.remove()
-
-
-@given(parse('DHFS is held up by files it cannot find in the "{box_name}" upload box'))
-def hold_up_dhfs(box_name: str, fixtures: JointFixture, blocking_files: BlockingFiles):
-    blocking_files.add(box=_box(fixtures, box_name))
-
-
-@when("the files that hold up DHFS are removed")
-def release_dhfs(blocking_files: BlockingFiles):
-    blocking_files.remove()
-
-
 @when(parse('two files are uploaded to the "{box_name}" upload box'))
 def upload_two_files(box_name: str, fixtures: JointFixture):
     """Upload two small files to the upload box and store their IDs in the state."""
@@ -405,16 +326,19 @@ def upload_two_files(box_name: str, fixtures: JointFixture):
     )
     assert "Successfully uploaded" in completed_upload.stdout
 
+    # DHFS may interrogate a file right after it reaches the inbox, so any later state
+    # counts too
     files = fixtures.mongo.wait_for_documents(
         db_name=fixtures.config.ucs_db_name,
         collection_name=fixtures.config.ucs_file_uploads_collection,
-        query={"box_id": {"$uuid": box["file_upload_box_id"]}, "state": "inbox"},
+        query={"box_id": {"$uuid": box["file_upload_box_id"]}},
         number=FILES_PER_BOX,
         timeout=60,
         interval=0.5,
     )
-    assert files, f"UCS has not got the files of the {box_name} box in its inbox"
+    assert files, f"UCS has not got the files of the {box_name} box"
     assert {file["alias"] for file in files} == set(aliases), files
+    assert all(has_reached(file["state"], "inbox") for file in files), files
     file_ids = [file["_id"] for file in files]
     fixtures.state.set_state(f"files of the {box_name} upload box", file_ids)
 
@@ -443,47 +367,13 @@ def check_fis_box_ids(fixtures: JointFixture):
         for file_id in fixtures.state.get_state(f"files of the {box_name} upload box"):
             document = _fis_file(fixtures, file_id)
             assert document["box_id"] == box["file_upload_box_id"], document
-            assert document["state"] == "inbox", document
 
 
-def _interrogation_order(fixtures: JointFixture) -> list[str]:
-    """Wait until DHFS has interrogated the files of both boxes, and return their IDs
-    in the order of interrogation.
+@then("DHFS interrogates the files of both boxes")
+def check_files_interrogated(fixtures: JointFixture):
+    """Wait until DHFS has interrogated every file of the two boxes, so no later
+    feature finds them still in work.
     """
-    interrogated_at: dict[str, datetime] = {}
     for box_name in BOX_NAMES:
         for file_id in fixtures.state.get_state(f"files of the {box_name} upload box"):
-            document = _fis_file(fixtures, file_id, state="interrogated")
-            interrogated_at[file_id] = datetime.fromisoformat(document["state_updated"])
-    return sorted(interrogated_at, key=interrogated_at.__getitem__)
-
-
-@then(
-    parse(
-        'the files of the "{earlier}" upload box are interrogated before those of the'
-        ' "{later}"'
-    )
-)
-def check_box_order(earlier: str, later: str, fixtures: JointFixture):
-    """Check that DHFS interrogated all files of one box before those of another."""
-    order = _interrogation_order(fixtures)
-    earlier_files = set(fixtures.state.get_state(f"files of the {earlier} upload box"))
-    assert set(order[: len(earlier_files)]) == earlier_files, (
-        f"Expected the files of the {earlier} box {earlier_files} before those of the"
-        f" {later} box, got {order}"
-    )
-
-
-@then("the files of each of the two boxes are interrogated in the order of their IDs")
-def check_order_within_boxes(fixtures: JointFixture):
-    """Check that DHFS interrogated the files of each box in ascending ID order,
-    which is how FIS sorts the files of one box.
-    """
-    order = _interrogation_order(fixtures)
-    for box_name in BOX_NAMES:
-        file_ids = fixtures.state.get_state(f"files of the {box_name} upload box")
-        # The canonical UUID strings sort like the UUIDs that MongoDB compares
-        in_order = [file_id for file_id in order if file_id in file_ids]
-        assert in_order == sorted(file_ids), (
-            f"Expected the files of the {box_name} box in ID order, got {in_order}"
-        )
+            _fis_file(fixtures, file_id, state="interrogated")

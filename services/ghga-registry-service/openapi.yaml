@@ -644,7 +644,9 @@ components:
           default: false
           description: Force the state change even if prerequisites are not met. Only
             relevant when locking a box, in which case any ongoing uploads will be
-            allowed to continue, but other changes will become prohibited.
+            allowed to continue, but other changes will become prohibited. This also
+            locks a box with files that failed re-encryption, or with uploads that
+            failed or were deleted.
           title: Force
           type: boolean
         max_size:
@@ -1194,10 +1196,10 @@ paths:
     get:
       description: Returns the number of file uploads per state for the open and locked
         upload boxes, keyed by the box ID, either for the given boxes or for all of
-        them. Only the states that count toward a box's file_count are included. Boxes
-        without such file uploads and states without file uploads are absent. Archived
-        boxes are absent as well, since all their files are archived. Requires the
-        Data Steward role.
+        them. All states are included, also init, failed and cancelled, which do not
+        count toward a box's file_count. Boxes without file uploads and states without
+        file uploads are absent. Archived boxes are absent as well, since all their
+        files are archived. Requires the Data Steward role.
       operationId: get_file_state_counts_upload_boxes_file_state_counts_get
       parameters:
       - description: The IDs of the upload boxes to count; all if none are given
@@ -1338,11 +1340,12 @@ paths:
         allowed to move the state from OPEN to LOCKED, and all other changes are restricted
         to Data Stewards.
 
-        - A note on locking: locking is denied while the box has ongoing uploads or
-        files that failed re-encryption. Setting `force` locks the box anyway; ongoing
-        uploads are not aborted and may still complete, but no new uploads can be
-        started and no files can be deleted while the box is locked. To delete a file
-        from a locked box, a Data Steward must move it back to OPEN first.
+        - A note on locking: locking is denied while the box has ongoing uploads,
+        files that failed re-encryption, or uploads that failed or were deleted and
+        were not uploaded again. Setting `force` locks the box anyway; ongoing uploads
+        are not aborted and may still complete, but no new uploads can be started
+        and no files can be deleted while the box is locked. To delete a file from
+        a locked box, a Data Steward must move it back to OPEN first.
 
         - A note on archival: Once archived, the box may no longer be modified, and
         files in the box will be moved to permanent storage. If any files in the box

@@ -91,8 +91,8 @@ minio:
   # is still fine: renovate.json5's allowedVersions pins the tag to "latest", so a bump
   # here only ever moves the digest, and every such bump runs through the testbed like
   # any other change before it merges.
-  image: cgr.dev/chainguard/minio:latest@sha256:fdbc0d5b977a24ad86a8525f49c6bec64fe869742f92b9009957e67f80729ae4
-  mcImage: cgr.dev/chainguard/minio-client:latest@sha256:955cfc89a3fb595fa4424fbcbc667a3852a49d445c4ce7c67c0bd4a6ac60530e
+  image: cgr.dev/chainguard/minio:latest@sha256:a5d54a78afeaed84a5e8b58e68bb19257945156cecf1ed3bf463e9301a514ac4
+  mcImage: cgr.dev/chainguard/minio-client:latest@sha256:2af66a1a935a66ef8d43fbe544fe0eaf3602599b22d34a7dd00ace3826bfd5a7
   rootUser: demo-access-key
   rootPassword: demo-secret-key
   # The S3 API is published on a node port, which kind maps to the host's 9000
@@ -117,10 +117,10 @@ minio:
     - hub2-interrogations
     - hub2-permanent
 
-# demo SMTP sink (UI on :8025 via port-forward; same image as the compose test bed)
-mailhog:
+# demo SMTP sink (UI and API on :8025 via port-forward)
+mailpit:
   enabled: true
-  image: mailhog/mailhog:v1.0.1
+  image: axllent/mailpit:v1.33.1
 
 # SMS-gateway mock for the notification service (wiremock + compose's stub)
 lox24Mock:
@@ -219,6 +219,7 @@ auth-adapter:
       - /api/fis/legacy/*
       - /api/dlqs/*
       - /api/fis/storages/*
+      - /api/fis/rpc/storages/*
       - /api/ucs/boxes/*
     kafka_servers: ["ghga-kafka:9092"]
     service_instance_id: "1"
@@ -616,7 +617,7 @@ ns:
     service_instance_id: consumer.1
     kafka_servers: ["ghga-kafka:9092"]
     mongo_dsn: mongodb://ghga-mongodb:27017
-    smtp_host: ghga-mailhog
+    smtp_host: ghga-mailpit
     smtp_port: 1025
     use_starttls: false
     from_address: central@test.dev

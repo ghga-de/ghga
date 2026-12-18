@@ -1,0 +1,42 @@
+<button
+  #button
+  type="button"
+  cdkOverlayOrigin
+  #origin="cdkOverlayOrigin"
+  class="border-outline-dark text-primary hover:bg-primary/10 focus-visible:outline-primary inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-full border text-sm leading-none font-bold focus-visible:outline-2"
+  [attr.aria-label]="'About this field: ' + label()"
+  [attr.aria-expanded]="isOpen()"
+  [attr.aria-controls]="isOpen() ? popoverId : null"
+  (click)="toggle($event)"
+>
+  ?
+</button>
+<ng-template
+  cdkConnectedOverlay
+  [cdkConnectedOverlayOrigin]="origin"
+  [cdkConnectedOverlayOpen]="isOpen()"
+  [cdkConnectedOverlayPositions]="positions"
+  [cdkConnectedOverlayPush]="true"
+  [cdkConnectedOverlayViewportMargin]="16"
+  (overlayOutsideClick)="clickedOutside($event)"
+  (overlayKeydown)="keyPressed($event)"
+  (detach)="isOpen.set(false)"
+>
+  <div
+    [id]="popoverId"
+    role="note"
+    class="border-outline-dark max-w-[min(28rem,calc(100vw-2rem))] rounded-lg border bg-white p-3 text-sm text-black shadow-lg"
+  >
+    @for (block of blocks(); track $index) {
+      @if ('items' in block) {
+        <ul class="mb-2 list-disc pl-5 last:mb-0">
+          @for (item of block.items; track $index) {
+            <li>{{ item }}</li>
+          }
+        </ul>
+      } @else {
+        <p class="mb-2 last:mb-0">{{ block.paragraph }}</p>
+      }
+    }
+  </div>
+</ng-template>

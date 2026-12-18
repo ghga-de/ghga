@@ -102,19 +102,24 @@ export default defineConfig({
      tests that are stuck, not targets — do not treat a passing slow test as fine. */
   timeout: 60_000,
   expect: { timeout: 10_000 },
-  /* Stop early, but on CI leave room for one broken test to be reported for each
-     browser (plus a little headroom) instead of aborting the rest of the run
-     after the first of them. Locally, failing on the first one is quicker. */
+  /* Stop early, but on CI report several broken tests in one run instead of only
+     the first of them. Locally, failing on the first one is quicker. */
   maxFailures: process.env.CI ? 5 : 1,
-  /* Reporter to use. Keep HTML report generation, but never auto-open it. */
-  reporter: [['html', { open: 'never' }]],
+  /* Keep HTML report generation, but never auto-open it. On CI, also name the tests
+     in the log and annotate failures on the pull request. */
+  reporter: process.env.CI
+    ? [['list'], ['github'], ['html', { open: 'never' }]]
+    : [['html', { open: 'never' }]],
   /* Shared settings for all the projects below. See https://playwright.dev/docs/api/class-testoptions. */
   use: {
     /* Base URL to use in actions like `await page.goto('/')`. */
     baseURL: 'http://127.0.0.1:8080',
 
-    /* Collect trace when retrying the failed test. See https://playwright.dev/docs/trace-viewer */
-    trace: 'on-first-retry',
+    /* On CI, keep the trace of a failed first attempt, since a retry that passes does not
+       show what went wrong. This traces every test, which makes the run slower. Locally,
+       there are no retries, so a trace is only recorded with `--retries` or `--trace`.
+       See https://playwright.dev/docs/trace-viewer */
+    trace: process.env.CI ? 'retain-on-first-failure' : 'on-first-retry',
   },
 
   /* Configure projects for major browsers */

@@ -147,7 +147,8 @@ export default tseslint.config(
                 },
               },
             },
-            // access requests context may import from verification addresses context
+            // access requests context may import from verification addresses context,
+            // and from metadata context for the dataset that access is requested to
             {
               from: {
                 element: { type: 'features', captured: { context: 'access-requests' } },
@@ -157,6 +158,9 @@ export default tseslint.config(
                   { element: { type: 'service', captured: { context: 'ivas' } } },
                   { element: { type: 'model', captured: { context: 'ivas' } } },
                   { element: { type: 'pipe', captured: { context: 'ivas' } } },
+                  { element: { type: 'service', captured: { context: 'metadata' } } },
+                  { element: { type: 'model', captured: { context: 'metadata' } } },
+                  { element: { type: 'util', captured: { context: 'metadata' } } },
                 ],
               },
             },

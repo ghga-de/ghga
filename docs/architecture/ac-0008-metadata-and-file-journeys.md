@@ -167,17 +167,18 @@ The test bed runs the same sequence against a deployment, in `testbed/steps/test
 - Root/tree class `Submission`; every entity class is a required, multivalued, `inlined_as_list` slot of it.
   **The model holds exactly one study per submission**: the `studies` slot has a minimum and maximum cardinality of 1, which metldata checks when it loads the model.
   The fixtures are therefore one submission per study.
-  `metadata_study_a.json` (`STUDY_A`) and `metadata_study_b.json` (`STUDY_B`) go through `submit`.
+  `metadata_study_a.json` (`STUDY_A`) goes through `submit`, and `metadata_study_b.json` (`STUDY_B`) through `reserve-study-pid` and `submit-pending`.
   `metadata_study_x.json` (`STUDY_X`) goes through `amend` on the submission record and accession store in `testbed/example_data/metadata/legacy/`, which dskit 5.4.2 wrote before study PIDs, so the test bed covers both accession schemes.
 - Entities reference each other **by alias** at submission time; `add_accessions` swaps aliases for accessions during transform.
 - Study↔Dataset: `Dataset.study` is a **single** alias reference (`testbed/.../metadata_study_a.json`).
   Files (`ResearchDataFile`, `ProcessDataFile`, `*SupportingFile`) carry `alias`, a `name` (filename), a `dataset` ref, and an `ega_accession` slot.
+  Files carry `included_in_submission`; `false` marks a file that was declared but not submitted, which `split_excluded_files` moves out of the dataset's file lists after inference, so the file resource and everything inferred through it stay ([ADR-0052](../adrs/adr-0052-excluded-files-leave-the-dataset-in-the-transform.md)).
   Study→datasets is *inferred* during transform (`Study<(study)Dataset`).
 - **`studies[0]` assumption:** the loader derives a publishable artifact's `study_accession` from `content["studies"][0]["accession"]` (`libs/metldata/src/metldata/load/collect.py:91`) — a hard one-study-per-submission assumption. → [made a hard rule by the feature](../epics/epic-0093-giraffe.md).
 
 ### Transform artifacts
 
-Workflow `builtin_workflows/ghga_archive.py:36`: normalize → **add_accessions** → embed_restricted → infer_multiway_references → merge_dataset_file_lists → remove_restricted_metadata → aggregate_stats → embed_public.
+Workflow `builtin_workflows/ghga_archive.py:36`: normalize → **add_accessions** → embed_restricted → infer_multiway_references → split_excluded_files → merge_dataset_file_lists → remove_restricted_metadata → aggregate_stats → embed_public.
 Artifacts produced: `added_accessions`, `embedded_restricted`, `resolved_restricted`, `resolved_public`, `embedded_public`, `stats_public`.
 The **primary** queryable artifact/class is `embedded_public` / `EmbeddedDataset`.
 

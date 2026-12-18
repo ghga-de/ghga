@@ -22,6 +22,7 @@ import pytest
 from ghga_event_schemas import pydantic_ as event_schemas
 from hexkit.protocols.dao import ResourceNotFoundError
 from hexkit.providers.akafka.testutils import ExpectedEvent
+from nos.adapters.outbound.event_pub import email_key
 from nos.core import notifications
 from tests.conftest import TEST_USER
 from tests.fixtures.joint import JointFixture
@@ -161,7 +162,7 @@ async def test_user_reregistration_notifications(
         ExpectedEvent(
             type_=joint_fixture.config.email_notification_type,
             payload=notification.model_dump(),
-            key=notification.recipient_email,
+            key=email_key(notification.recipient_email),
         )
         for notification in expected_notifications
     ]

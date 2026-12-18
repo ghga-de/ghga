@@ -127,10 +127,11 @@ export class UserUploadGrantsList implements OnInit {
 
   /**
    * Submit the upload box (set state to locked). When the backend rejects the
-   * submission with a 409 because some uploads are still incomplete or failed
-   * re-encryption, ask the user whether to force it and retry once with force=true.
+   * submission with a 409 because of incomplete uploads, failed re-encryptions, or
+   * failed or deleted uploads, ask the user whether to force it and retry once
+   * with force=true.
    * @param grant - the grant whose upload box should be submitted
-   * @param force - whether to submit despite incomplete or failed uploads
+   * @param force - whether to submit despite such uploads
    */
   #submitBox(grant: GrantWithBoxInfo, force: boolean): void {
     this.submittingBoxId.set(grant.box_id);
@@ -145,8 +146,8 @@ export class UserUploadGrantsList implements OnInit {
         },
         error: (err: unknown) => {
           // Offer the force option only on the first attempt and only when the
-          // conflict is specifically caused by incomplete or failed uploads. A
-          // forced retry that still fails falls through to the generic message.
+          // conflict lists the uploads that caused it. A forced retry that
+          // still fails falls through to the generic message.
           const conflict = force ? null : parseIncompleteOrFailedConflict(err);
           if (conflict) {
             this.#confirmForceSubmit(grant, conflict);
@@ -161,7 +162,7 @@ export class UserUploadGrantsList implements OnInit {
   }
 
   /**
-   * Ask the user whether to submit despite incomplete or failed uploads. On
+   * Ask the user whether to submit despite the conflicting uploads. On
    * confirmation, retry the submission with force=true; otherwise leave the box open.
    * @param grant - the grant whose upload box should be submitted
    * @param conflict - the file uploads that blocked the submission
@@ -171,9 +172,9 @@ export class UserUploadGrantsList implements OnInit {
     conflict: IncompleteOrFailedConflict,
   ): void {
     const reason = describeIncompleteOrFailedConflict(conflict, 'Submission');
-    // Failed files cannot be fixed by the submitter, so say who resolves them.
+    // The submitter cannot fix failed re-encryptions, so say who resolves them.
     const resolution = conflict.needAttention.length
-      ? ' A Data Steward will have to resolve the failed files before the box can be archived.'
+      ? ' A Data Steward will have to resolve the files that failed re-encryption before the box can be archived.'
       : '';
     this.#confirmation.confirm({
       title: incompleteOrFailedConflictTitle(conflict),

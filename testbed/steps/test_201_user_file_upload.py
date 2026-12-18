@@ -188,7 +188,14 @@ def start_and_interrupt_upload(
         [(object_id, file_path)], fixtures.connector.config.work_dir
     )
     # The debug log announces each part just before its PUT is sent.
-    cmd = ["ghga-connector", "batch-upload", "--tsv", str(tsv_path), "--debug"]
+    cmd = [
+        "ghga-connector",
+        "batch-upload",
+        "--tsv",
+        str(tsv_path),
+        *fixtures.connector.key_options,
+        "--debug",
+    ]
     process = subprocess.Popen(  # nosec B607, B603
         cmd,
         cwd=fixtures.connector.config.work_dir,

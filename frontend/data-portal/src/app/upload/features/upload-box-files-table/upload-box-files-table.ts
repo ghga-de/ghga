@@ -85,6 +85,15 @@ export class UploadBoxFilesTable {
    */
   loading = input<boolean>(false);
 
+  /**
+   * Whether to leave room on the right for a vertical scroll bar. Firefox on
+   * Linux draws its scroll bar over the content, which would cover the end of
+   * the rows. The room is taken from the parent's right padding, so set this
+   * only where the parent has at least 1rem of it and the table scrolls
+   * vertically.
+   */
+  scrollGutter = input<boolean>(false);
+
   /** Whether to show a column with per-file requeue (retry re-encryption) buttons. */
   showRequeue = input<boolean>(false);
 

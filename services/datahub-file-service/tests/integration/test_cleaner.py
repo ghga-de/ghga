@@ -14,7 +14,9 @@
 # limitations under the License.
 """Integration tests for the S3Cleaner class"""
 
+import json
 import unittest.mock
+from uuid import uuid1
 
 import httpx2
 import pytest
@@ -234,3 +236,116 @@ async def test_central_api_unreachable(joint_fixture: JointFixture, caplog):
     # Verify that no files were deleted (operation failed before deletion)
     remaining_files = await joint_fixture.s3.storage.list_all_object_ids(interrogation)
     assert set(remaining_files) == set(file_ids)
+
+
+async def test_cleaner_skips_ids_that_are_not_uuid4(
+    joint_fixture: JointFixture, caplog
+):
+    """Test that only canonical UUID4 object IDs are sent to the Central API, and
+    that objects with other IDs stay in the bucket.
+    """
+    # Pre-populate the bucket with two UUID4 IDs and three other keys
+    interrogation = joint_fixture.config.interrogation_bucket_id
+    uuid4_ids = [
+        "18d50867-fbef-4a32-8f70-e81766383980",
+        "1969264c-3abe-44e6-8db9-65612d6c6a90",
+    ]
+    other_ids = [
+        "operator-test.txt",
+        str(uuid1()),
+        "A7084F3D-F4CB-4333-853C-BC1E400F14BA",
+    ]
+    for object_id in uuid4_ids + other_ids:
+        with temp_file_object(bucket_id=interrogation, object_id=object_id) as file:
+            await joint_fixture.s3.populate_file_objects([file])
+
+    # The mocked Central API records the request and marks every ID as removable
+    requested_ids: list[list[str]] = []
+
+    def mark_all_removable(request: httpx2.Request) -> httpx2.Response:
+        body = json.loads(request.content)
+        requested_ids.append(body)
+        return httpx2.Response(200, json=body)
+
+    joint_fixture.central_api.on_get_removable_files = mark_all_removable
+
+    # Run the cleanup
+    with caplog.at_level("INFO"):
+        await joint_fixture.s3_cleaner.scan_and_clean()
+
+    # Only the UUID4 IDs were sent, and the skipped keys were logged
+    assert requested_ids == [sorted(uuid4_ids)]
+    assert "Skipping 3 object(s)" in caplog.text
+
+    # Only the objects with the other keys remain
+    remaining_files = await joint_fixture.s3.storage.list_all_object_ids(interrogation)
+    assert set(remaining_files) == set(other_ids)
+
+
+async def test_cleaner_with_no_uuid4_ids(joint_fixture: JointFixture, caplog):
+    """Test that the Central API isn't called when no object ID is a UUID4."""
+    # Pre-populate the bucket with a key that isn't a UUID4
+    interrogation = joint_fixture.config.interrogation_bucket_id
+    with temp_file_object(
+        bucket_id=interrogation, object_id="operator-test.txt"
+    ) as file:
+        await joint_fixture.s3.populate_file_objects([file])
+
+    # The Central API must not be called
+    def should_not_be_called(request: httpx2.Request) -> httpx2.Response:
+        raise RuntimeError("Was not supposed to call Central API!")
+
+    joint_fixture.central_api.on_get_removable_files = should_not_be_called
+
+    # Run the cleanup
+    with caplog.at_level("INFO"):
+        await joint_fixture.s3_cleaner.scan_and_clean()
+
+    # The cleaner exits early, and the object remains
+    assert "No files with UUID4 object IDs to clean up, exiting." in caplog.text
+    remaining_files = await joint_fixture.s3.storage.list_all_object_ids(interrogation)
+    assert remaining_files == ["operator-test.txt"]
+
+
+async def test_cleaner_ignores_ids_it_did_not_ask_about(
+    joint_fixture: JointFixture, caplog
+):
+    """Test that an object named by the Central API but missing from the listing is
+    not deleted, even when it exists in the bucket.
+    """
+    # Pre-populate the bucket with three objects
+    interrogation = joint_fixture.config.interrogation_bucket_id
+    asked_and_removable = "18d50867-fbef-4a32-8f70-e81766383980"
+    asked_and_kept = "1969264c-3abe-44e6-8db9-65612d6c6a90"
+    not_asked = "a7084f3d-f4cb-4333-853c-bc1e400f14ba"
+    for object_id in [asked_and_removable, asked_and_kept, not_asked]:
+        with temp_file_object(bucket_id=interrogation, object_id=object_id) as file:
+            await joint_fixture.s3.populate_file_objects([file])
+
+    # The listing misses one object, as if it was written after the listing
+    s3_client = joint_fixture.s3_cleaner._s3_client  # type: ignore
+    partial_listing = unittest.mock.AsyncMock(
+        return_value=[asked_and_removable, asked_and_kept]
+    )
+
+    # The Central API names the unlisted object, and one object twice
+    joint_fixture.central_api.on_get_removable_files = respond(
+        200, json=[asked_and_removable, not_asked, asked_and_removable]
+    )
+
+    # Run the cleanup with the partial listing
+    with (
+        unittest.mock.patch.object(
+            s3_client, "list_files_in_interrogation_bucket", new=partial_listing
+        ),
+        caplog.at_level("INFO"),
+    ):
+        await joint_fixture.s3_cleaner.scan_and_clean()
+
+    # The unlisted object was logged, and the duplicate was deleted only once
+    assert "named 1 object ID(s) that DHFS didn't ask about" in caplog.text
+    assert "Cleanup completed: 1 file(s) deleted successfully, 0 failed." in caplog.text
+
+    # Only the removable object that was asked about is gone
+    remaining_files = await joint_fixture.s3.storage.list_all_object_ids(interrogation)
+    assert set(remaining_files) == {asked_and_kept, not_asked}

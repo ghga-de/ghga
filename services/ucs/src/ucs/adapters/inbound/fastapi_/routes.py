@@ -184,7 +184,10 @@ ERROR_RESPONSES = {
             "Exceptions by ID:"
             + "\n- incompleteOrFailed: The box has in-progress uploads and/or"
             + " files that could not be successfully re-encrypted, both of which"
-            + " must be resolved before the box may be locked or archived."
+            + " must be resolved before the box may be locked or archived. Locking is"
+            + " also refused if uploads failed or were deleted and the files were not"
+            + " uploaded again. The `force` parameter overrides this error when"
+            + " locking."
         ),
         "model": http_exceptions.HttpIncompleteOrFailedError.get_body_model(),
     },
@@ -332,6 +335,7 @@ async def update_box(  # noqa: C901, PLR0912
             box_id=error.box_id,
             incomplete_uploads=error.incomplete_uploads,
             need_attention=error.need_attention,
+            not_uploaded=error.not_uploaded,
         ) from error
     except UploadControllerPort.BoxStatsCalcError as error:
         # The controller already logs the underlying cause, so don't re-log here
@@ -417,9 +421,9 @@ async def get_box_uploads(  # noqa: PLR0913
     status_code=status.HTTP_200_OK,
     response_model=dict[UUID4, dict[FileUploadState, int]],
     response_description=(
-        "The number of file uploads per state for each box. Only the states that count"
-        + " toward a box's file_count are included. Boxes without such uploads and"
-        + " states without uploads are absent."
+        "The number of file uploads per state for each box. All states are included,"
+        + " also init, failed and cancelled, which do not count toward a box's"
+        + " file_count. Boxes without uploads and states without uploads are absent."
     ),
 )
 @TRACER.start_as_current_span("routes.get_file_state_counts")
@@ -573,7 +577,7 @@ async def get_part_upload_url(  # noqa: PLR0913
 
     try:
         presigned_url = await upload_controller.get_part_upload_url(
-            file_id=file_id, part_no=part_no
+            box_id=box_id, file_id=file_id, part_no=part_no
         )
         background_tasks.add_task(
             upload_controller.refresh_upload_activity, file_id=file_id

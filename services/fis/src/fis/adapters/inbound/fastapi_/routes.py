@@ -17,7 +17,7 @@
 import logging
 from typing import Annotated
 
-from fastapi import APIRouter, Body, HTTPException, Request, status
+from fastapi import APIRouter, Body, HTTPException, Request, Response, status
 from packaging.specifiers import SpecifierSet
 from packaging.version import InvalidVersion, Version
 from pydantic import UUID4
@@ -138,6 +138,7 @@ async def health(
     operation_id="listUploads",
     tags=["FileIngestService"],
     status_code=status.HTTP_200_OK,
+    deprecated=True,
 )
 @TRACER.start_as_current_span("routes.list_uploads")
 async def list_uploads(
@@ -166,6 +167,234 @@ async def list_uploads(
         raise error from err
 
 
+@router.get(
+    "/storages/{storage_alias}/validate-version",
+    summary="Check that FIS accepts the caller's DHFS version and token",
+    operation_id="validateVersion",
+    tags=["FileIngestService"],
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={
+        status.HTTP_401_UNAUTHORIZED: {"description": "No token was supplied"},
+        status.HTTP_403_FORBIDDEN: {"description": "The token was rejected"},
+        status.HTTP_426_UPGRADE_REQUIRED: {
+            "description": "The DHFS version is rejected"
+        },
+    },
+)
+@TRACER.start_as_current_span("routes.validate_version")
+async def validate_version(
+    storage_alias: str,
+    request: Request,
+    _token: Annotated[JWT, require_data_hub_jwt],
+    _dhfs_version_constraint: dummies.DhfsVersionConstraint,
+) -> None:
+    """Tell the caller whether FIS accepts its DHFS version and its token."""
+    check_and_log_user_agent_header(
+        request=request,
+        dhfs_version_constraint=_dhfs_version_constraint,
+        endpoint_description="validate_version",
+        storage_alias=storage_alias,
+    )
+
+
+@router.post(
+    "/rpc/storages/{storage_alias}/uploads/claim",
+    summary="Lease the next waiting file to the caller",
+    description=(
+        "Serve at most one file of the Data Hub (storage_alias) and lease it to the"
+        + " caller. Files of the highest-priority upload box go first. The response"
+        + " carries a new object ID to write the re-encrypted file under."
+    ),
+    operation_id="claimUpload",
+    tags=["FileIngestService"],
+    status_code=status.HTTP_200_OK,
+    response_model=models.ClaimedFile,
+    responses={
+        status.HTTP_204_NO_CONTENT: {"description": "No file is waiting"},
+        status.HTTP_503_SERVICE_UNAVAILABLE: {
+            "description": "The claim could not be completed"
+        },
+    },
+)
+@TRACER.start_as_current_span("routes.claim_upload")
+async def claim_upload(
+    storage_alias: str,
+    request: Request,
+    interrogator: dummies.InterrogatorPort,
+    _token: Annotated[JWT, require_data_hub_jwt],
+    _dhfs_version_constraint: dummies.DhfsVersionConstraint,
+    claimant: models.Claimant = Body(),
+) -> models.ClaimedFile | Response:
+    """Lease the next waiting file of a Data Hub (storage_alias) to the caller."""
+    check_and_log_user_agent_header(
+        request=request,
+        dhfs_version_constraint=_dhfs_version_constraint,
+        endpoint_description="claim_upload",
+        storage_alias=storage_alias,
+    )
+    try:
+        file = await interrogator.claim_file(
+            storage_alias=storage_alias, claimant_id=claimant.claimant_id
+        )
+    except InterrogationHandlerPort.FileClaimError as err:
+        # 503 lets the caller's retry transport try again
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="The claim could not be completed. Try again later.",
+        ) from err
+    except Exception as err:
+        error = HTTPException(status_code=500, detail="Something went wrong.")
+        log.error(error, exc_info=True, extra={"claimant_id": claimant.claimant_id})
+        raise error from err
+
+    if file is None:
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+    return file
+
+
+@router.post(
+    "/rpc/storages/{storage_alias}/uploads/{file_id}/renew",
+    summary="Extend the caller's lease on a file",
+    description=(
+        "Reset the clock for the caller's lease on a file. Only the lease holder may"
+        + " renew it, while the file waits for interrogation to finish and the claim"
+        + " hasn't reached the lease-hold cap. A lease that ran out can still be"
+        + " renewed, as long as no one else has claimed the file since."
+    ),
+    operation_id="renewLease",
+    tags=["FileIngestService"],
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={
+        status.HTTP_404_NOT_FOUND: {
+            "description": "The file is unknown, or belongs to another Data Hub"
+        },
+        status.HTTP_409_CONFLICT: {
+            "description": (
+                "The caller no longer holds the lease, the file is no longer waiting"
+                + " for interrogation, or the claim has reached the hold cap. The"
+                + " detail says which."
+            )
+        },
+        status.HTTP_503_SERVICE_UNAVAILABLE: {
+            "description": "The renewal could not be completed"
+        },
+    },
+)
+@TRACER.start_as_current_span("routes.renew_lease")
+async def renew_lease(
+    storage_alias: str,
+    file_id: UUID4,
+    request: Request,
+    interrogator: dummies.InterrogatorPort,
+    _token: Annotated[JWT, require_data_hub_jwt],
+    _dhfs_version_constraint: dummies.DhfsVersionConstraint,
+    claimant: models.Claimant = Body(),
+) -> Response:
+    """Extend the caller's lease on a file of a Data Hub (storage_alias)."""
+    check_and_log_user_agent_header(
+        request=request,
+        dhfs_version_constraint=_dhfs_version_constraint,
+        endpoint_description="renew_lease",
+        storage_alias=storage_alias,
+    )
+    try:
+        await interrogator.renew_lease(
+            storage_alias=storage_alias,
+            file_id=file_id,
+            claimant_id=claimant.claimant_id,
+        )
+    except InterrogationHandlerPort.FileNotFoundError as err:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=f"File {file_id} not found."
+        ) from err
+    except InterrogationHandlerPort.RenewalRefusedError as err:
+        # The caller stops working on the file, and logs the reason
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail=err.reason
+        ) from err
+    except InterrogationHandlerPort.FileUpdateError as err:
+        # 503 lets the caller's retry transport try again
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="The renewal could not be completed. Try again later.",
+        ) from err
+    except Exception as err:
+        error = HTTPException(status_code=500, detail="Something went wrong.")
+        log.error(
+            error,
+            exc_info=True,
+            extra={"file_id": file_id, "claimant_id": claimant.claimant_id},
+        )
+        raise error from err
+
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/rpc/storages/{storage_alias}/uploads/{file_id}/release",
+    summary="Take a file back from the caller",
+    description=(
+        "End the caller's lease on a file, so it can be claimed again after a backoff."
+        + " A release from a caller that no longer holds the lease changes nothing,"
+        + " but still returns 204."
+    ),
+    operation_id="releaseFile",
+    tags=["FileIngestService"],
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={
+        status.HTTP_404_NOT_FOUND: {
+            "description": "The file is unknown, or belongs to another Data Hub"
+        },
+        status.HTTP_503_SERVICE_UNAVAILABLE: {
+            "description": "The release could not be completed"
+        },
+    },
+)
+@TRACER.start_as_current_span("routes.release_file")
+async def release_file(
+    storage_alias: str,
+    file_id: UUID4,
+    request: Request,
+    interrogator: dummies.InterrogatorPort,
+    _token: Annotated[JWT, require_data_hub_jwt],
+    _dhfs_version_constraint: dummies.DhfsVersionConstraint,
+    claimant: models.Claimant = Body(),
+) -> Response:
+    """Take a file of a Data Hub (storage_alias) back from the caller."""
+    check_and_log_user_agent_header(
+        request=request,
+        dhfs_version_constraint=_dhfs_version_constraint,
+        endpoint_description="release_file",
+        storage_alias=storage_alias,
+    )
+    try:
+        await interrogator.release_file(
+            storage_alias=storage_alias,
+            file_id=file_id,
+            claimant_id=claimant.claimant_id,
+        )
+    except InterrogationHandlerPort.FileNotFoundError as err:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=f"File {file_id} not found."
+        ) from err
+    except InterrogationHandlerPort.FileUpdateError as err:
+        # 503 lets the caller's retry transport try again
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="The release could not be completed. Try again later.",
+        ) from err
+    except Exception as err:
+        error = HTTPException(status_code=500, detail="Something went wrong.")
+        log.error(
+            error,
+            exc_info=True,
+            extra={"file_id": file_id, "claimant_id": claimant.claimant_id},
+        )
+        raise error from err
+
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 @router.post(
     "/storages/{storage_alias}/uploads/can_remove",
     summary="Returns a list of IDs indicating which objects can be removed from the interrogation bucket",
@@ -184,6 +413,9 @@ async def get_removable_files(
 ) -> list[UUID4]:
     """Returns a subset of the provided object ID list containing the IDs of all S3
     objects which may be now removed from the interrogation bucket.
+
+    An object is removable once its file is cancelled, archived or deleted. Object IDs
+    are not removable if FIS doesn't know about them for the Data Hub.
     """
     check_and_log_user_agent_header(
         request=request,
@@ -192,9 +424,9 @@ async def get_removable_files(
         storage_alias=storage_alias,
     )
     try:
-        return [
-            o for o in object_ids if await interrogator.check_if_removable(object_id=o)
-        ]
+        return await interrogator.get_removable_object_ids(
+            storage_alias=storage_alias, object_ids=object_ids
+        )
     except Exception as err:
         error = HTTPException(status_code=500, detail="Something went wrong.")
         log.error(error, exc_info=True)
@@ -208,8 +440,34 @@ async def get_removable_files(
     tags=["FileIngestService"],
     status_code=status.HTTP_201_CREATED,
     responses={
-        status.HTTP_404_NOT_FOUND: {"description": "No such file exists"},
+        status.HTTP_404_NOT_FOUND: {
+            "description": (
+                "The file is unknown, or the file or the report belongs to another"
+                + " Data Hub"
+            )
+        },
         status.HTTP_409_CONFLICT: {"description": "Report conflicts with database"},
+        # Declaring 422 replaces FastAPI's validation response, so list both shapes
+        status.HTTP_422_UNPROCESSABLE_CONTENT: {
+            "description": (
+                "The report is invalid (detail is a list), or GHGA Central could not"
+                + " decrypt or decode the file secret (detail is a string)"
+            ),
+            "content": {
+                "application/json": {
+                    "schema": {
+                        "anyOf": [
+                            {"$ref": "#/components/schemas/HTTPValidationError"},
+                            {
+                                "type": "object",
+                                "properties": {"detail": {"type": "string"}},
+                                "required": ["detail"],
+                            },
+                        ]
+                    }
+                }
+            },
+        },
     },
 )
 @TRACER.start_as_current_span("routes.post_interrogation_report")
@@ -229,20 +487,37 @@ async def post_interrogation_report(
         storage_alias=storage_alias,
     )
     try:
-        await interrogator.handle_interrogation_report(report=report)
+        await interrogator.handle_interrogation_report(
+            storage_alias=storage_alias, report=report
+        )
     except InterrogationHandlerPort.FileNotFoundError as err:
         raise HTTPException(
             status_code=404, detail=f"File {report.file_id} not found."
         ) from err
     except InterrogationHandlerPort.InterrogationReportConflict as err:
+        raise HTTPException(status_code=409, detail=err.reason) from err
+    except InterrogationHandlerPort.SecretRejected as err:
+        log.error(
+            "EKSS rejected the secret for file %s from %s (%s).",
+            report.file_id,
+            storage_alias,
+            err.cause,
+            extra={
+                "file_id": report.file_id,
+                "storage_alias": storage_alias,
+                "cause": err.cause,
+            },
+        )
         raise HTTPException(
-            status_code=409,
-            detail=(
-                f"Already received an InterrogationReport for file {report.file_id}"
-                + " and this one does not match."
-            ),
+            status_code=422,
+            detail=f"Could not use the file secret for file {report.file_id}"
+            + f" ({err.cause}).",
         ) from err
     except Exception as err:
         error = HTTPException(status_code=500, detail="Something went wrong.")
-        log.error(error, exc_info=True, extra={"file_id": report.file_id})
+        log.error(
+            error,
+            exc_info=True,
+            extra={"file_id": report.file_id, "storage_alias": storage_alias},
+        )
         raise error from err

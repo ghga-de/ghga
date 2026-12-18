@@ -204,6 +204,7 @@ function createHandlersForResponses(responses: {
       if (Object.keys(responseMap).length > 1) {
         console.debug('Using mock data for params', paramString);
       }
+      if (response instanceof Response) return response.clone();
       // Paginated list endpoints all share one convention (`sort`, `skip` and
       // `limit` over an `items` array), so instead of registering a fixture per
       // page and per sort order, a single fixture holding the whole collection is

@@ -4,7 +4,11 @@
  * @license Apache-2.0
  */
 
-import { countFileUploadStateGroup, FileUploadStateCounts } from './file-upload';
+import {
+  countFileUploadStateGroup,
+  countNotUploaded,
+  FileUploadStateCounts,
+} from './file-upload';
 
 /** All possible research upload box states */
 export enum UploadBoxState {
@@ -67,8 +71,9 @@ export interface ResearchDataUploadBoxUpdate {
 
 /**
  * The number of file uploads per state for each upload box, keyed by the box ID.
- * The RS counts only the states that count toward the file count of a box, and
- * only for open and locked boxes with files, so other boxes are absent.
+ * The RS counts all states, also those that do not count toward the file count of
+ * a box, but only for open and locked boxes, so archived boxes are absent, as are
+ * boxes without any uploads.
  */
 export type FileStateCountsByBox = Record<string, FileUploadStateCounts>;
 
@@ -80,27 +85,27 @@ export const MAX_FILE_STATE_COUNTS_BOXES = 100;
 
 /**
  * Check whether the file state counts of an upload box must be loaded from the
- * RS. An empty box has none, and archiving a box archives all of its files.
- * @param box - the upload box with its state and file count
+ * RS. An archived box needs none, since archiving it archives all of its files. A
+ * box without files does, since all of its uploads may have failed.
+ * @param box - the upload box with its state
  * @returns whether the counts must be loaded
  */
 export function needsFileStateCounts(
-  box: Pick<ResearchDataUploadBox, 'state' | 'file_count'>,
+  box: Pick<ResearchDataUploadBox, 'state'>,
 ): boolean {
-  return box.state !== UploadBoxState.archived && box.file_count > 0;
+  return box.state !== UploadBoxState.archived;
 }
 
 /**
  * Get the number of file uploads per state in an upload box.
  * @param box - the upload box with its ID, state and file count
  * @param countsByBox - the state counts loaded from the RS, undefined if none are
- * @returns the counts, undefined if they are not loaded
+ * @returns the counts, undefined if they are not loaded or the box has no uploads
  */
 export function fileStateCountsOf(
   box: Pick<ResearchDataUploadBox, 'id' | 'state' | 'file_count'>,
   countsByBox: FileStateCountsByBox | undefined,
 ): FileUploadStateCounts | undefined {
-  if (!box.file_count) return {};
   if (box.state === UploadBoxState.archived) return { archived: box.file_count };
   return countsByBox?.[box.id];
 }
@@ -127,7 +132,12 @@ export type UploadBoxStateFilter = UploadBoxState | UploadBoxVirtualFilter;
 
 /** Conditions on the file states of an upload box */
 export type UploadBoxFileStatesFilter =
-  'no_files' | 'some_in_progress' | 'some_failed' | 'some_not_ready' | 'all_ready';
+  | 'no_files'
+  | 'some_in_progress'
+  | 'some_failed'
+  | 'some_not_ready'
+  | 'all_ready'
+  | 'some_not_uploaded';
 
 /** Display labels of the conditions on the file states */
 export const UploadBoxFileStatesFilterLabel: Record<UploadBoxFileStatesFilter, string> =
@@ -137,6 +147,7 @@ export const UploadBoxFileStatesFilterLabel: Record<UploadBoxFileStatesFilter, s
     some_failed: 'Some files failed',
     some_not_ready: 'Some files not ready',
     all_ready: 'All files ready',
+    some_not_uploaded: 'Some files not uploaded',
   };
 
 /**
@@ -157,17 +168,24 @@ export function matchesFileStatesFilter(
   if (!counts) return false;
   const ready = countFileUploadStateGroup(counts, 'ready');
   const archived = countFileUploadStateGroup(counts, 'archived');
-  const inProgress = countFileUploadStateGroup(counts, 'in_progress');
-  const failed = countFileUploadStateGroup(counts, 'failed');
+  const failedFiles = countFileUploadStateGroup(counts, 'failed');
+  const notUploaded = countNotUploaded(counts);
+  // Running uploads and those not uploaded are not in the bar, but the box still
+  // waits for their files
+  const inProgress =
+    countFileUploadStateGroup(counts, 'in_progress') + (counts.init ?? 0);
+  const notReady = inProgress + failedFiles + notUploaded;
   switch (filter) {
     case 'all_ready':
-      return ready > 0 && archived + inProgress + failed === 0;
+      return ready > 0 && archived + notReady === 0;
     case 'some_not_ready':
-      return inProgress + failed > 0;
+      return notReady > 0;
     case 'some_in_progress':
       return inProgress > 0;
     case 'some_failed':
-      return failed > 0;
+      return failedFiles > 0;
+    case 'some_not_uploaded':
+      return notUploaded > 0;
   }
 }
 

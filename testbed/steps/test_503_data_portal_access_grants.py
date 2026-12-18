@@ -20,10 +20,11 @@ import time
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from playwright.sync_api import expect
+from playwright.sync_api import Page, expect
 
 from .conftest import (
     JointFixture,
+    Notification,
     given,
     parse,
     scenarios,
@@ -56,9 +57,64 @@ UI_APP_CONTEXT = {
 }
 
 
+# Answers typed into the access request form, by the label of their field
+FORM_TEXT_ANSWERS = {
+    "Street and number": "Teststraße 1",
+    "Postcode": "12345",
+    "City": "Teststadt",
+    "Project title": "Test bed project",
+    "Specific aims": "Check that the access request form works.",
+    "Analysis plan and use of results": "None, the data is only downloaded.",
+    "Lay summary": "We test the data portal.",
+    "Location and specification of the environment": "The test bed cluster.",
+    "Data protection officer: name": "Dr. Data Protector",
+    "Data protection officer: email": "dpo@test-institute.de",
+    "IT security officer: email": "it@test-institute.de",
+}
+FORM_PARAGRAPHS = {
+    "Specific aims",
+    "Analysis plan and use of results",
+    "Lay summary",
+    "Location and specification of the environment",
+}
+FORM_INSTITUTION = "Test Bed Institute"
+FORM_CHOICES = {
+    "Country": "Germany",
+    "Primary purpose": "Methods or tool development",
+    "Ethics approval for this project": "Not required in my jurisdiction",
+    "Where will the data be stored, decrypted and analysed?": "Workstation",
+}
+FORM_ETHICS_REASON = "No personal data is analysed."
+
+
+def fill_access_request_form(page: Page, iva_value: str, note: str):
+    """Answer the questions of the access request form in the browser.
+
+    The institution is used as typed, so that the test does not depend on ROR.
+    """
+    page.get_by_role("radio", name=re.compile(re.escape(iva_value))).check()
+    institution = page.get_by_role("combobox", name="Institution")
+    institution.fill(FORM_INSTITUTION)
+    institution.press("Escape")
+    for label, answer in FORM_TEXT_ANSWERS.items():
+        page.get_by_role("textbox", name=label, exact=True).fill(answer)
+    for label, option in FORM_CHOICES.items():
+        page.get_by_role("combobox", name=label, exact=True).click()
+        page.get_by_role("option", name=option, exact=True).click()
+    page.get_by_role("textbox", name="Why not required?").fill(FORM_ETHICS_REASON)
+    page.get_by_role("radiogroup", name=re.compile("for-profit")).get_by_role(
+        "radio", name="No"
+    ).check()
+    page.get_by_role("checkbox", name=re.compile("stays encrypted at rest")).check()
+    page.get_by_role(
+        "radiogroup", name=re.compile("data protection concept")
+    ).get_by_role("radio", name="Yes").check()
+    page.get_by_role("textbox", name="Note to the DAC (optional)").fill(note)
+
+
 @when(parse('I request access to the "{alias}" dataset'))
 def create_access_request(fixtures: JointFixture, alias: str):
-    """Create an access request for the given dataset alias."""
+    """Create an access request for the given dataset alias with the form."""
     datasets = fixtures.state.get_state("all available datasets")
     page = fixtures.playwright.page
     assert alias in datasets, f"Dataset '{alias}' not found"
@@ -71,11 +127,14 @@ def create_access_request(fixtures: JointFixture, alias: str):
     request_button = page.get_by_role("button", name="Request Access")
     request_button.click()
 
-    dialog = page.locator("app-access-request-dialog")
-    expect(dialog).to_contain_text("Request access for dataset", timeout=UI_TIMEOUT)
-    form_field = dialog.locator("mat-form-field:has-text('Details about your request')")
-    form_field.locator("textarea").fill(f"Access request for {alias}")
-    submit_button = page.get_by_role("button", name="Submit")
+    expect(page).to_have_url(
+        re.compile(f".*/dataset/{accession}/request-access"), timeout=UI_TIMEOUT
+    )
+    heading = page.get_by_role("heading", level=1)
+    expect(heading).to_have_text(f"Request access to dataset {accession}")
+    iva = fixtures.state.get_state("Phone iva")
+    fill_access_request_form(page, iva["value"], f"Access request for {alias}")
+    submit_button = page.get_by_role("button", name="Send request")
     with page.expect_response(
         lambda r: r.url.endswith("/access-requests") and r.request.method == "POST"
     ) as response_info:
@@ -83,6 +142,31 @@ def create_access_request(fixtures: JointFixture, alias: str):
     assert response_info.value.ok, (
         f"Access request failed: {response_info.value.status}"
     )
+    expect(page).not_to_have_url(re.compile("/request-access"), timeout=UI_TIMEOUT)
+
+
+@then(parse('the email lists the answers given in the browser for "{alias}"'))
+def check_browser_answers_in_email(
+    fixtures: JointFixture, notification: Notification, alias: str
+):
+    """Check that the email lists the answers typed into the access request form."""
+    text = notification.body_text
+    iva = fixtures.state.get_state("Phone iva")
+    # free text answers start on the line after their label
+    expected_lines = [
+        f"{label}:\n{answer}" if label in FORM_PARAGRAPHS else f"{label}: {answer}"
+        for label, answer in FORM_TEXT_ANSWERS.items()
+    ]
+    expected_lines += [
+        f"IVA ID: {iva['id']}",
+        f"Institution: {FORM_INSTITUTION}",
+        "Country: DE",
+        "(responsible investigator)? Yes",
+        f"Why not required?\n{FORM_ETHICS_REASON}",
+        f"Note to the DAC:\nAccess request for {alias}",
+    ]
+    for line in expected_lines:
+        assert line in text, f"{line!r} is missing in the email:\n{text}"
 
 
 @then(parse('the table shows {num} "{status}" item for "{full_name}"'))

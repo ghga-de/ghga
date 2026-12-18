@@ -316,7 +316,14 @@ def run_batch_upload(
     """
     connector = fixtures.connector
     tsv_path = write_upload_tsv(file_info, connector.config.work_dir)
-    cmd = ["ghga-connector", "batch-upload", "--tsv", str(tsv_path), "--debug"]
+    cmd = [
+        "ghga-connector",
+        "batch-upload",
+        "--tsv",
+        str(tsv_path),
+        *connector.key_options,
+        "--debug",
+    ]
     if overwrite:
         cmd.append("--overwrite")
     completed_upload = subprocess.run(  # nosec B607, B603
@@ -473,3 +480,13 @@ def check_box_not_in_priority_list(box_name: str, fixtures: JointFixture):
     assert box_id not in box_ids, (
         f"Expected the {box_name} upload box {box_id} to be gone from {box_ids}"
     )
+
+
+# DHFS cleanup of the interrogation bucket of a data hub (202, 203)
+
+
+@when(parse('DHFS cleans up "{storage_name}" storage'))
+def clean_up_interrogation_bucket(storage_name: str, fixtures: JointFixture):
+    """Run the DHFS cleanup of the interrogation bucket once for the given storage."""
+    # Run the cleanup, which fails the step if the run fails
+    fixtures.dhfs.run_cleanup(storage_name=storage_name)

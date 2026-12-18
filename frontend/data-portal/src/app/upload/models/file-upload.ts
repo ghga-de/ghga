@@ -56,11 +56,9 @@ export interface FileUploadStateGroupInfo {
 }
 
 /**
- * The state groups from the most to the least finished. Deleted (cancelled)
- * uploads belong to no group, since they no longer count as files of the box.
- * The RS counts only the states that make up the file count of a box, so the
- * counts it returns never hold `init` or `failed` uploads; the groups keep both
- * so that counting them later needs no change here.
+ * The state groups from the most to the least finished. Uploads that are still
+ * running (`init`), failed or were deleted (`cancelled`) belong to no group, since
+ * they are no files of the box, so the groups add up to its file count.
  */
 export const FILE_UPLOAD_STATE_GROUPS: FileUploadStateGroupInfo[] = [
   {
@@ -73,13 +71,13 @@ export const FILE_UPLOAD_STATE_GROUPS: FileUploadStateGroupInfo[] = [
   {
     group: 'in_progress',
     label: 'in progress',
-    states: ['init', 'inbox', 'awaiting_archival'],
+    states: ['inbox', 'awaiting_archival'],
     barClass: 'bg-warning',
   },
   {
     group: 'failed',
     label: 'failed',
-    states: ['failed', 'failed_interrogation'],
+    states: ['failed_interrogation'],
     barClass: 'bg-error',
   },
 ];
@@ -96,6 +94,22 @@ export function countFileUploadStateGroup(
 ): number {
   const states = FILE_UPLOAD_STATE_GROUPS.find((info) => info.group === group)!.states;
   return states.reduce((sum, state) => sum + (counts[state] ?? 0), 0);
+}
+
+/**
+ * The states of uploads that left no file in the box. Uploading the file again
+ * under the same name replaces such an upload, so each one that is left stands
+ * for a file that is missing, unless it was deleted on purpose.
+ */
+export const NOT_UPLOADED_STATES: FileUploadState[] = ['failed', 'cancelled'];
+
+/**
+ * Count the uploads that failed or were deleted and not uploaded again.
+ * @param counts - the number of file uploads per state
+ * @returns the number of file uploads that left no file in the box
+ */
+export function countNotUploaded(counts: FileUploadStateCounts): number {
+  return NOT_UPLOADED_STATES.reduce((sum, state) => sum + (counts[state] ?? 0), 0);
 }
 
 /** A file upload with its accession number */

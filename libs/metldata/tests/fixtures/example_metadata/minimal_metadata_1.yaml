@@ -22,10 +22,10 @@ files:
 datasets:
   - alias: test_dataset_01
     files:
-      - test_sample_01_R1.fastq
+      - test_sample_01_R1
   - alias: test_dataset_02
     files:
-      - test_sample_01_R1.fastq
-      - test_sample_01_R2.fastq
-      - test_sample_02_R1.fastq
-      - test_sample_02_R2.fastq
+      - test_sample_01_R1
+      - test_sample_01_R2
+      - test_sample_02_R1
+      - test_sample_02_R2

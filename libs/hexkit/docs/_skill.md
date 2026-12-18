@@ -1,0 +1,1 @@
+../src/hexkit/.agents/skills/hexkit/SKILL.md
