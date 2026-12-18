@@ -13,7 +13,7 @@ The Notification Orchestration Service (NOS) uses data harvested from events pub
 The executable `nos` takes one of these commands, and fails without one:
 
 - `consume-events` runs an event consumer listening to the configured topics
-- `migrate-db` runs the database migrations
+- `migrate-db` runs the database migrations; `--target-db-version` migrates the database down to an older version, as far as its migrations can be reversed
 
 [Running a service](../README.md#running-a-service) shows how to start, build and deploy it.
 

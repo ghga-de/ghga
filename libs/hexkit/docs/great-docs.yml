@@ -322,6 +322,7 @@ reference:
       - providers.mongodb.migrations.MigrationDefinition
       - providers.mongodb.migrations.Reversible
       - providers.mongodb.migrations.check_db_version
+      - providers.mongodb.migrations.lowest_target_version
       - providers.mongodb.migrations.validate_doc
       - providers.mongodb.migrations.MigrationStepError
       - providers.mongodb.migrations.DbVersionMismatchError

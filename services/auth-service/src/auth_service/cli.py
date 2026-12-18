@@ -87,8 +87,29 @@ def sync_publish_events(
 
 
 @cli.command(name="migrate-db")
-def sync_migrate_db():
+def sync_migrate_db(
+    target_db_version: Annotated[
+        int | None,
+        typer.Option(
+            help="The database version to migrate to, by default the one this release"
+            + " expects. A lower version migrates the database down.",
+        ),
+    ] = None,
+):
     """Run database migrations."""
-    from auth_service.main import migrate_db  # noqa: PLC0415
+    from auth_service.main import (  # noqa: PLC0415
+        DB_VERSION,
+        MIN_TARGET_DB_VERSION,
+        migrate_db,
+    )
 
-    asyncio.run(migrate_db())
+    # `main` isn't imported before the command runs, so the option checks its range here
+    if target_db_version is None:
+        target_db_version = DB_VERSION
+    if not MIN_TARGET_DB_VERSION <= target_db_version <= DB_VERSION:
+        raise typer.BadParameter(
+            f"{target_db_version} is not in the range"
+            + f" {MIN_TARGET_DB_VERSION}<=x<={DB_VERSION}.",
+            param_hint="'--target-db-version'",
+        )
+    asyncio.run(migrate_db(target_version=target_db_version))
