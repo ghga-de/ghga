@@ -825,6 +825,59 @@ async def test_retry_after_failed_run(mongodb: MongoDbFixture):
     ]
 
 
+async def test_retry_after_failed_backward_run(mongodb: MongoDbFixture):
+    """Check that a run from 3 down to 1 that fails in V2 records version 2,
+    so that the retry only unapplies V2.
+    """
+    config = make_migration_config(mongodb.config)
+    client = mongodb.client
+    collection = client[config.db_name][TEST_COLL_NAME]
+    version_coll = get_version_collection(client, config)
+    collection.insert_one({"_id": "item1", "length": 100})
+    migration_map: MigrationMap = {2: V2TitleMigration, 3: V3LengthMigration}
+
+    class V2FailingMigration(V2TitleMigration):
+        """V2 migration that fails before changing anything"""
+
+        async def unapply(self):
+            raise RuntimeError("Intentionally failing V2")
+
+    # Migrate up to version 3
+    await run_db_migrations(
+        config=config, target_version=3, migration_map=migration_map
+    )
+
+    # Run down to version 1, with V2 failing
+    with pytest.raises(MigrationStepError, match="Unable to unapply DB version 2"):
+        await run_db_migrations(
+            config=config,
+            target_version=1,
+            migration_map={2: V2FailingMigration, 3: V3LengthMigration},
+        )
+
+    # V3's change is undone and recorded, so the DB is at version 2
+    assert collection.find().to_list() == [{"_id": "Title: item1", "length": 100}]
+    await check_db_version(config=config, target_version=2)
+
+    # Retry the run with a working V2
+    await run_db_migrations(
+        config=config, target_version=1, migration_map=migration_map
+    )
+
+    # The length isn't decremented twice, so V3 wasn't unapplied again
+    assert collection.find().to_list() == [{"_id": "item1", "length": 100}]
+
+    # Unapplying V3 recorded version 2, and unapplying V2 recorded version 1
+    records = version_coll.find().to_list()
+    assert [(record["version"], record["backward"]) for record in records] == [
+        (1, False),
+        (2, False),
+        (3, False),
+        (2, True),
+        (1, True),
+    ]
+
+
 @pytest.mark.parametrize(
     "same_completed", [False, True], ids=["DistinctTimes", "SameTime"]
 )
