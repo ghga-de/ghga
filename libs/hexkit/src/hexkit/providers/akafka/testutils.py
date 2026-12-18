@@ -39,7 +39,12 @@ import pytest
 import pytest_asyncio
 from aiokafka import AIOKafkaConsumer, TopicPartition
 from aiokafka.admin import AIOKafkaAdminClient, RecordsToDelete
-from aiokafka.errors import KafkaError
+from aiokafka.errors import (
+    KafkaError,
+    LeaderNotAvailableError,
+    NotLeaderForPartitionError,
+    PolicyViolationError,
+)
 from pydantic import UUID4
 from testcontainers.community.kafka import KafkaContainer
 
@@ -433,6 +438,11 @@ class EventRecorder:
         await self.stop_recording()
 
 
+# How long and how often `clear_topics` retries a deletion the broker cannot serve yet
+CLEAR_TOPIC_RETRY_TIMEOUT = 5.0
+CLEAR_TOPIC_RETRY_POLL_INTERVAL = 0.1
+
+
 class KafkaFixture:
     """A fixture with utility methods for tests that use Apache Kafka."""
 
@@ -592,7 +602,6 @@ class KafkaFixture:
                 original_policy = await self.get_cleanup_policy(topic=topic)
                 if original_policy and "compact" in original_policy.split(","):
                     await self.set_cleanup_policy(topic=topic, policy="delete")
-                    await asyncio.sleep(0.2)  # brief pause to wait for policy changes
 
                 records_to_delete = {
                     TopicPartition(
@@ -603,9 +612,7 @@ class KafkaFixture:
 
                 # Delete any events in the topic
                 try:
-                    await admin_client.delete_records(
-                        records_to_delete, timeout_ms=10000
-                    )
+                    await self._delete_records(admin_client, records_to_delete)
                 finally:
                     # Always set compacted topics back to their original policy
                     if original_policy:
@@ -613,6 +620,35 @@ class KafkaFixture:
                             topic=topic,
                             policy=original_policy,
                         )
+
+    @staticmethod
+    async def _delete_records(
+        admin_client: AIOKafkaAdminClient,
+        records_to_delete: dict[TopicPartition, RecordsToDelete],
+        timeout: float = CLEAR_TOPIC_RETRY_TIMEOUT,
+    ) -> None:
+        """Delete the records, retrying while the broker cannot serve the deletion yet.
+
+        Two broker states refuse a deletion for a short while. The broker applies a
+        cleanup policy change asynchronously, so a deletion right after switching a
+        compacted topic to the delete policy can raise a policy violation. And a topic
+        created moments ago may have no partition leader elected yet, which raises
+        `NotLeaderForPartitionError` or `LeaderNotAvailableError`.
+        """
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + timeout
+        while True:
+            try:
+                await admin_client.delete_records(records_to_delete, timeout_ms=10000)
+                return
+            except (
+                PolicyViolationError,
+                NotLeaderForPartitionError,
+                LeaderNotAvailableError,
+            ):
+                if loop.time() >= deadline:
+                    raise
+                await asyncio.sleep(CLEAR_TOPIC_RETRY_POLL_INTERVAL)
 
     @asynccontextmanager
     async def expect_events(
@@ -655,6 +691,8 @@ class KafkaContainerFixture(KafkaContainer):
     def __init__(self, port: int = 9093, **kwargs: Any) -> None:
         """Initialize the container."""
         super().__init__(image=KAFKA_IMAGE, port=port, **kwargs)
+        # KRaft mode without ZooKeeper, as Kafka runs in the demo and the test bed
+        self.with_kraft()
 
     def __enter__(self) -> Self:
         """Enter the container context."""

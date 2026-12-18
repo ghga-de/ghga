@@ -12,7 +12,6 @@ import {
   withComponentInputBinding,
   withViewTransitions,
 } from '@angular/router';
-import { provideHttpCache, withHttpCacheInterceptor } from '@ngneat/cashew';
 
 import { DATE_PIPE_DEFAULT_OPTIONS } from '@angular/common';
 import { withFetch } from '@angular/common/http';
@@ -20,6 +19,7 @@ import { provideDateFnsAdapter } from '@angular/material-date-fns-adapter';
 import { MAT_DATE_LOCALE } from '@angular/material/core';
 import { csrfInterceptor } from '@app/auth/services/csrf';
 import { sessionEndedInterceptor } from '@app/auth/services/session-ended';
+import { httpCacheInterceptor } from '@app/shared/utils/http-cache';
 import { routes, TemplatePageTitleStrategy } from './app-routes';
 
 import {
@@ -46,19 +46,12 @@ export const appConfig: ApplicationConfig = {
     provideHttpClient(
       withFetch(),
       withInterceptors([
-        withHttpCacheInterceptor(),
+        // Endpoints whose data changes on its own need `volatileCacheContext`
+        httpCacheInterceptor,
         csrfInterceptor,
         sessionEndedInterceptor,
       ]),
     ),
-    // Cache all GET requests by default, for an hour (cashew's default). Most
-    // of what is cached is metadata that only changes with an archive release,
-    // so a long time to live is what makes the cache worthwhile. Endpoints whose
-    // data changes on its own opt into a much shorter one via
-    // `volatileCacheContext`; their services also drop the affected cache
-    // entries whenever they change data or fetch it again on request, which is
-    // the primary mechanism for keeping those views up to date.
-    provideHttpCache({ strategy: 'implicit' }),
     { provide: MAT_DATE_LOCALE, useValue: DEFAULT_DATE_LOCALE },
     {
       provide: DATE_PIPE_DEFAULT_OPTIONS,

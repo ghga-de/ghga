@@ -42,28 +42,25 @@ just typecheck         # mypy, per workspace member
 
 ## Documentation
 
-The narrative docs live under [`./user_guide`](./user_guide) and the site is configured by [`./great-docs.yml`](./great-docs.yml); it is built with [Great Docs](https://posit-dev.github.io/great-docs/), which uses Quarto.
-Neither is part of the monorepo's shared toolchain — Great Docs requires Python >= 3.11 and is only needed for the docs — so install both yourself, then build and serve the site from this directory:
+The narrative docs live under [`./docs/user_guide`](./docs/user_guide) and the site is configured by [`./docs/great-docs.yml`](./docs/great-docs.yml); it is built with [Great Docs](https://posit-dev.github.io/great-docs/), which uses Quarto.
+The dev container provides Quarto; the docs toolchain has its own virtual environment, installed and used through `just` from the repository root:
 
 ``` bash
 # Install the docs toolchain (once)
-uv tool install great-docs==0.14.1
-# Quarto: see https://quarto.org/docs/get-started/
+just docs-install
 
-# Execute in libs/hexkit:
-
-# Build the site into great-docs/_site/
-great-docs build
-
-# Serve the built site at http://localhost:3000
-great-docs preview
+# Build the site into libs/hexkit/docs/_site/
+just docs libs/hexkit
 ```
 
-`preview` only serves the existing build (it builds first only when no build exists yet) and does not watch for changes.
-Because `great-docs build` clears and regenerates the build directory, don't rebuild while a preview is running — instead, after editing a page or `great-docs.yml`, stop the preview (`Ctrl+C`), re-run `great-docs build`, and start `great-docs preview` again to view your changes.
+To work on the docs, serve them from `libs/hexkit` with a live rebuild:
 
-> **Note:** great-docs' `build --watch` doesn't track edits to your `user_guide/` source (it only watches the generated build directory), so rebuild manually as above.
-> A full rebuild takes a while, so don't expect your changes to show up immediately.
+``` bash
+../../.venv-docs/bin/great-docs build --watch
+```
+
+This rebuilds the site whenever a page, `great-docs.yml` or the package source changes.
+A full rebuild takes a while, so don't expect your changes to show up immediately.
 
 Note that hexkit's `README.md` doubles as the landing page of the documentation site, so all links in it must be absolute URLs (repo-relative links would break on the site).
 

@@ -87,6 +87,7 @@ The table is generated from each ADR's frontmatter by `just docs-check`; do not 
 | [0048](adrs/adr-0048-architecture-concepts.md) | Numbered architecture concepts with frontmatter | accepted | docs, process |
 | [0049](adrs/adr-0049-microservice-library-over-framework.md) | A library of building blocks instead of a microservice framework | accepted | backend |
 | [0050](adrs/adr-0050-dhfs-instances-coordinate-through-file-leases.md) | DHFS instances coordinate through file leases in FIS | proposed | backend, deploy |
+| [0052](adrs/adr-0052-excluded-files-leave-the-dataset-in-the-transform.md) | Excluded files leave the dataset in the transform | proposed | data, backend |
 <!-- adr-index:end -->
 
 ## Phased roadmap (high level)

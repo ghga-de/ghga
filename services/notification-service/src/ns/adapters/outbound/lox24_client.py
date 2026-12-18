@@ -111,18 +111,19 @@ class Lox24Client(SmsClientPort):
             "text": text,
             "sender_id": self._sender_id,
         }
-        log.info(f"Sending SMS to {phone}.")
+        # Phone numbers are personal data, so no log line names one
+        log.info("Sending SMS.")
         response = self._client.post(self._send_url, json=json_data)
         try:
             if response.status_code != 201:
                 self._raise_for_status(response)
         except Exception as err:
+            # The response body may repeat the phone number or the text
             log.error(
-                "Received a %i status code when trying to send SMS. Response payload: %s",
+                "Received a %i status code when trying to send SMS.",
                 response.status_code,
-                response.json(),
                 exc_info=True,
             )
             raise err
         uuid = response.json().get("uuid", "unknown")
-        log.info(f"SMS sent to {phone}. Response UUID {uuid}")
+        log.info("SMS sent. Response UUID %s", uuid)

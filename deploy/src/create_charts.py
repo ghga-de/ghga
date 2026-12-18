@@ -267,10 +267,65 @@ def _schema_for(value, docs: dict[str, str], prefix: str = "") -> dict:
 # from a different top-level field instead (with its own prefix logic) - a value set
 # directly under config.<key> here is silently discarded, never reaching config.yaml.
 CONFIG_FIELDS_OVERRIDDEN_BY = {
-    "db_name": "mongodb.dbName",
-    "api_root_path": "apiBasePath",
-    "service_name": "serviceName",
+    "db_name": ("mongodb.dbName", "dbNamePrefix"),
+    "api_root_path": ("apiBasePath", "apiBasePathPrefix"),
+    "service_name": ("serviceName", "serviceNamePrefix"),
 }
+
+# _kafka-helpers.tpl sets these with kafkaUser.enabled, pointing at the secrets the
+# chart then mounts; a value set under config.<key> wins
+CONFIG_FIELDS_SET_BY_KAFKA_USER = {
+    "kafka_ssl_password": "",
+    "kafka_ssl_cafile": "/cluster-ca-cert/ca.crt",
+    "kafka_ssl_certfile": "/kafka-secrets/user.crt",
+    "kafka_ssl_keyfile": "/kafka-secrets/user.key",
+    "kafka_security_protocol": "SSL",
+}
+
+
+def deployed_config(values: dict) -> dict:
+    """The config the chart's configmap.tpl renders from its own values.
+
+    Mirrors ghga-common's `configmap.tpl`, `_helpers.tpl` and `_kafka-helpers.tpl`, so
+    the README shows what a deployment of the chart as it is gets; change both
+    together. What only a deployment sets, the name prefixes and `kafkaUser`, is
+    left to the NOTEs on the affected fields.
+    """
+    config = {
+        key: value
+        for key, value in (values.get("config") or {}).items()
+        if key not in CONFIG_FIELDS_OVERRIDDEN_BY
+    }
+
+    # Sprig's merge keeps a set config value and fills only an empty one
+    def fill(key: str | None, value: object) -> None:
+        if key and config.get(key) in (None, ""):
+            config[key] = value
+
+    if values.get("kafkaTopicsParameters"):
+        for entry in (values.get("_topics") or {}).values():
+            topic = entry.get("topic") or {}
+            if topic.get("name") != "wildcard":
+                fill(topic.get("name"), topic.get("value"))
+            for event_type in [entry.get("type") or {}, *(entry.get("types") or [])]:
+                fill(event_type.get("name"), event_type.get("value"))
+
+    # An empty source leaves the field out, so the service's Config default applies
+    if api_root_path := (values.get("apiBasePath") or "").rstrip("/"):
+        config["api_root_path"] = api_root_path
+    if db_name := values.get("dbName") or (values.get("mongodb") or {}).get("dbName"):
+        config["db_name"] = db_name
+    if service_name := values.get("serviceName"):
+        config["service_name"] = service_name
+    return config
+
+
+def _add_note(prop: dict, note: str) -> None:
+    """Append a NOTE to a field's description, which the README table shows."""
+    existing = prop.get("description", "").strip()
+    if existing and not existing.endswith((".", "!", "?")):
+        existing += "."
+    prop["description"] = f"{existing} {note}".strip()
 
 
 def _allow_null(prop: dict) -> dict:
@@ -337,24 +392,26 @@ def chart_values_schema(
     if config_fields:
         config_schema = schema.get("properties", {}).get("config")
         if config_schema is not None:
-            nullable_fields = {
-                key: _allow_null(prop) for key, prop in config_fields.items()
-            }
+            # what the chart renders is what a deployment gets, so it wins over the
+            # service's Config default; a field it leaves null keeps the Config default
+            chart_config = deployed_config(values)
+            nullable_fields = {}
+            for key, prop in config_fields.items():
+                prop = dict(_allow_null(prop))
+                if chart_config.get(key) is not None:
+                    prop["default"] = chart_config[key]
+                nullable_fields[key] = prop
             properties = {**config_schema.get("properties", {}), **nullable_fields}
-            for field, real_source in CONFIG_FIELDS_OVERRIDDEN_BY.items():
-                prop = properties.get(field)
-                if prop is None:
-                    continue
-                note = (
-                    f"NOTE: this chart's configmap.tpl always overwrites config.{field}"
-                    f" with the value computed from `{real_source}` - a value set"
-                    f" directly under config.{field} is silently discarded. Set"
-                    f" `{real_source}` instead."
-                )
-                existing = prop.get("description", "").strip()
-                if existing and not existing.endswith((".", "!", "?")):
-                    existing += "."
-                prop["description"] = f"{existing} {note}".strip()
+            for field, (real_source, prefix) in CONFIG_FIELDS_OVERRIDDEN_BY.items():
+                if (prop := properties.get(field)) is not None:
+                    _add_note(
+                        prop,
+                        f"NOTE: this chart's configmap.tpl always overwrites"
+                        f" config.{field} with the value computed from `{real_source}`"
+                        f" - a value set directly under config.{field} is silently"
+                        f" discarded. Set `{real_source}` instead. A deployment's"
+                        f" `{prefix}` is put in front of it.",
+                    )
             config_schema["properties"] = properties
     return {
         "$schema": "http://json-schema.org/draft-07/schema#",
@@ -532,14 +589,20 @@ def _parameter_rows(schema: dict, prefix: str = "") -> list[tuple[str, str, obje
     convention for an internal/plumbing value, not something meant to be set
     directly - skipped here (and everything under it), though it still stays
     documented in the schema itself for whoever needs the full picture.
+
+    The config fields in CONFIG_FIELDS_OVERRIDDEN_BY are skipped too: a value set
+    there is discarded, and the rows of their real sources document them. The
+    schema keeps them, so an editor still warns about setting them.
     """
     properties = schema.get("properties")
     if properties:
         rows = []
         for key, prop in properties.items():
-            if key.startswith("_"):
-                continue
             path = f"{prefix}.{key}" if prefix else key
+            if key.startswith("_") or (
+                prefix == "config" and key in CONFIG_FIELDS_OVERRIDDEN_BY
+            ):
+                continue
             rows.extend(_parameter_rows(prop, path))
         return rows
     if not prefix:
@@ -608,8 +671,12 @@ for the full set of configurable values.
     def is_config(row: tuple[str, str, object]) -> bool:
         return row[0] == "config" or row[0].startswith("config.")
 
+    kafka_user_fields = {f"config.{key}" for key in CONFIG_FIELDS_SET_BY_KAFKA_USER}
     rows = _parameter_rows(schema)
-    config_rows = [row for row in rows if is_config(row)]
+    kafka_rows = [row for row in rows if row[0] in kafka_user_fields]
+    config_rows = [
+        row for row in rows if is_config(row) and row[0] not in kafka_user_fields
+    ]
     other_rows = [row for row in rows if not is_config(row)]
 
     body = ""
@@ -618,6 +685,26 @@ for the full set of configurable values.
         # value) is what a deployer actually came here for - broken out ahead of
         # the generic Helm chart knobs below instead of buried among them.
         body += f"## Service Configuration\n\n{_parameters_table(config_rows)}\n\n"
+    if kafka_rows:
+        # set as a group by a switch outside config, so documented as one
+        lines = [
+            "| Name | Description | Value | With `kafkaUser.enabled` |",
+            "|------|-------------|-------|--------------------------|",
+        ]
+        lines += [
+            f"| `{name}` | {desc} | `{json.dumps(default)}` |"
+            f" `{json.dumps(CONFIG_FIELDS_SET_BY_KAFKA_USER[name[len('config.') :]])}` |"
+            for name, desc, default in kafka_rows
+        ]
+        table = "\n".join(lines)
+        body += (
+            "## Kafka TLS\n\n"
+            "With `kafkaUser.enabled`, the chart sets these fields to the values in"
+            " the last column, which point at the certificates of the Kafka user it"
+            " creates. Otherwise, set them under `config`; a value set there always"
+            " wins.\n\n"
+            f"{table}\n\n"
+        )
     body += f"## Parameters\n\n{_parameters_table(other_rows)}\n"
     return header + body
 

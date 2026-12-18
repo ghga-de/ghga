@@ -156,7 +156,7 @@ async def test_get_part_url(rig: JointRig):
     # Now get the part upload URL
     part_no = 1
     result_url = await rig.controller.get_part_upload_url(
-        file_id=file_id, part_no=part_no
+        box_id=box_id, file_id=file_id, part_no=part_no
     )
 
     # Verify the URL was returned
@@ -858,6 +858,72 @@ async def test_cross_box_deletion(rig: JointRig):
     assert file_upload.state == "init"
 
 
+async def test_cross_box_completion(rig: JointRig):
+    """Test that completing a FileUpload through a box it doesn't belong to raises
+    FileUploadNotFound and leaves the FileUpload untouched.
+    """
+    # Create two boxes and put a FileUpload in the first one
+    owning_box_id = await rig.create_default_box()
+    other_box_id = await rig.create_default_box()
+    file_id, _ = await rig.controller.initiate_file_upload(
+        box_id=owning_box_id,
+        alias="test_file",
+        decrypted_size=DECRYPTED_SIZE,
+        encrypted_size=ENCRYPTED_SIZE,
+        part_size=PART_SIZE,
+    )
+
+    # Try to complete the FileUpload through the other box
+    with pytest.raises(UploadControllerPort.FileUploadNotFound):
+        await rig.controller.complete_file_upload(
+            box_id=other_box_id,
+            file_id=file_id,
+            unencrypted_checksum="unencrypted_checksum",
+            encrypted_checksum="encrypted_checksum",
+            encrypted_parts_md5=["abc123"],
+            encrypted_parts_sha256=["def456"],
+        )
+
+    # Verify the FileUpload is still in progress and has no checksum
+    file_upload = await rig.file_upload_dao.get_by_id(file_id)
+    assert file_upload.state == "init"
+    assert file_upload.decrypted_sha256 is None
+
+
+async def test_cross_box_part_url(rig: JointRig, monkeypatch: pytest.MonkeyPatch):
+    """Test that requesting a part upload URL through a box the FileUpload doesn't
+    belong to raises FileUploadNotFound without asking S3 for a URL.
+    """
+    # Create two boxes and put a FileUpload in the first one
+    owning_box_id = await rig.create_default_box()
+    other_box_id = await rig.create_default_box()
+    file_id, _ = await rig.controller.initiate_file_upload(
+        box_id=owning_box_id,
+        alias="test_file",
+        decrypted_size=DECRYPTED_SIZE,
+        encrypted_size=ENCRYPTED_SIZE,
+        part_size=PART_SIZE,
+    )
+
+    # Record every part URL the S3 client is asked to sign
+    signed_file_ids: list[UUID4] = []
+
+    async def record_part_url(*, file_upload: FileUpload, part_no: int) -> str:
+        signed_file_ids.append(file_upload.id)
+        return "https://s3.invalid/part"
+
+    monkeypatch.setattr(rig.s3_client, "get_part_upload_url", record_part_url)
+
+    # Try to get a part URL for the FileUpload through the other box
+    with pytest.raises(UploadControllerPort.FileUploadNotFound):
+        await rig.controller.get_part_upload_url(
+            box_id=other_box_id, file_id=file_id, part_no=1
+        )
+
+    # Verify no URL was signed
+    assert not signed_file_ids
+
+
 async def test_delete_file_upload_with_s3_error(rig: JointRig):
     """Test for error handling when the user tries to delete a FileUpload
     but gets an S3 error in the process of aborting an ongoing upload.
@@ -963,12 +1029,11 @@ async def test_lock_box_with_incomplete_upload(rig: JointRig):
 
 
 @pytest.mark.parametrize("terminal_state", ["failed", "cancelled"])
-async def test_lock_box_ignores_terminal_uploads(
+async def test_lock_box_with_upload_not_uploaded(
     rig: JointRig, terminal_state: FileUploadState
 ):
-    """Locking with force=False must succeed when the only other uploads are in a
-    terminal state (failed/cancelled). Those uploads are no longer active. Only the
-    'init' and 'failed_interrogation' states should block locking.
+    """Locking must be refused when the only blocking upload failed or was deleted,
+    and succeed with force=True.
     """
     box_id = await rig.create_default_box()
 
@@ -976,8 +1041,46 @@ async def test_lock_box_ignores_terminal_uploads(
     file_upload.box_id = box_id
     await rig.file_upload_dao.insert(file_upload)
 
-    await rig.controller.lock_file_upload_box(box_id=box_id, version=0)
+    with pytest.raises(UploadControllerPort.IncompleteOrFailedError) as exc_info:
+        await rig.controller.lock_file_upload_box(box_id=box_id, version=0)
+
+    assert exc_info.value.incomplete_uploads == []
+    assert exc_info.value.need_attention == []
+    assert exc_info.value.not_uploaded == [(file_upload.id, file_upload.alias)]
+    assert rig.file_upload_box_dao.latest.state == "open"
+
+    await rig.controller.lock_file_upload_box(box_id=box_id, version=0, force=True)
     assert rig.file_upload_box_dao.latest.state == "locked"
+
+
+async def test_lock_box_reports_blocking_uploads_separately(rig: JointRig):
+    """Each blocking upload must be reported in the list for its state, sorted by
+    alias, and uploads that arrived must not be reported at all.
+    """
+    box_id = await rig.create_default_box()
+
+    states: dict[str, FileUploadState] = {
+        "a": "interrogated",
+        "b": "cancelled",
+        "c": "init",
+        "d": "failed_interrogation",
+        "e": "failed",
+        "f": "inbox",
+    }
+    ids = {}
+    for alias in reversed(states):
+        file_upload = make_file_upload(state=states[alias])
+        file_upload.box_id = box_id
+        file_upload.alias = alias
+        ids[alias] = file_upload.id
+        await rig.file_upload_dao.insert(file_upload)
+
+    with pytest.raises(UploadControllerPort.IncompleteOrFailedError) as exc_info:
+        await rig.controller.lock_file_upload_box(box_id=box_id, version=0)
+
+    assert exc_info.value.incomplete_uploads == [(ids["c"], "c")]
+    assert exc_info.value.need_attention == [(ids["d"], "d")]
+    assert exc_info.value.not_uploaded == [(ids["b"], "b"), (ids["e"], "e")]
 
 
 async def test_lock_box_force(rig: JointRig):
@@ -1371,7 +1474,7 @@ async def test_get_part_upload_url_with_unknown_storage_alias(rig: JointRig):
 
     # Try to get a part upload URL - should raise UnknownStorageAliasError
     with pytest.raises(UploadControllerPort.UnknownStorageAliasError) as exc_info:
-        await controller.get_part_upload_url(file_id=file_id, part_no=1)
+        await controller.get_part_upload_url(box_id=box_id, file_id=file_id, part_no=1)
 
     # Verify the exception message contains the unknown storage alias
     assert "unknown_storage_alias" in str(exc_info.value)
@@ -1399,7 +1502,9 @@ async def test_get_part_upload_url_skips_upload_check(rig: JointRig):
 
     storage.get_part_upload_url = record
 
-    url = await controller.get_part_upload_url(file_id=file_id, part_no=1)
+    url = await controller.get_part_upload_url(
+        box_id=box_id, file_id=file_id, part_no=1
+    )
 
     assert url == "https://s3.invalid/part"
     [call] = calls
@@ -1433,7 +1538,7 @@ async def test_get_part_upload_url_refuses_upload_not_in_progress(
     storage.get_part_upload_url = fail
 
     with pytest.raises(UploadControllerPort.UploadSessionNotFoundError):
-        await controller.get_part_upload_url(file_id=file_id, part_no=1)
+        await controller.get_part_upload_url(box_id=box_id, file_id=file_id, part_no=1)
 
 
 async def test_get_file_ids_for_non_existent_box(rig: JointRig):
@@ -3284,6 +3389,27 @@ async def test_requeue_file_if_file_not_found(rig: JointRig):
 
     with pytest.raises(UploadControllerPort.FileUploadNotFound):
         await rig.controller.requeue_single_file_upload(box_id=box_id, file_id=uuid4())
+
+
+async def test_cross_box_requeue(rig: JointRig):
+    """Test that requeuing a FileUpload through a box it doesn't belong to raises
+    FileUploadNotFound and leaves the FileUpload untouched.
+    """
+    # Fail a FileUpload's interrogation in one box and create a second box
+    _, file_id, _ = await _upload_and_fail(
+        rig, "test_file", "Checksum mismatch reported by FIS"
+    )
+    other_box_id = await rig.create_default_box()
+
+    # Try to requeue the FileUpload through the other box
+    with pytest.raises(UploadControllerPort.FileUploadNotFound):
+        await rig.controller.requeue_single_file_upload(
+            box_id=other_box_id, file_id=file_id
+        )
+
+    # Verify the FileUpload was not requeued
+    file_upload = await rig.file_upload_dao.get_by_id(file_id)
+    assert file_upload.state == "failed_interrogation"
 
 
 async def test_requeue_file_never_reached_inbox(rig: JointRig):

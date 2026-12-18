@@ -1,0 +1,29 @@
+@for (section of sections(); track section.title) {
+  <section>
+    <h3 class="mb-2 text-lg font-bold">{{ section.title }}</h3>
+    <dl class="text-base">
+      @for (answer of section.answers; track answer.label) {
+        <dt class="font-semibold">{{ answer.label }}</dt>
+        <dd class="mb-2 wrap-anywhere" [class.whitespace-pre-line]="answer.paragraph">
+          @if (answer.email; as email) {
+            @if (answer.value) {
+              {{ answer.value }}
+              <span
+                >(<a class="underline" [href]="'mailto:' + email">{{ email }}</a
+                >)</span
+              >
+            } @else {
+              <a class="underline" [href]="'mailto:' + email">{{ email }}</a>
+            }
+          } @else if (answer.link) {
+            <a appExtLink [href]="answer.link">{{ answer.value }}</a>
+          } @else if (answer.date) {
+            {{ answer.value | date: dateFormat : timeZone }}
+          } @else {
+            {{ answer.value }}
+          }
+        </dd>
+      }
+    </dl>
+  </section>
+}

@@ -4,15 +4,21 @@
  * @license Apache-2.0
  */
 
-import { provideHttpClient } from '@angular/common/http';
-import { provideHttpCache } from '@ngneat/cashew';
+import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import {
   HttpTestingController,
   provideHttpClientTesting,
 } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { accessRequestForm } from '@app/../mocks/data';
+import { AuthService } from '@app/auth/services/auth';
 import { ConfigService } from '@app/shared/services/config';
-import { AccessGrant, AccessGrantStatus } from '../models/access-requests';
+import { httpCacheInterceptor } from '@app/shared/utils/http-cache';
+import {
+  AccessGrant,
+  AccessGrantStatus,
+  AccessRequestStatus,
+} from '../models/access-requests';
 import { AccessRequestService } from './access-request';
 
 /**
@@ -54,7 +60,6 @@ describe('AccessRequestService', () => {
       providers: [
         provideHttpClient(),
         provideHttpClientTesting(),
-        provideHttpCache(),
         { provide: ConfigService, useClass: MockConfigService },
       ],
     });
@@ -134,6 +139,34 @@ describe('AccessRequestService', () => {
     });
   });
 
+  describe('sending an access request', () => {
+    it('posts the request and reloads the requests of the user', () => {
+      const httpMock = TestBed.inject(HttpTestingController);
+      const reload = vitest.spyOn(service, 'reloadUserAccessRequests');
+      const data = {
+        user_id: 'doe@test.dev',
+        iva_id: 'iva-1',
+        dataset_id: 'DS-1',
+        email: 'doe@home.org',
+        request_text: '',
+        access_starts: '2026-01-01T00:00:00.000Z',
+        access_ends: '2026-12-31T22:59:59.999Z',
+        form: accessRequestForm,
+      };
+      let done = false;
+      service.performAccessRequest(data).subscribe({ complete: () => (done = true) });
+
+      const post = httpMock.expectOne('http://mock.dev/ars/access-requests');
+      expect(post.request.method).toBe('POST');
+      expect(post.request.body).toEqual(data);
+      expect(reload).not.toHaveBeenCalled();
+      post.flush(null, { status: 201, statusText: 'Created' });
+
+      expect(done).toBe(true);
+      expect(reload).toHaveBeenCalled();
+    });
+  });
+
   describe('sending a verification SMS', () => {
     it('posts the SMS and returns the new internal note', () => {
       const httpMock = TestBed.inject(HttpTestingController);
@@ -150,5 +183,107 @@ describe('AccessRequestService', () => {
 
       expect(note).toBe('Code AB23CD sent');
     });
+  });
+});
+
+describe('AccessRequestService with the HTTP cache in place', () => {
+  const REQUESTS_URL = 'http://mock.dev/ars/access-requests';
+  const GRANTS_URL = 'http://mock.dev/ars/access-grants';
+  const USER_REQUESTS_URL = `${REQUESTS_URL}?user_id=doe@test.dev`;
+  const USER_GRANTS_URL = `${GRANTS_URL}?user_id=doe@test.dev`;
+
+  let service: AccessRequestService;
+  let httpMock: HttpTestingController;
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(withInterceptors([httpCacheInterceptor])),
+        provideHttpClientTesting(),
+        { provide: ConfigService, useClass: MockConfigService },
+        { provide: AuthService, useValue: { user: () => ({ id: 'doe@test.dev' }) } },
+      ],
+    });
+    service = TestBed.inject(AccessRequestService);
+    httpMock = TestBed.inject(HttpTestingController);
+  });
+
+  afterEach(() => httpMock.verify());
+
+  /**
+   * Answer exactly one request for each of the given URLs
+   * @param urls - the URLs that must be requested
+   */
+  async function flush(...urls: string[]): Promise<void> {
+    TestBed.tick();
+    for (const url of urls) httpMock.expectOne(url).flush([]);
+    await Promise.resolve();
+  }
+
+  /**
+   * Load all lists, so that each of them is cached
+   */
+  async function loadLists(): Promise<void> {
+    service.loadAllAccessRequests();
+    service.loadAllAccessGrants();
+    await flush(REQUESTS_URL, GRANTS_URL, USER_REQUESTS_URL, USER_GRANTS_URL);
+  }
+
+  it('should fetch each list again when reloaded', async () => {
+    await loadLists();
+    service.reloadAllAccessRequests();
+    await flush(REQUESTS_URL);
+    service.reloadAllAccessGrants();
+    await flush(GRANTS_URL);
+    service.reloadUserAccessRequests();
+    await flush(USER_REQUESTS_URL);
+    service.reloadUserAccessGrants();
+    await flush(USER_GRANTS_URL);
+  });
+
+  it('should fetch an individual request again when reloaded', async () => {
+    await loadLists();
+    service.loadAccessRequest('ar-1');
+    await flush(`${REQUESTS_URL}/ar-1`);
+    service.reloadAccessRequest('ar-1');
+    await flush(`${REQUESTS_URL}/ar-1`);
+  });
+
+  it('should drop all cached requests and grants when a request is changed', async () => {
+    await loadLists();
+    service.loadAccessRequest('ar-1');
+    await flush(`${REQUESTS_URL}/ar-1`);
+
+    service.updateRequest('ar-1', { status: AccessRequestStatus.allowed }).subscribe();
+    httpMock.expectOne(`${REQUESTS_URL}/ar-1`).flush(null);
+
+    // plain reloads would replay whatever is still cached
+    service.allAccessRequests.reload();
+    service.allAccessGrantsResource.reload();
+    service.userAccessRequests.reload();
+    service.userAccessGrants.reload();
+    service.loadAccessRequest('ar-2');
+    await flush(
+      REQUESTS_URL,
+      GRANTS_URL,
+      USER_REQUESTS_URL,
+      USER_GRANTS_URL,
+      `${REQUESTS_URL}/ar-2`,
+    );
+    service.loadAccessRequest('ar-1');
+    await flush(`${REQUESTS_URL}/ar-1`);
+  });
+
+  it('should drop all cached requests and grants when a grant is revoked', async () => {
+    await loadLists();
+
+    service.revokeAccessGrant('grant-1').subscribe();
+    httpMock.expectOne(`${GRANTS_URL}/grant-1`).flush(null);
+
+    service.allAccessRequests.reload();
+    service.allAccessGrantsResource.reload();
+    service.userAccessRequests.reload();
+    service.userAccessGrants.reload();
+    await flush(REQUESTS_URL, GRANTS_URL, USER_REQUESTS_URL, USER_GRANTS_URL);
   });
 });

@@ -14,10 +14,20 @@ Feature: 10 Submit Metadata
     Then the accession store keeps the flat accessions as legacy ones
     And one submission JSON file exists in the local submission store
 
+  Scenario: Reserving a study PID before the metadata arrives
+    When a study PID is reserved under the internal name "Internal Study B"
+    Then the reservation is listed as pending
+
   Scenario: Submitting metadata
     Given we have valid research metadata JSON files
-    When the metadata is submitted to the submission store
+    When the metadata of study A is submitted
     Then three submission JSON files exist in the local submission store
+
+  Scenario: Submitting metadata to the reserved study PID
+    When the metadata of study B is submitted to the reserved study PID
+    Then the submission is completed under the reserved study PID
+    When the metadata of study B is submitted to the reserved study PID
+    Then the submission is refused, since it is completed
 
   Scenario: Amending a submission with study PIDs is refused
     When the submission is amended with the same metadata

@@ -1,0 +1,8 @@
+dataset_stats:
+  - accession: TESTD0000000001
+    file_formats:
+      stats:
+        - count: 2
+          value: fastq
+    samples:
+      count: 2

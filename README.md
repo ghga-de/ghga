@@ -183,7 +183,7 @@ Pass `mono` to `just up` / `just testbed-up` to deploy against it — that overl
 | PyPI lane | `published-combo <member> [python]`, `pypi-drift [base]` |
 | Parallel work | `wt <branch> [base]`, `wt-rm <name>` |
 | Git hooks and docs | `hooks`, `hooks-all`, `hooks-update`, `docs-check`, `service-docs`, `prose [paths]` |
-| Front end | `fe-install`, `fe-build`, `fe-test`, `fe-lint`, `fe-check`, `fe-dev`, `fe-dev-backend`, `fe-dev-oidc`, `fe-dev-backend-oidc`, `fe-prod`, `fe-cert` |
+| Front end | `fe-install`, `fe-build`, `fe-test`, `fe-lint`, `fe-check`, `fe-e2e`, `fe-dev`, `fe-dev-backend`, `fe-dev-oidc`, `fe-dev-backend-oidc`, `fe-prod`, `fe-cert` |
 | Helm charts | `charts [version]`, `charts-test`, `demo-template` |
 | Images | `image <target>`, `image-mono`, `demo-images`, `demo-images-mono`, `docker-prune` |
 | Cluster & demo | `cluster`, `up [profile]`, `demo-load [profile] [reclaim]`, `wait-ready`, `down`, `net-fix`, `logs [name]` |

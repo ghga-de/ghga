@@ -18,7 +18,15 @@
 
 import json
 from datetime import UTC, datetime
-from logging import Formatter, Logger, LogRecord, StreamHandler, addLevelName, getLogger
+from logging import (
+    INFO,
+    Formatter,
+    Logger,
+    LogRecord,
+    StreamHandler,
+    addLevelName,
+    getLogger,
+)
 from typing import Any, Literal
 
 from pydantic import Field
@@ -36,6 +44,10 @@ __all__ = [
 
 DUMMY_RECORD = LogRecord("dummy", 0, "dummy", 0, None, None, None, None, None)
 RESERVED_RECORD_KEYS = set(DUMMY_RECORD.__dict__)
+
+# Libraries that log the data they send at DEBUG: aiokafka every event in full,
+# pymongo every command with its documents. Logs are no place for that data.
+DATA_LOGGERS = ("aiokafka", "pymongo")
 
 # Add TRACE log level
 addLevelName(5, "TRACE")
@@ -172,6 +184,10 @@ def configure_logging(*, config: LoggingConfig, logger: Logger | None = None):
     Configures the root logger by default, but can be used to configure a specific
     logger as well. Will also log the complete configuration of the service with
     secret values hidden, if it's passed to this function and inherits from LoggingConfig.
+
+    Configuring the root logger below INFO raises the loggers in `DATA_LOGGERS` to
+    INFO, since at DEBUG they log the data they send. A level set higher beforehand
+    is kept.
     """
     formatter = (
         Formatter(config.log_format)
@@ -188,6 +204,13 @@ def configure_logging(*, config: LoggingConfig, logger: Logger | None = None):
 
     logger.setLevel(config.log_level)
     logger.addHandler(handler)
+
+    if logger is getLogger() and logger.getEffectiveLevel() < INFO:
+        for name in DATA_LOGGERS:
+            data_logger = getLogger(name)
+            # Only raise the level: WARNING, say, must not become INFO
+            if data_logger.getEffectiveLevel() < INFO:
+                data_logger.setLevel(INFO)
 
     logger.info(
         "Logging configured, complete configuration in details",

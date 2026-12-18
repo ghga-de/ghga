@@ -8,7 +8,7 @@ related: [ADR-0022, ADR-0023]
 # AC-0010 — MongoDB migrations in services
 
 A service whose stored documents change shape migrates its database with hexkit's migration framework.
-The framework, its version records and its lock are described on hexkit's [MongoDB Migrations](../../libs/hexkit/user_guide/providers/mongodb_migrations.qmd) page; this page adds how GHGA services use it.
+The framework, its version records and its lock are described on hexkit's [MongoDB Migrations](../../libs/hexkit/docs/user_guide/providers/mongodb_migrations.qmd) page; this page adds how GHGA services use it.
 Each service keeps its migrations in a `migrations/` package and runs them with its `migrate-db` command.
 The chart runs that command in an init container before every pod start, and every other command first checks that the database is at the version the release expects.
 The work package service (wps) is the model: [`wps/migrations/`](../../services/work-package-service/src/wps/migrations/), [`wps/main.py`](../../services/work-package-service/src/wps/main.py), [`wps/cli.py`](../../services/work-package-service/src/wps/cli.py) and [`tests/migrations/`](../../services/work-package-service/tests/migrations/).

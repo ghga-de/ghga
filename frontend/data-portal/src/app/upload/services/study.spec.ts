@@ -4,13 +4,14 @@
  * @license Apache-2.0
  */
 
-import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import {
   HttpTestingController,
   provideHttpClientTesting,
 } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { ConfigService } from '@app/shared/services/config';
+import { httpCacheInterceptor } from '@app/shared/utils/http-cache';
 import { FileIdMap, Study } from '../models/study';
 import { StudyService } from './study';
 
@@ -53,7 +54,9 @@ describe('StudyService', () => {
   beforeEach(() => {
     testBed = TestBed.configureTestingModule({
       providers: [
-        provideHttpClient(),
+        // the cache interceptor is part of the chain, as it is in the app,
+        // so a response served from the cache never reaches the backend
+        provideHttpClient(withInterceptors([httpCacheInterceptor])),
         provideHttpClientTesting(),
         { provide: ConfigService, useClass: MockConfigService },
       ],
@@ -105,6 +108,24 @@ describe('StudyService', () => {
     expect(req.request.method).toBe('GET');
     req.flush(TEST_FILE_IDS);
     expect(result).toEqual(TEST_FILE_IDS);
+  });
+
+  it('should fetch the studies and file IDs again when reloaded', async () => {
+    const load = async (studies: Study[]) => {
+      service.reloadStudies();
+      testBed.tick();
+      httpMock
+        .expectOne('http://mock.dev/rs/studies?with_unmapped_files=true')
+        .flush(studies);
+      await Promise.resolve();
+      expect(service.studies.value()).toEqual(studies);
+      service.loadFileIds('GHGAS00000000000001').subscribe();
+      httpMock
+        .expectOne('http://mock.dev/rs/studies/GHGAS00000000000001/file-ids')
+        .flush(TEST_FILE_IDS);
+    };
+    await load(TEST_STUDIES);
+    await load([]);
   });
 
   it('should URL-encode the study ID when loading file IDs', () => {

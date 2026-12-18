@@ -105,6 +105,19 @@ def create_accession_mapping(
         f"{study_accession}: {sorted(missing)}"
     )
 
+    # the dataset lists excluded files apart from its files, as plain accessions
+    excluded = {
+        accession
+        for slot, accessions in metadata.items()
+        if slot.endswith("_excluded")
+        for accession in accessions
+    }
+    learned = excluded & known
+    assert not learned, (
+        f"RS learned {len(learned)} accession(s) of files excluded from the"
+        f" submission of study {study_accession}: {sorted(learned)}"
+    )
+
     accession_mapping = {
         "box_version": box_version,
         "study_id": study_accession,
@@ -163,6 +176,100 @@ def archive_upload_box(full_name: str, storage_name: str, fixtures: JointFixture
         if response.status_code != 409:
             break
     return response
+
+
+def _file_object_ids(
+    *, fixtures: JointFixture, bucket_id: str, storage_name: str
+) -> set[str]:
+    """Return the IDs of the objects of the files uploaded to a storage.
+
+    The upload listing points an interrogated file at its object in the interrogation
+    bucket, and archival leaves it there. A file pointing at another bucket fails the
+    check: its ID is never in the given bucket, so it would pass as removed.
+    """
+    files = fixtures.state.get_state(f"rdub_{storage_name}_files")
+    assert files, f"No rdub_{storage_name}_files found in state"
+    elsewhere = [file["alias"] for file in files if file["bucket_id"] != bucket_id]
+    assert not elsewhere, f"Files not in the {bucket_id} bucket: {elsewhere}"
+    return {file["object_id"] for file in files}
+
+
+def _bucket_object_ids(
+    *, fixtures: JointFixture, bucket_id: str, storage_name: str
+) -> set[str]:
+    """Return the IDs of the objects in the given bucket of a storage."""
+    storage_config = fixtures.s3.get_storage_config(storage_name)
+    return set(
+        fixtures.s3.list_objects(
+            bucket=bucket_id, storage_alias=storage_config.storage_alias
+        )
+    )
+
+
+@given(parse('FIS holds all files uploaded to "{storage_name}" as archived'))
+def check_fis_files_archived(storage_name: str, fixtures: JointFixture):
+    """Wait until FIS holds every file of the box as archived.
+
+    RS and FIS each learn from UCS that a file is archived, so RS can list it as
+    archived first. Only the state in FIS lets the cleanup remove the file's object.
+    """
+    files = fixtures.state.get_state(f"rdub_{storage_name}_files")
+    assert files, f"No rdub_{storage_name}_files found in state"
+    for file in files:
+        # SMS can't query several IDs at once, so wait for each file
+        document = fixtures.mongo.wait_for_document(
+            db_name=fixtures.config.fis_db_name,
+            collection_name=fixtures.config.fis_files_collection,
+            query={"_id": file["id"], "state": "archived"},
+            timeout=60,
+            interval=0.5,
+        )
+        # FIS has the file as archived
+        assert document is not None, (
+            f"Timed out waiting for FIS to hold file {file['id']!r} as archived"
+        )
+
+
+@then(
+    parse('all files uploaded to "{storage_name}" are still in the "{bucket}" bucket')
+)
+def check_file_objects_kept(storage_name: str, bucket: str, fixtures: JointFixture):
+    """Check that the cleanup doesn't remove the objects of files not yet archived."""
+    # The box's objects and the objects in the bucket
+    bucket_id = getattr(fixtures.s3.get_storage_config(storage_name).buckets, bucket)
+    object_ids = _file_object_ids(
+        fixtures=fixtures, bucket_id=bucket_id, storage_name=storage_name
+    )
+    bucket_object_ids = _bucket_object_ids(
+        fixtures=fixtures, bucket_id=bucket_id, storage_name=storage_name
+    )
+    # Every object of the box is still there
+    missing = sorted(object_ids - bucket_object_ids)
+    assert not missing, (
+        f"The cleanup removed {missing} from the {bucket} bucket of"
+        f" {storage_name} storage before archival"
+    )
+
+
+@then(
+    parse('all files uploaded to "{storage_name}" are gone from the "{bucket}" bucket')
+)
+def check_file_objects_removed(storage_name: str, bucket: str, fixtures: JointFixture):
+    """Check that the cleanup removes the objects of archived files."""
+    # The box's objects and the objects in the bucket
+    bucket_id = getattr(fixtures.s3.get_storage_config(storage_name).buckets, bucket)
+    object_ids = _file_object_ids(
+        fixtures=fixtures, bucket_id=bucket_id, storage_name=storage_name
+    )
+    bucket_object_ids = _bucket_object_ids(
+        fixtures=fixtures, bucket_id=bucket_id, storage_name=storage_name
+    )
+    # No object of the box is left
+    left = sorted(object_ids & bucket_object_ids)
+    assert not left, (
+        f"The cleanup didn't remove {left} from the {bucket} bucket of"
+        f" {storage_name} storage after archival"
+    )
 
 
 @when(

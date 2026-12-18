@@ -1,4 +1,9 @@
-<div class="overflow-auto">
+<!-- A scroll bar colour makes Firefox draw a scroll bar that stays visible,
+  so users see that a long page of files scrolls. -->
+<div
+  class="min-h-0 [scrollbar-color:var(--mat-sys-outline)_transparent] overflow-auto"
+  [class]="scrollGutter() ? '-mr-4 pr-4' : ''"
+>
   <table
     mat-table
     matSort
@@ -69,7 +74,7 @@
       </td>
     </ng-container>
 
-    <tr mat-header-row *matHeaderRowDef="columns()"></tr>
+    <tr mat-header-row *matHeaderRowDef="columns(); sticky: true"></tr>
     <tr mat-row *matRowDef="let row; columns: columns()"></tr>
 
     <tr class="mat-row" *matNoDataRow>
@@ -86,7 +91,7 @@
 @if (showPaginator()) {
   <mat-paginator
     showFirstLastButtons
-    class="sticky left-0"
+    class="sticky left-0 shrink-0"
     [length]="totalCount()"
     [pageIndex]="pageIndex()"
     [pageSize]="pageSize()"

@@ -528,6 +528,11 @@ async def test_get_file_part_upload_url_endpoint_auth(
     response = await rest_client.get(url, headers=good_token_header)
     assert response.status_code == 200
 
+    # Make sure the core got the box ID so it can check the file belongs to the box
+    core_mock.get_part_upload_url.assert_awaited_once_with(
+        box_id=TEST_BOX_ID, file_id=TEST_FILE_ID, part_no=1
+    )
+
     # Make sure the core's refresh_upload_activity() method was called
     core_mock.refresh_upload_activity.assert_awaited_with(file_id=TEST_FILE_ID)
 
@@ -726,6 +731,7 @@ async def test_create_box_endpoint_error_handling(
                 box_id=TEST_BOX_ID,
                 incomplete_uploads=[(TEST_FILE_ID, "test_file")],
                 need_attention=[],
+                not_uploaded=[],
             ),
         ),
         (
@@ -763,6 +769,39 @@ async def test_update_box_endpoint_error_handling(
         headers=token_header,
     )
     assert response.json()["description"] == str(http_error)
+
+
+@pytest.mark.parametrize("not_uploaded", [None, [(TEST_FILE_ID, "test_file")]])
+async def test_update_box_incomplete_or_failed_data(
+    config: ConfigFixture,
+    app_fixture: AppFixture,
+    not_uploaded: list[tuple[UUID, str]] | None,
+):
+    """Test that the 409 response always holds all lists of blocking uploads."""
+    incomplete_uploads = [] if not_uploaded else [(TEST_FILE_ID, "test_file")]
+    app_fixture.core_mock.lock_file_upload_box.side_effect = (
+        UploadControllerPort.IncompleteOrFailedError(
+            box_id=TEST_BOX_ID,
+            incomplete_uploads=incomplete_uploads,
+            need_attention=[],
+            not_uploaded=not_uploaded,
+        )
+    )
+    response = await app_fixture.rest_client.patch(
+        f"/boxes/{TEST_BOX_ID}",
+        json={"state": "locked", "version": 0},
+        headers=utils.change_file_box_token_header(
+            box_id=TEST_BOX_ID, jwk=config.rs_jwk
+        ),
+    )
+    assert response.status_code == 409
+    assert response.json()["exception_id"] == "incompleteOrFailed"
+    assert response.json()["data"] == {
+        "box_id": str(TEST_BOX_ID),
+        "incomplete_uploads": [[str(fid), alias] for fid, alias in incomplete_uploads],
+        "need_attention": [],
+        "not_uploaded": [[str(fid), alias] for fid, alias in not_uploaded or []],
+    }
 
 
 async def test_update_box_max_size_below_current_error_handling(

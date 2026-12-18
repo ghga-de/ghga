@@ -148,7 +148,7 @@ apiBasePath: /.well-known/
 serviceName: wkvs
 serviceInstanceId:
   fromPodName: false
-otelExcludedUrls: /health$
+otelExcludedUrls: "://[^/]+/health$"
 otelResource:
   podName: true
 configMap:

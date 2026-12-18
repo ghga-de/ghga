@@ -1,0 +1,19 @@
+// Taller than Material's 65vh, so that the file table shows more rows.
+// A scroll bar colour makes Firefox draw a scroll bar that stays visible,
+// so users see that the content scrolls.
+mat-dialog-content {
+  max-height: 75vh;
+  scrollbar-color: var(--mat-sys-outline) transparent;
+}
+
+// Where the screen holds several rows, a column, so that a long page of files
+// scrolls inside the file table and the paginator below it stays in view.
+// Smaller screens keep one scroll area for all the content, which leaves the
+// table more room. Here rather than as Tailwind classes, since Material's
+// unlayered `display: block` would beat the layered utilities.
+@media (min-width: 40rem) and (min-height: 40rem) {
+  mat-dialog-content {
+    display: flex;
+    flex-direction: column;
+  }
+}

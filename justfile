@@ -64,18 +64,20 @@ _guard: _guard-host
 sync *flags: _guard-host
     uv sync --all-packages --all-extras "$@"
 
-# Update the single workspace lockfile.
+# Update the workspace lockfile, and the docs toolchain's while it is locked apart.
 lock: _guard-host
     uv lock
+    uv lock --project scripts/docs-toolchain
 
 # The default scope is the whole lock, every group and extra: `just sync` installs the dev
-# group and every extra, and `just docs-install` the `docs` group into `.venv-docs`.
-# Narrow it with `--no-dev`, `--no-group <name>` or `--no-extra <name>`.
+# group and every extra. Narrow it with `--no-dev`, `--no-group <name>` or `--no-extra <name>`.
+# The docs toolchain's lock (scripts/docs-toolchain) is audited after it, unnarrowed.
 # --frozen audits uv.lock as it is, without resolving it again first. The command is a
 # preview in uv 0.13, and the flag opts in to it instead of printing a warning.
 # Check uv.lock against the OSV vulnerability database (exits 1 on findings).
 audit *flags: _guard-host
     uv audit --frozen --preview-features audit-command "$@"
+    uv audit --frozen --preview-features audit-command --project scripts/docs-toolchain
 
 # `uv run` syncs the environment but does not prune it, so a distribution that is no longer
 # in uv.lock stays installed and can shadow a workspace member's source -- the suite then
@@ -297,29 +299,30 @@ pypi-drift base="origin/dev":
 
 # --- Docs lane (ADR-0039) ---------------------------------------------------------------
 # Build the published documentation. A member is documented iff it carries a
-# `great-docs.yml`; scripts/docs_members.py is the same discovery docs-publish.yaml reads,
+# `docs/great-docs.yml`; scripts/docs_members.py is the same discovery docs-publish.yaml reads,
 # so a local build cannot drift from the deployed one.
 #
 #   just docs-install      # once per clone
 #   just docs              # every documented member
 #   just docs libs/hexkit  # just one
 #
-# Output lands in <member>/great-docs/_site (gitignored). The workflow uploads exactly that
+# Output lands in <member>/docs/_site (gitignored). The workflow uploads exactly that
 # directory, one per member, into the single Pages site under the member's own subpath.
 
 # The toolchain gets its own venv rather than joining the workspace one: great-docs pulls a
-# ~450M tree (Jupyter, IPython, Quarto plumbing) that no test needs, and installing the
-# `docs` group into .venv makes `just sync-check` -- and therefore `just test` -- report the
-# environment as not matching uv.lock. It is still resolved in the single root uv.lock
-# (`[dependency-groups] docs`), so the pin stays locked and Renovate keeps tracking it;
-# UV_PROJECT_ENVIRONMENT only redirects where uv installs it. --no-install-workspace keeps
-# the members out: great-docs reads them from source (griffe prepends the package's src/ to
-# its search path), so nothing here needs them importable.
-# One-time: virtualenv for the docs toolchain (from uv.lock; not the workspace venv).
+# ~400M tree (IPython kernel, Quarto plumbing) that no test needs, and installing it into
+# .venv makes `just sync-check` -- and therefore `just test` -- report the environment as
+# not matching uv.lock. It is locked apart from the workspace, in scripts/docs-toolchain/,
+# because great-docs needs a newer click than linkml lets the workspace have; that
+# pyproject.toml says when to fold it back into the root lock. The members stay out of
+# the venv: great-docs reads them from source (griffe prepends the package's src/ to its
+# search path), so nothing here needs them importable. The interpreter is the workspace's,
+# which uv does not find from the toolchain's directory by itself.
+# One-time: virtualenv for the docs toolchain (from its own lock; not the workspace venv).
 docs-install:
-    UV_PROJECT_ENVIRONMENT=.venv-docs uv sync --locked --no-default-groups --group docs --no-install-workspace
+    UV_PROJECT_ENVIRONMENT="{{justfile_directory()}}/.venv-docs" uv sync --locked --project scripts/docs-toolchain --python "$(cat .python-version)"
 
-# Build the documentation site(s) into <member>/great-docs/_site.
+# Build the documentation site(s) into <member>/docs/_site.
 docs member="":
     @scripts/just/docs.sh "$@"
 
@@ -347,8 +350,14 @@ fe-format:
 fe-format-check:
     cd {{fe_dir}} && pnpm format:check
 
-# Run every front-end check CI's check-frontend job runs (Playwright E2E is the test bed's).
+# Run every front-end check CI's check-frontend job runs (e2e-frontend runs `fe-e2e`).
 fe-check: fe-install fe-format-check fe-lint fe-test fe-build
+
+# These are the portal's own browser tests against the MSW mocks; the test bed has others,
+# which run against the real backend.
+# Run the mocked front-end E2E tests (Playwright, Chromium), e.g. `just fe-e2e tests/public-pages/home.spec.ts`.
+fe-e2e *args:
+    cd {{fe_dir}} && pnpm e2e "$@"
 
 # The four dev-server modes are the two independent switches --with-backend (real API
 # instead of the MSW mocks) and --with-oidc (real login instead of the faked session);

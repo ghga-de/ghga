@@ -1,0 +1,10 @@
+files:
+  - alias: F1
+    name: file_1.fastq.gz
+    included_in_submission: true
+  - alias: F2
+    name: file_2.fastq.gz
+    included_in_submission: true
+datasets:
+  - alias: D1
+    research_data_files: [F1, F2]

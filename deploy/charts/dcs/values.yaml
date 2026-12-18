@@ -224,7 +224,7 @@ apiBasePath: /ga4gh/drs/v1/
 serviceName: dcs-consumer
 serviceInstanceId:
   fromPodName: false
-otelExcludedUrls: /health$
+otelExcludedUrls: "://[^/]+/health$"
 otelResource:
   podName: true
 configMap:

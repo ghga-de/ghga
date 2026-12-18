@@ -19,8 +19,12 @@ from pydantic import Field
 
 from ars.adapters.inbound.event_sub import EventSubTranslatorConfig
 from ars.adapters.outbound.daos import AccessRequestDaoConfig
-from ars.adapters.outbound.event_pub import SmsNotifierConfig
+from ars.adapters.outbound.event_pub import (
+    ContactEmailCodeNotifierConfig,
+    SmsNotifierConfig,
+)
 from ars.adapters.outbound.http import AccessGrantsConfig
+from ars.core.contact_emails import ContactEmailConfig
 from ars.core.repository import AccessRequestConfig
 from ghga_service_commons.api import ApiConfigBase
 from ghga_service_commons.auth.ghga import AuthConfig
@@ -45,7 +49,9 @@ class Config(
     AccessRequestDaoConfig,
     AccessGrantsConfig,
     SmsNotifierConfig,
+    ContactEmailCodeNotifierConfig,
     AccessRequestConfig,
+    ContactEmailConfig,
 ):
     """Config parameters and their defaults."""
 

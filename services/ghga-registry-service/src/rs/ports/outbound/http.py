@@ -130,22 +130,30 @@ class FileBoxClientPort(ABC):
 
     class FUBIncompleteOrFailedError(RuntimeError):
         """Raised when locking or archiving is rejected because some files are still
-        being uploaded or files that failed interrogation need attention.
+        being uploaded, failed interrogation and need attention, or were not uploaded.
 
-        The owning service reports the two groups separately:
+        The owning service reports the groups separately:
         - `incomplete_uploads`: files still in the `init` state. When archiving,
           this also includes files in the `inbox` state.
         - `need_attention`: files that failed interrogation and must be resolved.
+        - `not_uploaded`: uploads that failed or were deleted and were not uploaded
+          again. They only block locking.
         """
 
         def __init__(
-            self, *, incomplete_uploads: list[UUID4], need_attention: list[UUID4]
+            self,
+            *,
+            incomplete_uploads: list[UUID4],
+            need_attention: list[UUID4],
+            not_uploaded: list[UUID4] | None = None,
         ):
             self.incomplete_uploads = incomplete_uploads
             self.need_attention = need_attention
+            self.not_uploaded = not_uploaded or []
             super().__init__(
-                f"{len(incomplete_uploads)} file(s) are incomplete and"
-                + f" {len(need_attention)} file(s) need attention."
+                f"{len(incomplete_uploads)} file(s) are incomplete,"
+                + f" {len(need_attention)} file(s) need attention and"
+                + f" {len(self.not_uploaded)} file(s) were not uploaded."
             )
 
     class FUBStateError(RuntimeError):
@@ -187,8 +195,8 @@ class FileBoxClientPort(ABC):
         """Lock a FileUploadBox in the owning service.
 
         Raises:
-            FUBIncompleteOrFailedError if force=False and there are incomplete uploads
-                or failed files that require attention.
+            FUBIncompleteOrFailedError if force=False and there are incomplete uploads,
+                failed files that require attention, or failed or deleted uploads.
             FUBVersionError if the remote box version differs from `version`.
             OperationError if there's a problem with the operation.
             FUBStatsUnavailableError if the operation succeeded but the owning
@@ -269,9 +277,9 @@ class FileBoxClientPort(ABC):
         """Get the number of file uploads per state in each of the given
         FileUploadBoxes.
 
-        Only the states that count toward a box's `file_count` are included. Boxes
-        without such file uploads, including unknown ones, are absent from the result,
-        as are states without file uploads.
+        All states are included, also those that do not count toward a box's
+        `file_count`. Boxes without file uploads, including unknown ones, are absent
+        from the result, as are states without file uploads.
 
         Raises:
             OperationError if there's a problem with the operation.

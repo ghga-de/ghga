@@ -4,10 +4,12 @@
  * @license Apache-2.0
  */
 
+import { HttpResponse } from 'msw';
 import {
   accessGrants,
   accessRequests,
   allIvas,
+  contactEmails,
   allIvasOfDoe,
   allIvasOfMar,
   allIvasOfRoe,
@@ -18,6 +20,7 @@ import {
   getDatasetDetails,
   getDatasetSummary,
   metadataGlobalSummary,
+  newContactEmail,
   savedUploadBoxPriority,
   searchResults,
   storageLabels,
@@ -38,12 +41,14 @@ import {
   rareNeuroDatasetDetails,
   rareNeuroFileIds,
   rareNeuroStudyData,
+  rorOrganizations,
   studiesWithUnmappedFiles,
   uploadBoxTestDatasetDetails,
   uploadBoxTestDatasetSummary,
   uploadBoxTestFileIds,
   uploadBoxTestStudyData,
   uploadGrants,
+  USE_REAL_ROR,
   users,
   workPackageResponse,
 } from './data';
@@ -55,7 +60,8 @@ export type ResponseValue = undefined | number | string | object;
  *
  * The property names must contain a method and a URL separated by a space
  * and the values can be undefined (do not mock this endpoint)
- * a number (use it as response status), or an object (return it as JSON).
+ * a number (use it as response status), an object (return it as JSON),
+ * or a Response (return it as it is, e.g. for an error with a body).
  */
 
 export const responses: { [endpoint: string]: ResponseValue } = {
@@ -245,6 +251,31 @@ export const responses: { [endpoint: string]: ResponseValue } = {
     internal_note: 'Verification code sent.',
   },
 
+  // Verified contact emails of the user
+  'GET /api/ars/contact-emails': contactEmails,
+
+  // Send a code to a contact email
+  'POST /api/ars/contact-emails/codes': 204,
+
+  // Verify a contact email with the correct code, as for IVAs
+  'POST /api/ars/contact-emails?code=ABC123': newContactEmail,
+
+  // Verify a contact email with too many wrong codes
+  'POST /api/ars/contact-emails?code=ZZZ999': 429,
+
+  // Verify a contact email with a wrong code
+  'POST /api/ars/contact-emails': 403,
+
+  // Remove a verified contact email
+  'DELETE /api/ars/contact-emails/*': 204,
+
+  /**
+   * ROR API, which the browser queries directly
+   */
+  'GET https://api.ror.org/v2/organizations': USE_REAL_ROR
+    ? undefined
+    : rorOrganizations,
+
   /**
    * RTS API
    */
@@ -272,6 +303,24 @@ export const responses: { [endpoint: string]: ResponseValue } = {
 
   // Submit file mapping for box 2 (locked box used for mapping UI testing)
   'POST /api/rs/upload-boxes/0a36607a-b53f-49ed-bf3e-a5f2dbc68002/file-ids': 204,
+
+  // Refuse to submit or lock box 5 because of its running and its failed upload,
+  // unless it is forced (keep before the wildcard route)
+  'PATCH /api/rs/upload-boxes/0a36607a-b53f-49ed-bf3e-a5f2dbc68005?state=locked':
+    HttpResponse.json(
+      {
+        exception_id: 'incompleteOrFailed',
+        description: 'The box has incomplete or failed uploads.',
+        data: {
+          incomplete_uploads: ['f2d36607a-b53f-49ed-bf3e-a5f2dbc68005'],
+          need_attention: [],
+          not_uploaded: ['f3d36607a-b53f-49ed-bf3e-a5f2dbc68005'],
+        },
+      },
+      { status: 409 },
+    ),
+  'PATCH /api/rs/upload-boxes/0a36607a-b53f-49ed-bf3e-a5f2dbc68005?state=locked&force=true': 204,
+  'PATCH /api/rs/upload-boxes/0a36607a-b53f-49ed-bf3e-a5f2dbc68005': 204,
 
   // Update (submit) an upload box
   'PATCH /api/rs/upload-boxes/*': 204,

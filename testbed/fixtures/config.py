@@ -184,6 +184,7 @@ class Config(BaseSettings):
     fis_db_name: str = "fis"
     fis_files_collection: str = "files"
     fis_reports_collection: str = "reports"
+    fis_object_ledger_collection: str = "objectLedger"
     fis_priority_collection: str = "uploadBoxPriority"
 
     # metldata
@@ -193,6 +194,9 @@ class Config(BaseSettings):
     # ars
     ars_db_name: str = "ars"
     ars_access_requests_collection: str = "accessRequests"
+    ars_contact_emails_collection: str = "contactEmails"
+    ars_contact_email_codes_collection: str = "contactEmailCodes"
+    ars_sent_contact_email_codes_collection: str = "sentContactEmailCodes"
     ars_url: str = "ars"
 
     # ums
@@ -224,7 +228,7 @@ class Config(BaseSettings):
     nos_db_name: str = "nos"
 
     # notifications
-    mail_url: str = "http://mailhog:8025"
+    mail_url: str = "http://mailpit:8025"
 
     # test OP
     op_url: str = "op.test"
@@ -246,6 +250,9 @@ class Config(BaseSettings):
 
     # sms
     sms_url: str = "sms"
+
+    # the cluster context in which DHFS steps run commands in the DHFS deployments
+    kube_context: str = "kind-ghga"
 
     # dins
     dins_url: str = "dins"

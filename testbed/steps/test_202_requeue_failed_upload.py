@@ -20,10 +20,12 @@ import re
 import subprocess
 import time
 from collections.abc import Callable
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
 from fixtures.file import FileBatch
+from ghga_service_commons.utils.utc_dates import now_as_utc
 from playwright.sync_api import Locator, Page, expect
 
 from .conftest import (
@@ -45,6 +47,12 @@ scenarios("../features/202_requeue_failed_upload.feature")
 # No file content can produce this checksum, so the interrogation of the files we
 # sabotage always ends in a mismatch and DHFS reports them as failed.
 BOGUS_CHECKSUM = "0" * 64
+
+# How long the connector may take to upload a batch of files
+CONNECTOR_TIMEOUT_SECONDS = 600
+
+# Holds a seeded file in FIS until its upload is done (see `_seed_fis_file`)
+SEED_CLAIMANT_ID = "00000000-0000-4000-8000-000000000202"
 
 # Where the files under test are remembered across the scenarios of this feature.
 # The "first" one is resolved by requeueing it alone, the "second" one by deleting
@@ -176,35 +184,61 @@ def _wait_for_init_upload(
     )
 
 
-def _seed_fis_file(fixtures: JointFixture, ucs_document: dict[str, Any]) -> None:
-    """Give FIS a copy of the file with a checksum the content cannot produce.
+def _seed_fis_file(
+    fixtures: JointFixture, ucs_document: dict[str, Any]
+) -> dict[str, Any]:
+    """Give FIS a copy of the file with a checksum the content cannot produce, leased
+    to no real instance, and return the copy without the lease.
 
     FIS ignores a file upload until it reaches the inbox, and its insert is a no-op
     once the file is known, so writing the record while the upload is still being
     initiated is what makes DHFS interrogate the file against the wrong checksum.
     Seeding it after the fact would race DHFS, which polls FIS for new files.
 
-    Every other field is UCS's own, so only the checksum is made up. Requeueing the
-    file lets FIS rewrite the record from the FileUpload event, which restores the
-    real checksum and lets the second interrogation pass.
+    The lease keeps DHFS from claiming the file before its object is in the inbox,
+    which would make DHFS release it and FIS back it off for a minute. Writing the
+    returned copy once the upload is done ends the lease.
+
+    Every other field is UCS's own, so only the checksum is made up. With the box
+    filled in, the FileUpload event leaves the record alone. Requeueing the file
+    lets FIS rewrite the record from the event, which restores the real checksum
+    and lets the second interrogation pass.
     """
     document = {
         "_id": ucs_document["_id"],
         "storage_alias": ucs_document["storage_alias"],
         "bucket_id": ucs_document["bucket_id"],
+        "box_id": {"$uuid": ucs_document["box_id"]},
         "object_id": {"$uuid": ucs_document["object_id"]},
         "decrypted_sha256": BOGUS_CHECKSUM,
         "decrypted_size": ucs_document["decrypted_size"],
         "encrypted_size": ucs_document["encrypted_size"],
         "part_size": ucs_document["part_size"],
         "state": "inbox",
-        # Written as the string SMS handed us rather than a date: FIS rewrites the
-        # record when it stores the failure report, and nothing compares timestamps
-        # before then.
-        "state_updated": ucs_document["state_updated"],
+        # A date, as FIS stores it: a claim writes only if the stored file still
+        # matches the one FIS read, and a string never does, so it would fail
+        # every claim of the file.
+        "state_updated": {"$date": ucs_document["state_updated"]},
         "interrogated": False,
         "can_remove": False,
     }
+    # The lease lasts as long as the upload may take
+    lease_end = now_as_utc() + timedelta(seconds=CONNECTOR_TIMEOUT_SECONDS)
+    leased_document = {
+        **document,
+        "leased_until": {"$date": lease_end.isoformat()},
+        "leased_by": {"$uuid": SEED_CLAIMANT_ID},
+    }
+    _write_fis_file(fixtures, leased_document)
+    # A write only sets the fields it names, so ending the lease takes nulls
+    return {**document, "leased_until": None, "leased_by": None}
+
+
+def _write_fis_file(fixtures: JointFixture, document: dict[str, Any]) -> None:
+    """Set the given fields on the FIS record of a file, creating it if needed.
+
+    SMS keeps the stored fields the document doesn't name.
+    """
     fixtures.mongo.upsert_document(
         db_name=fixtures.config.fis_db_name,
         collection_name=fixtures.config.fis_files_collection,
@@ -231,8 +265,16 @@ def _run_batch_upload(
     assert upload_token, f"No upload token found for {storage_name}"
 
     tsv_path = write_upload_tsv(file_info, connector.config.work_dir)
-    cmd = ["ghga-connector", "batch-upload", "--tsv", str(tsv_path), "--overwrite"]
+    cmd = [
+        "ghga-connector",
+        "batch-upload",
+        "--tsv",
+        str(tsv_path),
+        *connector.key_options,
+        "--overwrite",
+    ]
     log_path = connector.config.work_dir / "requeue_upload.log"
+    seeded_documents: list[dict[str, Any]] = []
     with log_path.open("w", encoding="utf-8") as log_file:
         process = subprocess.Popen(  # nosec B607, B603
             cmd,
@@ -250,9 +292,10 @@ def _run_batch_upload(
 
             if sabotage:
                 for alias, _ in file_info:
-                    _seed_fis_file(fixtures, _wait_for_init_upload(fixtures, alias))
+                    ucs_document = _wait_for_init_upload(fixtures, alias)
+                    seeded_documents.append(_seed_fis_file(fixtures, ucs_document))
 
-            process.wait(timeout=600)
+            process.wait(timeout=CONNECTOR_TIMEOUT_SECONDS)
         except BaseException:
             process.kill()
             process.wait()
@@ -261,6 +304,10 @@ def _run_batch_upload(
     output = log_path.read_text(encoding="utf-8")
     print(output)
     assert "Successfully uploaded" in output, f"The connector failed:\n{output}"
+
+    # The objects are in the inbox now, so the leases end and DHFS may claim the files
+    for document in seeded_documents:
+        _write_fis_file(fixtures, document)
 
 
 @given(parse('the data upload box for "{storage_name}" storage is unlocked'))
@@ -461,10 +508,11 @@ def check_report_discarded(ordinal: str, fixtures: JointFixture):
 
 @then(parse('the "{ordinal}" file is marked as removable in the interrogation service'))
 def check_file_removable(ordinal: str, fixtures: JointFixture):
-    """Assert the deletion reached FIS, which releases the file for cleanup.
+    """Assert the deletion reached FIS.
 
-    FIS keeps its record of a cancelled file and flips `can_remove`, which is what
-    lets DHFS clean up after it.
+    FIS keeps its record of a cancelled file and flips `can_remove` in the same
+    update that stores the 'cancelled' state. That state, not the flag, is what makes
+    the file's objects in the interrogation bucket removable.
     """
     file_id = _target(fixtures, ordinal)["file_id"]
     deadline = time.monotonic() + 60
@@ -517,6 +565,94 @@ def check_object_removed(
     ), f"{object_id} is still in the {bucket} bucket of {storage_name} storage"
 
 
+@given(parse('FIS has marked the replaced upload of the "{ordinal}" file as deleted'))
+def wait_for_replaced_upload_marked(ordinal: str, fixtures: JointFixture):
+    """Wait until FIS has marked every ledger record of the replaced upload.
+
+    Starting the corrupted upload made UCS delete the cancelled upload it replaced,
+    and FIS marks the upload's records when it gets that deletion. Each claim
+    issues a record, so a file claimed more than once has several, but only the
+    claim that DHFS finished has an object in the interrogation bucket.
+    """
+    # The replaced upload is the one deleted before the corrupted upload
+    replaced_file_id = _target(fixtures, ordinal)["deleted_id"]
+    db_name = fixtures.config.fis_db_name
+    collection_name = fixtures.config.fis_object_ledger_collection
+    file_query = {"file_id": {"$uuid": replaced_file_id}}
+
+    # Wait until no record of the upload is left unmarked
+    assert fixtures.mongo.wait_for_removal(
+        db_name=db_name,
+        collection_name=collection_name,
+        query={**file_query, "file_upload_deleted": False},
+        timeout=60,
+        interval=0.5,
+    ), f"FIS hasn't marked every record of the upload {replaced_file_id} as deleted"
+
+    # The upload has records, so the wait didn't end on an empty ledger
+    records = fixtures.mongo.find_documents(
+        db_name=db_name, collection_name=collection_name, query=file_query
+    )
+    assert records, f"FIS doesn't hold a ledger record of the upload {replaced_file_id}"
+
+    # Remember the IDs, which the cleanup checks look the objects up by
+    _remember(
+        fixtures, ordinal, replaced_object_ids=[record["_id"] for record in records]
+    )
+
+
+def _replaced_objects_in_bucket(
+    *, fixtures: JointFixture, ordinal: str, bucket: str, storage_name: str
+) -> list[str]:
+    """Return the IDs of the replaced upload's objects in the given bucket."""
+    storage_config = fixtures.s3.get_storage_config(storage_name)
+    return [
+        object_id
+        for object_id in _target(fixtures, ordinal)["replaced_object_ids"]
+        if fixtures.s3.does_object_exist(
+            storage_alias=storage_config.storage_alias,
+            bucket=getattr(storage_config.buckets, bucket),
+            object_id=object_id,
+        )
+    ]
+
+
+@given(
+    parse(
+        'the replaced object of the "{ordinal}" file is in the "{bucket}" bucket of "{storage_name}" storage'
+    )
+)
+def check_replaced_object_kept(
+    ordinal: str, bucket: str, storage_name: str, fixtures: JointFixture
+):
+    """Assert the object that DHFS wrote for the replaced upload is still there."""
+    # Only the record of the finished claim has an object
+    assert _replaced_objects_in_bucket(
+        fixtures=fixtures, ordinal=ordinal, bucket=bucket, storage_name=storage_name
+    ), (
+        f"The {bucket} bucket of {storage_name} storage doesn't hold an object"
+        " of the replaced upload"
+    )
+
+
+@then(
+    parse(
+        'the replaced object of the "{ordinal}" file is gone from the "{bucket}" bucket of "{storage_name}" storage'
+    )
+)
+def check_replaced_object_removed(
+    ordinal: str, bucket: str, storage_name: str, fixtures: JointFixture
+):
+    """Assert the cleanup deleted the replaced upload's object."""
+    # None of the replaced upload's records may have an object left
+    remaining = _replaced_objects_in_bucket(
+        fixtures=fixtures, ordinal=ordinal, bucket=bucket, storage_name=storage_name
+    )
+    assert not remaining, (
+        f"{remaining} are still in the {bucket} bucket of {storage_name} storage"
+    )
+
+
 @then(parse('the upload box for "{storage_name}" storage holds "{count:d}" files'))
 def check_box_file_count(count: int, storage_name: str, fixtures: JointFixture):
     """Assert the box statistics followed the deletion."""
@@ -533,13 +669,17 @@ def check_box_file_state_counts(
     """Assert the file state counts that RS gets from UCS for the box.
 
     The expected counts are given as "state: count" pairs separated by commas.
-    They must add up to the file count of the box, since the deleted (cancelled)
-    uploads count toward neither.
+    Those of the uploads that arrived must add up to the file count of the box.
     """
     expected_counts = {
         state.strip(): int(count)
         for state, count in (pair.split(":") for pair in expected.split(","))
     }
+    expected_file_count = sum(
+        count
+        for state, count in expected_counts.items()
+        if state not in ("init", "failed", "cancelled")
+    )
     url = f"{fixtures.config.rs_url}/upload-boxes/file-state-counts"
     # The counts come live from UCS, while RS learns the file count from events,
     # so wait until both have caught up instead of only until the box is stable
@@ -550,14 +690,14 @@ def check_box_file_state_counts(
         )
         assert response.status_code == 200, response.text
         counts = response.json().get(box["id"], {})
-        if counts == expected_counts and sum(counts.values()) == box["file_count"]:
+        if counts == expected_counts and box["file_count"] == expected_file_count:
             break
         time.sleep(1)
     assert counts == expected_counts, (
         f"Expected the file states {expected_counts} in the {storage_name} box,"
         f" got {counts}"
     )
-    assert sum(counts.values()) == box["file_count"], (
+    assert box["file_count"] == expected_file_count, (
         f"The file states {counts} do not add up to the file count"
         f" {box['file_count']} of the {storage_name} box"
     )
@@ -589,7 +729,10 @@ def requeue_failed_file(
 def check_box_file_states_listed(
     storage_name: str, summary: str, fixtures: JointFixture
 ):
-    """Check the bar of file states, which the portal loads after the box list."""
+    """Check the bar of file states or the warning next to it.
+
+    The portal loads both after the box list.
+    """
     rdub = fixtures.state.get_state(f"rdub_{storage_name}")
     assert rdub, f"No upload box in state for {storage_name} storage"
     page = fixtures.playwright.page
@@ -744,7 +887,7 @@ def delete_failed_file(
     target_fixture="response",
 )
 def lock_upload_box(full_name: str, storage_name: str, fixtures: JointFixture):
-    """Lock the upload box, which is refused while a file needs attention."""
+    """Lock the upload box, which is refused while files need attention or are missing."""
     return _set_box_state(fixtures, storage_name, "locked", full_name)
 
 
@@ -782,3 +925,17 @@ def check_files_need_attention(fixtures: JointFixture, response: Response):
     assert set(need_attention) == expected, (
         f"Expected {sorted(expected)} to need attention, got {sorted(need_attention)}"
     )
+
+
+@then(parse('the response names only the "{ordinal}" file, as not uploaded'))
+def check_only_file_not_uploaded(
+    ordinal: str, fixtures: JointFixture, response: Response
+):
+    """Assert a file that was deleted and not uploaded again is the only obstacle."""
+    data = response.json()["data"]
+    expected = {
+        "incomplete_uploads": [],
+        "need_attention": [],
+        "not_uploaded": [_target(fixtures, ordinal)["file_id"]],
+    }
+    assert data == expected, f"Expected {expected} to block the lock, got {data}"

@@ -31,11 +31,13 @@ from fis.adapters.inbound.fastapi_.http_authorization import JWT
 from fis.adapters.outbound.dao import (
     get_file_dao,
     get_interrogation_report_dao,
+    get_object_ledger_dao,
     get_upload_box_priority_dao,
 )
 from fis.adapters.outbound.event_pub import EventPubTranslator
 from fis.adapters.outbound.http import get_configured_httpx_client
 from fis.adapters.outbound.interrogation_queue import MongoDbInterrogationQueue
+from fis.adapters.outbound.metrics import interrogated_file_counter
 from fis.adapters.outbound.secrets import SecretsClient
 from fis.config import Config
 from fis.constants import (
@@ -45,6 +47,7 @@ from fis.constants import (
 )
 from fis.core.interrogation import InterrogationHandler, InterrogationHandlerPort
 from ghga_service_commons.auth.jwt_auth import JWTAuthConfig, JWTAuthContextProvider
+from ghga_service_commons.metrics import refresh_gauge
 from ghga_service_commons.transports import BaseTransportFactory
 from hexkit.providers.akafka import (
     ComboTranslator,
@@ -102,6 +105,7 @@ async def prepare_core(
         interrogation_report_dao = await get_interrogation_report_dao(
             dao_factory=dao_factory
         )
+        object_ledger_dao = await get_object_ledger_dao(dao_factory=dao_factory)
         upload_box_priority_dao = await get_upload_box_priority_dao(
             dao_factory=dao_factory
         )
@@ -119,6 +123,7 @@ async def prepare_core(
             config=config,
             file_dao=file_dao,
             interrogation_report_dao=interrogation_report_dao,
+            object_ledger_dao=object_ledger_dao,
             upload_box_priority_dao=upload_box_priority_dao,
             interrogation_queue=interrogation_queue,
             event_publisher=event_publisher,
@@ -171,6 +176,23 @@ async def prepare_rest_app(
 
 
 @asynccontextmanager
+async def report_interrogated_files(*, config: Config) -> AsyncGenerator[None]:
+    """Report the files expected in the interrogation bucket as the gauge
+    `fis.interrogated_files`.
+    """
+    async with (
+        interrogated_file_counter(config=config) as count,
+        refresh_gauge(
+            name="fis.interrogated_files",
+            description="Files expected in the interrogation bucket.",
+            unit="{file}",
+            read=count,
+        ),
+    ):
+        yield
+
+
+@asynccontextmanager
 async def prepare_event_subscriber(
     *,
     config: Config,
@@ -196,6 +218,9 @@ async def prepare_event_subscriber(
         )
 
         async with (
+            report_interrogated_files(config=config)
+            if config.enable_opentelemetry and config.enable_otel_metrics
+            else nullcontext(),
             KafkaEventPublisher.construct(config=config) as dlq_publisher,
             KafkaEventSubscriber.construct(
                 config=config,

@@ -7,7 +7,6 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 
 import { provideHttpClient } from '@angular/common/http';
-import { provideHttpCache } from '@ngneat/cashew';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { users } from '@app/../mocks/data';
 import { UserService } from '@app/auth/services/user';
@@ -51,7 +50,6 @@ describe('DeletionConfirmationDialog', () => {
         { provide: ConfigService, useValue: MockConfigService },
         { provide: Notifier, useValue: MockNotifier },
         provideHttpClient(),
-        provideHttpCache(),
       ],
     }).compileComponents();
 

@@ -236,8 +236,9 @@ class RDUBManager(RDUBManagerPort):
             OperationError: If there's a problem updating the corresponding
                 FileUploadBox.
             BoxIncompleteOrFailedError: If locking with `force` unset and the box has
-                ongoing uploads or files that failed interrogation, or if archiving a
-                box that still has uninterrogated or failed files.
+                ongoing uploads, files that failed interrogation, or failed or deleted
+                uploads, or if archiving a box that still has uninterrogated files or
+                files that failed interrogation.
             ArchivalPrereqsError: If trying to archive the box and prerequisites
                 aren't met.
             ValueError: If state and max_size are both specified.
@@ -345,6 +346,7 @@ class RDUBManager(RDUBManagerPort):
                     raise self.BoxIncompleteOrFailedError(
                         incomplete_uploads=incomplete_err.incomplete_uploads,
                         need_attention=incomplete_err.need_attention,
+                        not_uploaded=incomplete_err.not_uploaded,
                     ) from incomplete_err
             case ("locked", "open"):  # unlock the box
                 if force:
@@ -1053,19 +1055,17 @@ class RDUBManager(RDUBManagerPort):
         data upload boxes, keyed by the box ID.
 
         If `box_ids` is given, only the boxes among them are counted, else all of them.
-        Only the states that count toward a box's `file_count` are included, so each
-        box's counts add up to its `file_count`. Boxes without such file uploads and
-        states without file uploads are absent from the result. Archived boxes are
-        absent too: archiving a box archives all its files, so their counts follow
-        from the `file_count` and are not worth asking the file box service for.
+        All states are included, also `init`, `failed` and `cancelled`, which do not
+        count toward a box's `file_count`. Boxes without file uploads and states
+        without file uploads are absent from the result. Archived boxes are absent
+        too: archiving a box archives all its files, so their counts follow from the
+        `file_count`, and nobody can upload again what failed or was deleted.
 
         Raises:
             OperationError: If there's a problem querying the file box service.
         """
-        filter_: dict[str, Any] = {
-            "state": {"$in": ["open", "locked"]},
-            "file_count": {"$gt": 0},
-        }
+        # A box with a file_count of 0 may still hold failed or deleted file uploads
+        filter_: dict[str, Any] = {"state": {"$in": ["open", "locked"]}}
         if box_ids is not None:
             filter_["id"] = {"$in": list(box_ids)}
         box_ids_by_file_upload_box_id = {

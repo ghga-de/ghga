@@ -20,6 +20,7 @@ from contextlib import asynccontextmanager, nullcontext
 
 from fastapi import FastAPI
 
+from ghga_service_commons.metrics import refresh_gauge
 from ghga_service_commons.utils.multinode_storage import S3ObjectStorages
 from hexkit.providers.akafka import KafkaEventPublisher, KafkaEventSubscriber
 from hexkit.providers.mongodb import ConfiguredMongoClient, MongoDbDaoFactory
@@ -32,6 +33,7 @@ from ucs.adapters.inbound.fastapi_.http_authorization import (
 )
 from ucs.adapters.outbound.box_stats import MongoDbBoxStatsAggregator
 from ucs.adapters.outbound.dao import UploadDaoPublisherFactory, get_upload_activity_dao
+from ucs.adapters.outbound.metrics import file_upload_counter
 from ucs.adapters.outbound.s3 import S3Client
 from ucs.config import Config
 from ucs.constants import FILE_UPLOADS_COLLECTION
@@ -126,6 +128,21 @@ async def prepare_rest_app(
 
 
 @asynccontextmanager
+async def report_file_uploads(*, config: Config) -> AsyncGenerator[None]:
+    """Report the FileUploads per state as the gauge `ucs.file_uploads`."""
+    async with (
+        file_upload_counter(config=config) as count,
+        refresh_gauge(
+            name="ucs.file_uploads",
+            description="FileUploads stored by the upload controller.",
+            unit="{file}",
+            read=count,
+        ),
+    ):
+        yield
+
+
+@asynccontextmanager
 async def prepare_event_subscriber(
     *,
     config: Config,
@@ -144,6 +161,9 @@ async def prepare_event_subscriber(
         )
 
         async with (
+            report_file_uploads(config=config)
+            if config.enable_opentelemetry and config.enable_otel_metrics
+            else nullcontext(),
             KafkaEventPublisher.construct(config=config) as dlq_publisher,
             KafkaEventSubscriber.construct(
                 config=config,

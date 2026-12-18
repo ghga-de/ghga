@@ -21,12 +21,14 @@ from collections.abc import AsyncIterator, Mapping
 from contextlib import suppress
 from datetime import timedelta
 from operator import attrgetter
-from typing import Any
-from uuid import UUID, uuid4
+from typing import Any, NamedTuple
+from uuid import UUID, uuid4, uuid5
 
 import pytest
+import pytest_asyncio
 from pydantic import UUID4
 
+from ars.core.contact_emails import ContactEmailConfig, ContactEmailRegistry
 from ars.core.models import (
     AccessGrant,
     AccessRequest,
@@ -35,16 +37,22 @@ from ars.core.models import (
     AccessRequestStatus,
     BaseAccessGrant,
     Dataset,
+    IvaBasicData,
+    PendingContactEmailCode,
+    SentContactEmailCode,
     VerificationSmsData,
+    VerifiedContactEmail,
 )
 from ars.core.repository import AccessRequestConfig, AccessRequestRepository
 from ars.ports.outbound.access_grants import AccessGrantsPort
+from ars.ports.outbound.contact_email_codes import ContactEmailCodeNotifierPort
 from ars.ports.outbound.daos import (
     AccessRequestDaoPort,
     DatasetDaoPort,
     ResourceNotFoundError,
 )
 from ars.ports.outbound.sms import SmsNotifierPort
+from ghga_event_schemas.pydantic_ import IvaType
 from ghga_service_commons.auth.ghga import AcademicTitle, AuthContext
 from ghga_service_commons.utils.utc_dates import UTCDatetime, utc_datetime
 from hexkit.custom_types import ID
@@ -52,9 +60,11 @@ from hexkit.protocols.dao import (
     PreconditionFailedError,
     ResourceAlreadyExistsError,
 )
+from hexkit.providers.testing.dao import BaseInMemDao, new_mock_dao_class
 from hexkit.utils import now_utc_ms_prec
 
 from .fixtures.datasets import DATASET
+from .fixtures.forms import FULL_FORM, MINIMAL_FORM
 
 pytestmark = pytest.mark.asyncio()
 
@@ -309,6 +319,11 @@ class DatasetDaoDummy(DatasetDaoPort):  # pyright: ignore
         del self._datasets[id_]
 
 
+def iva_value(iva_id: UUID4) -> str:
+    """Get the value of the phone IVA that the dummy reports for an IVA ID."""
+    return f"+49 {iva_id.int % 10**9}"
+
+
 class AccessGrantsDummy(AccessGrantsPort):
     """Dummy adapter for granting download access."""
 
@@ -318,14 +333,26 @@ class AccessGrantsDummy(AccessGrantsPort):
     simulate_error: bool
     revoke_calls: int
     revoke_failures: int
+    foreign_ivas: set[UUID4]
+    iva_error: Exception | None
 
     def reset(self) -> None:
         """Reset the recorded grant."""
         self.last_grant = "nothing granted so far"
         self.last_grant_id = self.last_revoked_id = None
         self.simulate_error = False
+        self.foreign_ivas = set()
+        self.iva_error = None
         self.revoke_calls = self.revoke_failures = 0
         self.revoke_error: Exception = self.AccessGrantsError("Service not available")
+
+    async def get_iva(self, user_id: UUID4, iva_id: UUID4) -> IvaBasicData:
+        """Get an IVA, which belongs to the user unless it was marked foreign."""
+        if self.iva_error:
+            raise self.iva_error
+        if iva_id in self.foreign_ivas:
+            raise self.IvaNotFoundError
+        return IvaBasicData(type=IvaType.PHONE, value=iva_value(iva_id))
 
     async def grant_download_access(
         self,
@@ -404,24 +431,110 @@ class SmsNotifierDummy(SmsNotifierPort):
         """Forget the sent messages."""
         self.sent = []
 
-    async def send_sms(self, *, phone: str, text: str, key: str) -> None:
+    async def send_sms(
+        self, *, phone: str, text: str, key: str, contains_code: bool = False
+    ) -> None:
         """Record the message instead of sending it."""
+        assert contains_code, "a verification SMS always carries a code"
         self.sent.append((phone, text, key))
 
+
+class ContactEmailCodeNotifierDummy(ContactEmailCodeNotifierPort):
+    """Dummy notifier that records the sent codes."""
+
+    sent: list[tuple[UUID4, str, str]]
+
+    def __init__(self):
+        self.sent = []
+
+    async def send_code(self, *, user_id: UUID4, email: str, code: str) -> None:
+        """Record the code instead of sending it."""
+        self.sent.append((user_id, email, code))
+
+
+InMemVerifiedContactEmailDao = new_mock_dao_class(
+    dto_model=VerifiedContactEmail, id_field="id"
+)
+InMemPendingContactEmailCodeDao = new_mock_dao_class(
+    dto_model=PendingContactEmailCode, id_field="id"
+)
+InMemSentContactEmailCodeDao = new_mock_dao_class(
+    dto_model=SentContactEmailCode, id_field="id"
+)
+
+
+class ContactEmailRegistryWithMocks(NamedTuple):
+    """A contact e-mail registry with in-memory DAOs and a dummy notifier."""
+
+    registry: ContactEmailRegistry
+    verified_email_dao: BaseInMemDao[VerifiedContactEmail]
+    pending_code_dao: BaseInMemDao[PendingContactEmailCode]
+    sent_code_dao: BaseInMemDao[SentContactEmailCode]
+    code_notifier: ContactEmailCodeNotifierDummy
+
+
+def new_contact_email_registry(
+    config: ContactEmailConfig | None = None,
+) -> ContactEmailRegistryWithMocks:
+    """Create a contact e-mail registry with in-memory DAOs and a dummy notifier."""
+    verified_email_dao = InMemVerifiedContactEmailDao()
+    pending_code_dao = InMemPendingContactEmailCodeDao()
+    sent_code_dao = InMemSentContactEmailCodeDao()
+    code_notifier = ContactEmailCodeNotifierDummy()
+    registry = ContactEmailRegistry(
+        config=config or ContactEmailConfig(),
+        verified_email_dao=verified_email_dao,
+        pending_code_dao=pending_code_dao,
+        sent_code_dao=sent_code_dao,
+        code_notifier=code_notifier,
+    )
+    return ContactEmailRegistryWithMocks(
+        registry=registry,
+        verified_email_dao=verified_email_dao,
+        pending_code_dao=pending_code_dao,
+        sent_code_dao=sent_code_dao,
+        code_notifier=code_notifier,
+    )
+
+
+def verified_contact_email(
+    user_id: UUID, email: str, verified_at: UTCDatetime
+) -> VerifiedContactEmail:
+    """Build the record of a verified contact e-mail address as the registry does."""
+    email = email.lower()
+    return VerifiedContactEmail(
+        id=uuid5(user_id, email),
+        user_id=user_id,
+        email=email,
+        verified_at=verified_at,
+        purge_at=verified_at + timedelta(days=1000),
+    )
+
+
+# John Doe verified the contact e-mail address of his requests 100 days ago
+JOHNS_CONTACT_EMAIL = "me@john-doe.name"
+JOHNS_CONTACT_EMAIL_VERIFIED_AT = IAT - timedelta(days=100)
 
 access_request_dao = AccessRequestDaoDummy()  # type: ignore
 dataset_dao = DatasetDaoDummy()  # type: ignore
 access_grants = AccessGrantsDummy()
 sms_notifier = SmsNotifierDummy()
+contact_emails = new_contact_email_registry()
 
 
-@pytest.fixture(autouse=True)
-def reset():
+@pytest_asyncio.fixture(autouse=True)
+async def reset():
     """Reset dummy components before each test."""
     access_request_dao.reset()
     dataset_dao.reset()
     access_grants.reset()
     sms_notifier.reset()
+    contact_emails.verified_email_dao.resources.clear()
+    await contact_emails.verified_email_dao.insert(
+        verified_contact_email(
+            ID_OF_JOHN_DOE, JOHNS_CONTACT_EMAIL, JOHNS_CONTACT_EMAIL_VERIFIED_AT
+        )
+    )
 
 
 repository = AccessRequestRepository(
@@ -430,6 +543,7 @@ repository = AccessRequestRepository(
     dataset_dao=dataset_dao,
     access_grants=access_grants,
     sms_notifier=sms_notifier,
+    contact_emails=contact_emails.registry,
 )
 repository._revoke_interval = 0
 
@@ -462,56 +576,15 @@ async def test_can_create_request():
     access_ends = access_starts + ONE_YEAR
     creation_data = AccessRequestCreationData(
         user_id=ID_OF_JOHN_DOE,
-        dataset_id="DS001",
-        email="me@john-doe.name",
-        request_text="Can I access some dataset?",
-        access_starts=access_starts,
-        access_ends=access_ends,
-    )
-    creation_date = now_utc_ms_prec()
-
-    # Seed dataset so `repository.create` doesn't fail when it retrieves the dataset
-    await repository.register_dataset(
-        Dataset(
-            id="DS001",
-            title="A Great Dataset",
-            description="This is a good dataset",
-            dac_alias="Some DAC",
-            dac_email="dac@org.dev",
-        )
-    )
-    request = await repository.create(creation_data, auth_context=auth_context_doe)
-
-    assert request.user_id == ID_OF_JOHN_DOE
-    assert request.iva_id is None
-    assert request.dataset_id == "DS001"
-    assert request.email == "me@john-doe.name"
-    assert request.request_text == "Can I access some dataset?"
-    assert request.access_starts == request.request_created
-    assert request.access_ends == creation_data.access_ends
-    assert request.full_user_name == "Dr. John Doe"
-    assert request.status == AccessRequestStatus.PENDING
-    assert 0 <= (request.request_created - creation_date).seconds < 5
-    assert request.status_changed is None
-    assert request.changed_by is None
-
-    assert access_request_dao.last_upsert == request
-    assert access_grants.last_grant == "nothing granted so far"
-
-
-async def test_can_create_request_with_an_iva():
-    """Test that users can create an access request already specifying an IVA"""
-    access_starts = now_utc_ms_prec()
-    access_ends = access_starts + ONE_YEAR
-    creation_data = AccessRequestCreationData(
-        user_id=ID_OF_JOHN_DOE,
         iva_id=SOME_IVA_ID,
         dataset_id="DS001",
         email="me@john-doe.name",
         request_text="Can I access some dataset?",
         access_starts=access_starts,
         access_ends=access_ends,
+        form=MINIMAL_FORM,
     )
+    creation_date = now_utc_ms_prec()
 
     # Seed dataset so `repository.create` doesn't fail when it retrieves the dataset
     await repository.register_dataset(
@@ -527,9 +600,199 @@ async def test_can_create_request_with_an_iva():
 
     assert request.user_id == ID_OF_JOHN_DOE
     assert request.iva_id == SOME_IVA_ID
+    assert request.iva_type == IvaType.PHONE
+    assert request.iva_value == iva_value(SOME_IVA_ID)
     assert request.dataset_id == "DS001"
+    assert request.email == "me@john-doe.name"
+    assert request.request_text == "Can I access some dataset?"
+    assert request.access_starts == request.request_created
+    assert request.access_ends == creation_data.access_ends
+    assert request.full_user_name == "Dr. John Doe"
+    assert request.status == AccessRequestStatus.PENDING
+    assert 0 <= (request.request_created - creation_date).seconds < 5
+    assert request.status_changed is None
+    assert request.changed_by is None
+    assert request.contact_email_verified_at == JOHNS_CONTACT_EMAIL_VERIFIED_AT
 
     assert access_request_dao.last_upsert == request
+    assert access_grants.last_grant == "nothing granted so far"
+
+
+async def test_creation_logs_no_form_answers(caplog: pytest.LogCaptureFixture):
+    """Creating a request logs its ID and dataset, but none of the form answers."""
+    access_starts = now_utc_ms_prec()
+    creation_data = AccessRequestCreationData(
+        user_id=ID_OF_JOHN_DOE,
+        iva_id=uuid4(),
+        dataset_id="DS001",
+        email="me@john-doe.name",
+        request_text="Can I access some dataset?",
+        access_starts=access_starts,
+        access_ends=access_starts + ONE_YEAR,
+        form=FULL_FORM,
+    )
+    await repository.register_dataset(
+        Dataset(
+            id="DS001",
+            title="A Great Dataset",
+            description="This is a good dataset",
+            dac_alias="Some DAC",
+            dac_email="dac@org.dev",
+        )
+    )
+    caplog.set_level("DEBUG")
+    request = await repository.create(creation_data, auth_context=auth_context_doe)
+
+    created = [r for r in caplog.records if r.getMessage() == "Access request created"]
+    assert len(created) == 1
+    assert created[0].access_request_id == request.id  # type: ignore[attr-defined]
+    assert created[0].dataset_id == "DS001"  # type: ignore[attr-defined]
+    logged = " ".join(
+        f"{record.getMessage()} {vars(record)}" for record in caplog.records
+    )
+    for answer in ("Erika Example", "erika.example@uni-example.de", "dpo@"):
+        assert answer not in logged
+
+
+async def _create_with_iva_of_john(iva_id: UUID4) -> AccessRequest:
+    """Create a request of John Doe for DS001 that names the given IVA."""
+    access_starts = now_utc_ms_prec()
+    creation_data = AccessRequestCreationData(
+        user_id=ID_OF_JOHN_DOE,
+        iva_id=iva_id,
+        dataset_id="DS001",
+        email="me@john-doe.name",
+        access_starts=access_starts,
+        access_ends=access_starts + ONE_YEAR,
+        form=MINIMAL_FORM,
+    )
+    await repository.register_dataset(
+        Dataset(
+            id="DS001",
+            title="A Great Dataset",
+            description="This is a good dataset",
+            dac_alias="Some DAC",
+            dac_email="dac@org.dev",
+        )
+    )
+    return await repository.create(creation_data, auth_context=auth_context_doe)
+
+
+async def _create_with_contact_email_of_john(email: str) -> AccessRequest:
+    """Create a request of John Doe for DS001 with the given contact e-mail."""
+    access_starts = now_utc_ms_prec()
+    creation_data = AccessRequestCreationData(
+        user_id=ID_OF_JOHN_DOE,
+        iva_id=SOME_IVA_ID,
+        dataset_id="DS001",
+        email=email,
+        access_starts=access_starts,
+        access_ends=access_starts + ONE_YEAR,
+        form=MINIMAL_FORM,
+    )
+    await repository.register_dataset(
+        Dataset(
+            id="DS001",
+            title="A Great Dataset",
+            description="This is a good dataset",
+            dac_alias="Some DAC",
+            dac_email="dac@org.dev",
+        )
+    )
+    return await repository.create(creation_data, auth_context=auth_context_doe)
+
+
+@pytest.mark.parametrize("email", ["john@home.org", "JOHN@Home.ORG"])
+async def test_create_request_with_the_ls_login_email(email: str):
+    """A request whose contact e-mail is the LS Login e-mail, in any case, needs
+    no verification and gets no verification date.
+    """
+    request = await _create_with_contact_email_of_john(email)
+
+    # the address is stored as entered, except for its domain
+    assert request.email.lower() == email.lower()
+    assert request.contact_email_verified_at is None
+    assert request.contact_email_is_login_email
+    assert access_request_dao.last_upsert == request
+
+
+async def test_create_request_with_a_verified_email_in_another_case():
+    """A verified contact e-mail is recognized in any letter case."""
+    request = await _create_with_contact_email_of_john("ME@John-Doe.Name")
+
+    assert request.email == "ME@john-doe.name"
+    assert request.contact_email_verified_at == JOHNS_CONTACT_EMAIL_VERIFIED_AT
+    assert not request.contact_email_is_login_email
+
+
+async def test_create_request_with_an_email_that_is_about_to_expire():
+    """A verification that has not expired yet counts, however close its end is."""
+    verified_at = now_utc_ms_prec() - timedelta(days=365) + timedelta(minutes=1)
+    await contact_emails.verified_email_dao.upsert(
+        verified_contact_email(ID_OF_JOHN_DOE, JOHNS_CONTACT_EMAIL, verified_at)
+    )
+
+    request = await _create_with_contact_email_of_john(JOHNS_CONTACT_EMAIL)
+
+    assert request.contact_email_verified_at == verified_at
+
+
+@pytest.mark.parametrize(
+    "email, verified_by, days_ago",
+    [
+        ("unknown@john-doe.name", None, 0),  # never verified
+        (JOHNS_CONTACT_EMAIL, ID_OF_JOHN_DOE, 365),  # verification expired
+        ("me@jane-roe.name", ID_OF_JANE_ROE, 1),  # verified by somebody else
+    ],
+)
+async def test_cannot_create_request_with_an_unverified_email(
+    email: str, verified_by: UUID | None, days_ago: int
+):
+    """A contact e-mail that is neither the LS Login e-mail nor verified by the
+    requester, with a verification that has not expired, is rejected.
+    """
+    if verified_by:
+        await contact_emails.verified_email_dao.upsert(
+            verified_contact_email(
+                verified_by, email, now_utc_ms_prec() - timedelta(days=days_ago)
+            )
+        )
+    last_upsert = access_request_dao.last_upsert
+
+    with pytest.raises(
+        repository.AccessRequestEmailNotVerified,
+        match="The contact e-mail address is not verified",
+    ):
+        await _create_with_contact_email_of_john(email)
+
+    assert access_request_dao.last_upsert is last_upsert
+
+
+async def test_cannot_create_request_with_an_iva_of_somebody_else():
+    """Test that a request naming an IVA that is not the requester's is rejected."""
+    access_grants.foreign_ivas.add(SOME_IVA_ID)
+    last_upsert = access_request_dao.last_upsert
+
+    with pytest.raises(
+        repository.AccessRequestInvalidIva,
+        match="The IVA does not belong to the requester",
+    ):
+        await _create_with_iva_of_john(SOME_IVA_ID)
+
+    assert access_request_dao.last_upsert is last_upsert
+
+
+async def test_cannot_create_request_when_the_iva_cannot_be_looked_up():
+    """Test that no request is stored when the IVA cannot be checked."""
+    access_grants.iva_error = access_grants.AccessGrantsError("Service not available")
+    last_upsert = access_request_dao.last_upsert
+
+    with pytest.raises(
+        repository.AccessRequestServerError, match="Could not look up the IVA"
+    ):
+        await _create_with_iva_of_john(SOME_IVA_ID)
+
+    assert access_request_dao.last_upsert is last_upsert
 
 
 async def test_cannot_create_request_for_somebody_else():
@@ -538,11 +801,13 @@ async def test_cannot_create_request_for_somebody_else():
     access_ends = access_starts + ONE_YEAR
     creation_data = AccessRequestCreationData(
         user_id=uuid4(),
+        iva_id=SOME_IVA_ID,
         dataset_id="DS001",
         email="me@john-doe.name",
         request_text="Can I access some dataset?",
         access_starts=access_starts,
         access_ends=access_ends,
+        form=MINIMAL_FORM,
     )
     with pytest.raises(repository.AccessRequestError, match="Not authorized"):
         await repository.create(creation_data, auth_context=auth_context_doe)
@@ -555,11 +820,13 @@ async def test_silently_correct_request_that_is_too_early():
     access_ends = access_starts + 1.5 * ONE_YEAR
     creation_data = AccessRequestCreationData(
         user_id=ID_OF_JOHN_DOE,
+        iva_id=SOME_IVA_ID,
         dataset_id="DS001",
         email="me@john-doe.name",
         request_text="Can I access some dataset?",
         access_starts=access_starts,
         access_ends=access_ends,
+        form=MINIMAL_FORM,
     )
 
     # Seed dataset so `repository.create` doesn't fail when it retrieves the dataset
@@ -587,11 +854,13 @@ async def test_cannot_create_request_too_much_in_advance():
     access_ends = access_starts + ONE_YEAR
     creation_data = AccessRequestCreationData(
         user_id=ID_OF_JOHN_DOE,
+        iva_id=SOME_IVA_ID,
         dataset_id="DS001",
         email="me@john-doe.name",
         request_text="Can I access some dataset?",
         access_starts=access_starts,
         access_ends=access_ends,
+        form=MINIMAL_FORM,
     )
 
     with pytest.raises(
@@ -608,11 +877,13 @@ async def test_cannot_create_request_too_short():
     access_ends = access_starts + timedelta(days=29)
     creation_data = AccessRequestCreationData(
         user_id=ID_OF_JOHN_DOE,
+        iva_id=SOME_IVA_ID,
         dataset_id="DS001",
         email="me@john-doe.name",
         request_text="Can I access some dataset?",
         access_starts=access_starts,
         access_ends=access_ends,
+        form=MINIMAL_FORM,
     )
 
     with pytest.raises(
@@ -629,11 +900,13 @@ async def test_cannot_create_request_too_long():
     access_ends = access_starts + 2.5 * ONE_YEAR
     creation_data = AccessRequestCreationData(
         user_id=ID_OF_JOHN_DOE,
+        iva_id=SOME_IVA_ID,
         dataset_id="DS001",
         email="me@john-doe.name",
         request_text="Can I access some dataset?",
         access_starts=access_starts,
         access_ends=access_ends,
+        form=MINIMAL_FORM,
     )
 
     with pytest.raises(
@@ -650,11 +923,13 @@ async def test_cannot_create_request_nonexistent_dataset():
     access_ends = access_starts + ONE_YEAR
     creation_data = AccessRequestCreationData(
         user_id=ID_OF_JOHN_DOE,
+        iva_id=SOME_IVA_ID,
         dataset_id="DS404",
         email="me@john-doe.name",
         request_text="Can I access some dataset?",
         access_starts=access_starts,
         access_ends=access_ends,
+        form=MINIMAL_FORM,
     )
 
     with pytest.raises(repository.DatasetNotFoundError):
@@ -820,6 +1095,8 @@ async def test_set_status_to_allowed():
     original_request = await access_request_dao.get_by_id(REQUEST_IDS[3])
     original_dict = original_request.model_dump()
     assert original_dict.pop("iva_id") is None
+    assert original_dict.pop("iva_type") is None
+    assert original_dict.pop("iva_value") is None
     assert original_dict.pop("status") == AccessRequestStatus.PENDING
     assert original_dict.pop("status_changed") is None
     assert original_dict.pop("changed_by") is None
@@ -838,6 +1115,8 @@ async def test_set_status_to_allowed():
     changed_dict = changed_request.model_dump()
     assert changed_dict.pop("status") == AccessRequestStatus.ALLOWED
     assert changed_dict.pop("iva_id") == some_iva
+    assert changed_dict.pop("iva_type") == IvaType.PHONE
+    assert changed_dict.pop("iva_value") == iva_value(some_iva)
     status_changed = changed_dict.pop("status_changed")
     assert status_changed is not None
     assert 0 <= (now_utc_ms_prec() - status_changed).seconds < 5
@@ -857,6 +1136,8 @@ async def test_set_status_to_allowed_and_modify_duration():
     original_request = await access_request_dao.get_by_id(REQUEST_IDS[3])
     original_dict = original_request.model_dump()
     assert original_dict.pop("iva_id") is None
+    assert original_dict.pop("iva_type") is None
+    assert original_dict.pop("iva_value") is None
     assert original_dict.pop("status") == AccessRequestStatus.PENDING
     assert original_dict.pop("status_changed") is None
     assert original_dict.pop("changed_by") is None
@@ -880,6 +1161,8 @@ async def test_set_status_to_allowed_and_modify_duration():
     changed_dict = changed_request.model_dump()
     assert changed_dict.pop("status") == AccessRequestStatus.ALLOWED
     assert changed_dict.pop("iva_id") == some_iva
+    assert changed_dict.pop("iva_type") == IvaType.PHONE
+    assert changed_dict.pop("iva_value") == iva_value(some_iva)
     access_starts = changed_dict.pop("access_starts")
     assert access_starts == IAT + timedelta(days=60)
     access_ends = changed_dict.pop("access_ends")
@@ -934,6 +1217,8 @@ async def test_set_status_to_allowed_overriding_iva():
     original_request = await access_request_dao.get_by_id(REQUEST_IDS[5])
     original_dict = original_request.model_dump()
     assert original_dict.pop("iva_id") == IVA_OF_JOHN
+    assert original_dict.pop("iva_type") is None
+    assert original_dict.pop("iva_value") is None
     assert original_dict.pop("status") == AccessRequestStatus.PENDING
     assert original_dict.pop("status_changed") is None
     assert original_dict.pop("changed_by") is None
@@ -951,6 +1236,8 @@ async def test_set_status_to_allowed_overriding_iva():
     assert changed_request is not None
     changed_dict = changed_request.model_dump()
     assert changed_dict.pop("iva_id") == some_other_iva
+    assert changed_dict.pop("iva_type") == IvaType.PHONE
+    assert changed_dict.pop("iva_value") == iva_value(some_other_iva)
     assert changed_dict.pop("status") == AccessRequestStatus.ALLOWED
     status_changed = changed_dict.pop("status_changed")
     assert status_changed is not None
@@ -966,11 +1253,33 @@ async def test_set_status_to_allowed_overriding_iva():
     )
 
 
+async def test_cannot_set_an_iva_of_somebody_else():
+    """Test that a data steward cannot set an IVA that is not the requester's."""
+    some_other_iva = uuid4()
+    access_grants.foreign_ivas.add(some_other_iva)
+
+    with pytest.raises(repository.AccessRequestInvalidIva):
+        await repository.update(
+            REQUEST_IDS[5],
+            patch_data=AccessRequestPatchData(
+                iva_id=some_other_iva, status=AccessRequestStatus.ALLOWED
+            ),
+            auth_context=auth_context_steward,
+        )
+
+    assert access_grants.last_grant == "nothing granted so far"
+    request = await access_request_dao.get_by_id(REQUEST_IDS[5])
+    assert request.iva_id == IVA_OF_JOHN
+    assert request.status == AccessRequestStatus.PENDING
+
+
 async def test_set_status_to_allowed_without_iva():
     """Test setting the status of a request from pending to allowed without any IVA."""
     original_request = await access_request_dao.get_by_id(REQUEST_IDS[3])
     original_dict = original_request.model_dump()
     assert original_dict.pop("iva_id") is None
+    assert original_dict.pop("iva_type") is None
+    assert original_dict.pop("iva_value") is None
     assert original_dict.pop("status") == AccessRequestStatus.PENDING
     assert original_dict.pop("status_changed") is None
     assert original_dict.pop("changed_by") is None

@@ -39,6 +39,8 @@ class UploadControllerPort(ABC):
     class IncompleteOrFailedError(UploadError):
         """Raised when trying to lock or archive a FileUploadBox for which at least
         one FileUpload is still in progress or is in the 'failed_interrogation' state.
+        Locking is also refused if an upload failed or was deleted and the file was
+        not uploaded again; only then is `not_uploaded` filled.
         When locking, the `force` flag overrides this error.
         """
 
@@ -48,13 +50,15 @@ class UploadControllerPort(ABC):
             box_id: UUID4,
             incomplete_uploads: list[tuple[UUID4, str]],
             need_attention: list[tuple[UUID4, str]],
+            not_uploaded: list[tuple[UUID4, str]] | None = None,
         ):
             self.box_id = box_id
             self.incomplete_uploads = incomplete_uploads
             self.need_attention = need_attention
+            self.not_uploaded = not_uploaded or []
             msg = (
                 f"Cannot lock or archive box {box_id} because some files are"
-                + " still being uploaded or need attention."
+                + " still being uploaded, need attention or were not uploaded."
             )
             super().__init__(msg)
 
@@ -309,13 +313,15 @@ class UploadControllerPort(ABC):
         ...
 
     @abstractmethod
-    async def get_part_upload_url(self, *, file_id: UUID4, part_no: int) -> str:
+    async def get_part_upload_url(
+        self, *, box_id: UUID4, file_id: UUID4, part_no: int
+    ) -> str:
         """
         Create and return a pre-signed URL to upload the bytes for the file part with
         the given number of the upload with the given file ID.
 
         Raises:
-        - `FileUploadNotFound` if the FileUpload is not found.
+        - `FileUploadNotFound` if the FileUpload is not found or belongs to another box.
         - `UnknownStorageAliasError` if the storage alias is not known.
         - `UploadSessionNotFoundError` if the upload session can't be found.
         - `BucketMissingError` if the configured bucket does not exist in S3.
@@ -351,7 +357,7 @@ class UploadControllerPort(ABC):
         will be removed from the S3 inbox bucket.
 
         Raises:
-        - `FileUploadNotFound` if the FileUpload isn't found.
+        - `FileUploadNotFound` if the FileUpload isn't found or belongs to another box.
         - `FileUploadStateError` if the FileUpload is in a cancelled, failed, or
           failed_interrogation state.
         - `BoxNotFoundError` if the FileUploadBox isn't found.
@@ -378,7 +384,7 @@ class UploadControllerPort(ABC):
         Raises:
         - `BoxNotFoundError` if the FileUploadBox isn't found.
         - `BoxStateError` if the box exists but is archived.
-        - `FileUploadNotFound` if the FileUpload isn't found.
+        - `FileUploadNotFound` if the FileUpload isn't found or belongs to another box.
         - `FileUploadStateError` if the FileUpload isn't in the `failed_interrogation` state.
         - `S3ObjectMissingError` if the object is unexpectedly missing from the inbox
           bucket.
@@ -409,7 +415,8 @@ class UploadControllerPort(ABC):
         Raises:
         - `BoxNotFoundError` if the box does not exist.
         - `BoxStateError` if `require_unlocked` is True and the box isn't open.
-        - `FileUploadNotFound` if the FileUpload does not exist.
+        - `FileUploadNotFound` if the FileUpload does not exist or belongs to another
+          box.
         - `UnknownStorageAliasError` if the storage alias is not known.
         - `UploadAbortError` if there's an error instructing S3 to abort the upload.
         - `BucketMissingError` if the configured bucket does not exist in S3.
@@ -488,7 +495,7 @@ class UploadControllerPort(ABC):
         - `BoxNotFoundError` if the FileUploadBox isn't found in the DB.
         - `BoxVersionError` if the supplied version doesn't match the current version.
         - `IncompleteOrFailedError` if force=False and there are files still uploading
-          or that failed interrogation.
+          or that failed interrogation, or uploads that failed or were deleted.
         - `BoxStatsCalcError` if there's a problem calculating box size and file count,
           or if the database can't be updated due to a race condition.
         """
@@ -558,9 +565,9 @@ class UploadControllerPort(ABC):
         """Return the number of FileUploads per state for each of the given
         FileUploadBoxes.
 
-        Only the states that count toward a box's `file_count` are included, so each
-        box's counts add up to its `file_count`. Boxes without such FileUploads are
-        absent from the result, as are states without FileUploads.
+        All states are included, also `init`, `failed` and `cancelled`, which do not
+        count toward a box's `file_count`. Boxes without FileUploads are absent from
+        the result, as are states without FileUploads.
         """
         ...
 
