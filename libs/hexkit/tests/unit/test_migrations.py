@@ -26,6 +26,7 @@ from hexkit.providers.mongodb.migrations import (
     MigrationDefinition,
     MigrationManager,
     Reversible,
+    lowest_target_version,
     validate_doc,
 )
 from hexkit.providers.mongodb.migrations.helpers import (
@@ -133,6 +134,24 @@ def test_fetch_migration_cls():
     # Just to be thorough
     with pytest.raises(NotImplementedError):
         mm._fetch_migration_cls(4)
+
+
+def test_lowest_target_version():
+    """The lowest target version is the highest version that can't be unapplied."""
+
+    class ReversibleMigration(MigrationDefinition, Reversible):
+        """Reversible Dummy"""
+
+        version = 3
+        apply = AsyncMock()
+        unapply = AsyncMock()
+
+    # Without an irreversible migration, the DB can go down to version 1
+    assert lowest_target_version({}) == 1
+    assert lowest_target_version({3: ReversibleMigration}) == 1
+
+    # The irreversible V2 keeps the DB at version 2, even with a reversible V3
+    assert lowest_target_version({2: DummyMigration, 3: ReversibleMigration}) == 2
 
 
 def test_validate_doc():

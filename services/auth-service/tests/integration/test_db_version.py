@@ -14,9 +14,12 @@
 # limitations under the License.
 
 
-"""Test that the CLI runs a command only on a database at `DB_VERSION`."""
+"""Test that the CLI runs a command only on a database at `DB_VERSION`, and that
+`migrate-db` migrates down to a target version.
+"""
 
 import pytest
+import typer
 from typer.main import get_group
 from typer.testing import CliRunner
 
@@ -24,7 +27,11 @@ from auth_service import config as config_module
 from auth_service import main
 from auth_service.cli import cli
 from auth_service.config import Config
-from hexkit.providers.mongodb.migrations import DbVersionMismatchError
+from auth_service.main import DB_VERSION, MIN_TARGET_DB_VERSION
+from hexkit.providers.mongodb.migrations import (
+    DbDowngradedError,
+    DbVersionMismatchError,
+)
 from hexkit.providers.mongodb.testutils import MongoDbFixture
 
 # `migrate-db` alone runs on any version, since setting the version is its job
@@ -75,3 +82,67 @@ def test_command_runs_after_migrate_db(command: str, monkeypatch: pytest.MonkeyP
     result = CliRunner().invoke(cli, [command])
     assert result.exit_code == 0, result.output
     assert calls == [command]
+
+
+@pytest.mark.parametrize(
+    "target_db_version", [MIN_TARGET_DB_VERSION - 1, DB_VERSION + 1]
+)
+def test_migrate_db_refuses_target_out_of_range(
+    target_db_version: int, monkeypatch: pytest.MonkeyPatch
+):
+    """`migrate-db` refuses a target version below `MIN_TARGET_DB_VERSION` or above
+    `DB_VERSION`.
+    """
+    migrate_calls: list[int] = []
+
+    async def record_migrate_db(*, target_version: int) -> None:
+        migrate_calls.append(target_version)
+
+    monkeypatch.setattr(main, "migrate_db", record_migrate_db)
+
+    # Outside standalone mode, the CLI raises the usage error instead of printing it
+    result = CliRunner().invoke(
+        cli,
+        ["migrate-db", f"--target-db-version={target_db_version}"],
+        standalone_mode=False,
+    )
+    assert isinstance(result.exception, typer.BadParameter), result.output
+    assert result.exception.param_hint == "'--target-db-version'"
+    assert not migrate_calls
+
+
+def test_migrate_db_down_and_back_up(monkeypatch: pytest.MonkeyPatch):
+    """`migrate-db --target-db-version` migrates the database down, and the newer
+    release migrates it back up once the release at the lower version has started.
+    """
+    # Migrate to DB_VERSION, then down to 1
+    result = CliRunner().invoke(cli, ["migrate-db"])
+    assert result.exit_code == 0, result.output
+    result = CliRunner().invoke(cli, ["migrate-db", "--target-db-version=1"])
+    assert result.exit_code == 0, result.output
+
+    # Every other command refuses to start
+    for command in COMMANDS:
+        calls = stub_command(command, monkeypatch)
+        result = CliRunner().invoke(cli, [command])
+        assert isinstance(result.exception, DbVersionMismatchError)
+        assert not calls
+
+    # The newer release refuses to migrate back up while the downgrade flag is set
+    result = CliRunner().invoke(cli, ["migrate-db"])
+    assert isinstance(result.exception, DbDowngradedError)
+
+    # The release at version 1 starts, which clears the flag
+    with monkeypatch.context() as old_release:
+        old_release.setattr(main, "MIGRATION_MAP", {})
+        result = CliRunner().invoke(cli, ["migrate-db", "--target-db-version=1"])
+    assert result.exit_code == 0, result.output
+
+    # The newer release migrates back up, and the other commands start again
+    result = CliRunner().invoke(cli, ["migrate-db"])
+    assert result.exit_code == 0, result.output
+    for command in COMMANDS:
+        calls = stub_command(command, monkeypatch)
+        result = CliRunner().invoke(cli, [command])
+        assert result.exit_code == 0, result.output
+        assert calls == [command]

@@ -59,6 +59,23 @@ def duration_in_ms(duration: float) -> int:
     return int(duration * 1000)
 
 
+def lowest_target_version(migration_map: MigrationMap) -> int:
+    """Get the lowest database version that the migrations in the map can go down to.
+
+    A migration that doesn't subclass `Reversible` can't be unapplied, so the database
+    can't go below its version. If every migration is reversible, the database can go
+    down to version 1.
+    """
+    return max(
+        (
+            version
+            for version, migration_cls in migration_map.items()
+            if not issubclass(migration_cls, Reversible)
+        ),
+        default=1,
+    )
+
+
 class MigrationStepError(RuntimeError):
     """Raised when a specific migration step fails, e.g. migrating from v4 to v5"""
 
