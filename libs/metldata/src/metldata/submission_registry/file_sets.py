@@ -48,7 +48,7 @@ class DatasetBlockConflictError(RuntimeError):
 
     def __init__(self, *, blocks: Iterable[DatasetBlock]):
         super().__init__(
-            "Datasets of the lineage hold the same files under the different random"
+            "Datasets of the lineage hold the same files under different dataset"
             + f" blocks {sorted(blocks)}."
         )
 
