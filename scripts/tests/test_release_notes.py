@@ -525,6 +525,96 @@ def test_platform_names_the_libraries_and_tools_that_changed(repo, monkeypatch):
     assert "Service only (#15)" in text
 
 
+REVERSIBLE = ("MigrationDefinition", "Reversible")
+
+
+def _migration(version: int, *bases: str) -> str:
+    """The source of a migration class `V<version>Migration` with these bases."""
+    return f"class V{version}Migration({', '.join(bases)}):\n    version = {version}\n"
+
+
+def _service(repo: Path, path: str, db_version: int | None, *classes: str) -> None:
+    """Writes a service's `main.py`, with `DB_VERSION` if given, and its migrations."""
+    package = repo / "services" / path
+    package.mkdir(parents=True, exist_ok=True)
+    setting = f"DB_VERSION = {db_version}\n" if db_version else ""
+    (package / "main.py").write_text(f'"""Entry point"""\n\n{setting}')
+    if classes:
+        (package / "migrations").mkdir(exist_ok=True)
+        (package / "migrations/definitions.py").write_text("\n\n".join(classes))
+
+
+def _release(repo: Path, tag: str, message: str) -> None:
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-q", "-m", message)
+    _git(repo, "tag", tag)
+
+
+@pytest.fixture
+def services(repo, monkeypatch):
+    """Platform releases 1.2.0 to 1.5.0 that change the database versions.
+
+    - 1.3.0: wps from 2 to 3 and the new auth-service at 2, all reversible
+    - 1.4.0: ifrs from 2 to 3, not reversible, and wps from 3 to 4 without a class
+    - 1.5.0: no database version changed
+    """
+    monkeypatch.setattr(release_notes, "shipped_prefixes", lambda path: SHIPPED)
+    wps = "work-package-service/src/wps"
+    wps_classes = (_migration(2, *REVERSIBLE), _migration(3, *REVERSIBLE))
+
+    # Two services at version 2, and one without a database
+    _service(repo, wps, 2, wps_classes[0])
+    _service(repo, "ifrs/src/ifrs", 2, _migration(2, *REVERSIBLE))
+    _service(repo, "ucs/src/ucs", None)
+    _release(repo, "ghga/1.2.0", "chore: add the services (#30)")
+
+    # Reversible only; auth-service names `Reversible` through its module
+    _service(repo, wps, 3, *wps_classes)
+    auth_class = _migration(2, "MigrationDefinition", "migrations.Reversible")
+    _service(repo, "auth-service/src/auth_service", 2, auth_class)
+    _release(repo, "ghga/1.3.0", "feat: migrate wps and auth (#31)")
+
+    # ifrs's V3 is not reversible, and wps's V4 has no class
+    ifrs_classes = (_migration(2, *REVERSIBLE), _migration(3, "MigrationDefinition"))
+    _service(repo, "ifrs/src/ifrs", 3, *ifrs_classes)
+    _service(repo, wps, 4, *wps_classes)
+    _release(repo, "ghga/1.4.0", "feat: migrate ifrs and wps (#32)")
+
+    # No database version changes
+    _commit(repo, "services/s/app.py", "fix(s): repair it again (#33)")
+    _git(repo, "tag", "ghga/1.5.0")
+    return repo
+
+
+def test_reversible_migrations_need_no_restore(services):
+    """A service without `DB_VERSION` before counts as version 1."""
+    assert release_notes.migration_lines("ghga/1.2.0", "ghga/1.3.0") == [
+        "- auth-service: from 1 to 2, reversible",
+        "- wps: from 2 to 3, reversible",
+    ]
+
+
+def test_irreversible_migration_needs_a_restore(services):
+    """A version whose class cannot be found counts as not reversible."""
+    assert release_notes.migration_lines("ghga/1.3.0", "ghga/1.4.0") == [
+        "- ifrs: from 2 to 3, not reversible (V3)",
+        "- wps: from 3 to 4, not reversible (no V4Migration)",
+        "",
+        "Rolling back to 1.3.0 needs a backup restore for ifrs, wps.",
+    ]
+
+    # The section is in the notes, above the pull requests
+    text, _ = release_notes.notes("ghga/1.4.0")
+    section = text.split("## Database migrations\n\n")[1].split("## Pull requests")[0]
+    assert section.startswith("- ifrs: from 2 to 3, not reversible (V3)\n")
+
+
+def test_release_without_migrations_has_no_section(services):
+    assert release_notes.migration_lines("ghga/1.4.0", "ghga/1.5.0") == []
+    text, _ = release_notes.notes("ghga/1.5.0")
+    assert "## Database migrations" not in text
+
+
 def test_layout_follows_the_markers(tmp_path, monkeypatch):
     """ADR-0033's markers decide; the folder only supplies the default lane."""
     for path, markers in [
