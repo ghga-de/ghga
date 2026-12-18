@@ -18,6 +18,7 @@
 """
 
 import pytest
+import typer
 from typer.main import get_group
 from typer.testing import CliRunner
 
@@ -112,11 +113,14 @@ def test_migrate_db_refuses_target_out_of_range(
         migrate_calls.append(target_version)
 
     monkeypatch.setattr(cli_module, "migrate_db", record_migrate_db)
+    # Outside standalone mode, the CLI raises the usage error instead of printing it
     result = CliRunner().invoke(
-        cli, ["migrate-db", f"--target-db-version={target_db_version}"]
+        cli,
+        ["migrate-db", f"--target-db-version={target_db_version}"],
+        standalone_mode=False,
     )
-    assert result.exit_code == 2, result.output
-    assert "Invalid value for '--target-db-version'" in result.output
+    assert isinstance(result.exception, typer.BadParameter), result.output
+    assert result.exception.param and result.exception.param.name == "target_db_version"
     assert not migrate_calls
 
 
