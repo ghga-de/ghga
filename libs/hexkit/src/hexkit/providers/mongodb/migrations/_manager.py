@@ -278,17 +278,30 @@ class MigrationManager:
     async def _perform_migrations(self, *, current_ver: int):
         """Migrate forward or backward to reach target DB version.
 
-        Raises `MigrationError` if unsuccessful.
+        Each migration is recorded as soon as it finishes, so a run that fails partway
+        leaves the recorded version at the last migration that finished.
+
+        Raises `MigrationStepError` if unsuccessful.
         """
         ver_sequence = self._get_version_sequence(current_ver=current_ver)
         migrations = [self._fetch_migration_cls(ver) for ver in ver_sequence]
 
-        # Execute & time each migration in order to get to the target DB version
+        # Execute, time & record each migration in order to get to the target DB version
         for migration_cls in migrations:
             # Determine if this is the last migration to apply/unapply
             is_final_migration = migration_cls.version == ver_sequence[-1]
+            start = time()
             await self._run_migration(
                 migration_cls, is_final_migration=is_final_migration
+            )
+
+            # Unapplying V<n> leaves the DB at version n - 1
+            reached_version = (
+                migration_cls.version - 1 if self._backward else migration_cls.version
+            )
+            await self._record_migration(
+                version=reached_version,
+                total_duration_ms=duration_in_ms(time() - start),
             )
 
     async def _run_migration(
@@ -356,15 +369,7 @@ class MigrationManager:
             if version > self.target_ver:
                 self._backward = True
 
-            start = time()
             await self._perform_migrations(current_ver=version)
-            duration_ms = duration_in_ms(time() - start)
-
-            # record the db version
-            await self._record_migration(
-                version=self.target_ver,
-                total_duration_ms=duration_ms,
-            )
         return True
 
     async def migrate_or_wait(self):
