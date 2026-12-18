@@ -85,7 +85,12 @@ class DbVersionMismatchError(RuntimeError):
 
 
 def _get_db_version_from_records(version_docs: list[DbVersionRecord]) -> int:
-    """Gets the current DB version from the documents found in the version collection."""
+    """Gets the current DB version from the documents found in the version collection.
+
+    This gets the *latest* version. In the basically impossible scenario that two
+    sequential records have the same timestamp, the latest version is determined
+    by the migration type (forward/backward) and the sorted trend.
+    """
     return max(
         version_docs,
         key=lambda doc: (
