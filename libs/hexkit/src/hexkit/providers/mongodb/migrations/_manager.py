@@ -102,7 +102,9 @@ class DbDowngradedError(RuntimeError):
             f"The database was downgraded to version {db_version}, so it won't be"
             + f" migrated to version {target_version}. Start a release with database"
             + f" version {db_version} to clear the downgrade flag, or delete the flag"
-            + f" from the collection {coll_name}."
+            + f" from the collection {coll_name}. If you were attempting a multistep"
+            + " downward migration, e.g. v3 -> v2 -> v1, then it failed and you should"
+            + " retry the downward migration."
         )
         super().__init__(msg)
         self.db_version = db_version
