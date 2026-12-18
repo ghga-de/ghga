@@ -97,16 +97,34 @@ class MigrationTimeoutError(RuntimeError):
 class DbDowngradedError(RuntimeError):
     """Raised when a release would migrate up a database that was downgraded."""
 
-    def __init__(self, *, db_version: int, target_version: int, coll_name: str):
-        msg = (
-            f"The database was downgraded to version {db_version}, so it won't be"
-            + f" migrated to version {target_version}. Start a release with database"
-            + f" version {db_version} to clear the downgrade flag, or delete the flag"
-            + f" from the collection {coll_name}. If you were attempting a multistep"
-            + " downward migration, e.g. v3 -> v2 -> v1, then it failed and you should"
-            + " retry the downward migration."
-        )
+    def __init__(
+        self,
+        *,
+        downgrade_version: int,
+        set_at: datetime,
+        db_version: int,
+        target_version: int,
+        coll_name: str,
+    ):
+        started = set_at.isoformat(timespec="seconds")
+        if db_version == downgrade_version:
+            msg = (
+                f"The database was downgraded to version {downgrade_version} at"
+                + f" {started}, so it won't be migrated to version {target_version}."
+                + f" Start a release with database version {downgrade_version} to"
+                + " clear the downgrade flag, or delete the flag from the collection"
+                + f" {coll_name}."
+            )
+        else:
+            # The downgrade failed partway, so the release at its target can't start
+            msg = (
+                f"A downgrade to version {downgrade_version} was started at {started},"
+                + f" but the database is at version {db_version}, so it won't be"
+                + f" migrated to version {target_version}. Rerun the downgrade, or"
+                + f" delete the flag from the collection {coll_name}."
+            )
         super().__init__(msg)
+        self.downgrade_version = downgrade_version
         self.db_version = db_version
         self.target_version = target_version
 
@@ -265,7 +283,7 @@ class MigrationManager:
         )
         log.info("Downgrade flag set for DB version %i", self.target_ver)
 
-    async def _check_downgrade_flag(self) -> None:
+    async def _check_downgrade_flag(self, *, db_version: int) -> None:
         """Raise `DbDowngradedError` if the downgrade flag is set."""
         flag = await self.db[self._downgrade_coll_name].find_one(
             {"_id": DOWNGRADE_FLAG_ID}
@@ -273,7 +291,9 @@ class MigrationManager:
         if flag is None:
             return
         error = DbDowngradedError(
-            db_version=flag["version"],
+            downgrade_version=flag["version"],
+            set_at=flag["set_at"],
+            db_version=db_version,
             target_version=self.target_ver,
             coll_name=self._downgrade_coll_name,
         )
@@ -447,7 +467,7 @@ class MigrationManager:
                 self._backward = True
             else:
                 # A downgraded DB is not migrated back up while the flag is set
-                await self._check_downgrade_flag()
+                await self._check_downgrade_flag(db_version=version)
 
             await self._perform_migrations(current_ver=version)
         return True

@@ -969,7 +969,12 @@ async def test_downgrade_flag_until_old_release_starts(mongodb: MongoDbFixture):
         await run_db_migrations(
             config=config, target_version=3, migration_map=migration_map
         )
-    assert (error.value.db_version, error.value.target_version) == (2, 3)
+    assert (
+        error.value.downgrade_version,
+        error.value.db_version,
+        error.value.target_version,
+    ) == (2, 2, 3)
+    assert "Start a release with database version 2" in str(error.value)
     assert collection.find().to_list() == [{"_id": "Title: item1", "length": 100}]
     await check_db_version(config=config, target_version=2)
 
@@ -1066,11 +1071,14 @@ async def test_failed_downgrade_is_flagged_until_retried(mongodb: MongoDbFixture
     [flag] = get_downgrade_flags(client, config)
     assert flag["version"] == 1
 
-    # The newer release refuses to migrate up
-    with pytest.raises(DbDowngradedError, match="downgraded to version 1"):
+    # The newer release refuses to migrate up, and says to rerun the downgrade
+    with pytest.raises(DbDowngradedError, match="downgrade to version 1") as error:
         await run_db_migrations(
             config=config, target_version=3, migration_map=migration_map
         )
+    assert "the database is at version 2" in str(error.value)
+    assert "Rerun the downgrade" in str(error.value)
+    assert "Start a release" not in str(error.value)
     assert collection.find().to_list() == [{"_id": "Title: item1", "length": 100}]
 
     # The release at version 2 starts, which keeps the flag for version 1
@@ -1086,6 +1094,13 @@ async def test_failed_downgrade_is_flagged_until_retried(mongodb: MongoDbFixture
     )
     await check_db_version(config=config, target_version=1)
     assert len(get_downgrade_flags(client, config)) == 1
+
+    # The newer release now says to start the release at version 1
+    with pytest.raises(DbDowngradedError, match="downgraded to version 1") as error:
+        await run_db_migrations(
+            config=config, target_version=3, migration_map=migration_map
+        )
+    assert "Start a release with database version 1" in str(error.value)
 
     # The release at version 1 starts, which clears the flag
     await run_db_migrations(config=config, target_version=1, migration_map={})

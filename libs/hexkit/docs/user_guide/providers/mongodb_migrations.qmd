@@ -170,6 +170,7 @@ This stops a pod of the newer release that starts again, for example through its
 The flag is cleared when a release whose target version matches the flag finds the database at that version, and its migration map has no version above it.
 That is the release that was rolled back to; the newer release that ran the downgrade has the migrations above, so running the downgrade again doesn't clear the flag.
 To clear it by hand, delete its document from the flag collection.
+If the database isn't at the flag's version, the downgrade failed partway, and the error says to rerun it or delete the flag, since the release at the flag's version can't start.
 A backward run that fails before any migration runs, for example because a migration is not reversible, sets no flag.
 
 ## Running Migrations
