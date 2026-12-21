@@ -28,3 +28,5 @@ from hexkit.providers.mongodb.testutils import (  # noqa: F401
     mongodb_container_fixture,
     mongodb_fixture,
 )
+from tests.fixtures.config import config_sub_fixture  # noqa: F401
+from tests.fixtures.event_handling import file_system_event_fixture  # noqa: F401

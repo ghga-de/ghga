@@ -23,12 +23,7 @@ from metldata.event_handling.event_handling import FileSystemEventPublisher
 from metldata.event_handling.models import SubmissionAnnotation, SubmissionEventPayload
 from metldata.submission_registry import models
 from metldata.submission_registry.event_publisher import SourceEventPublisher
-from tests.fixtures.config import config_sub_fixture  # noqa: F401
-from tests.fixtures.event_handling import (
-    Event,
-    FileSystemEventFixture,
-    file_system_event_fixture,  # noqa: F401
-)
+from tests.fixtures.event_handling import Event, FileSystemEventFixture
 
 
 def check_source_events(
@@ -36,7 +31,7 @@ def check_source_events(
     expected_submissions: list[models.Submission],
     source_event_topic: str,
     source_event_type: str,
-    file_system_event_fixture: FileSystemEventFixture,  # noqa: F811
+    file_system_event_fixture: FileSystemEventFixture,
 ):
     """Check the content of a source event.
 
@@ -66,8 +61,8 @@ def check_source_events(
 
 
 def test_happy(
-    config_sub_fixture: SubmissionConfig,  # noqa: F811
-    file_system_event_fixture: FileSystemEventFixture,  # noqa: F811
+    config_sub_fixture: SubmissionConfig,
+    file_system_event_fixture: FileSystemEventFixture,
 ):
     """Test the happy path of publishing a submission."""
     provider = FileSystemEventPublisher(config=file_system_event_fixture.config)

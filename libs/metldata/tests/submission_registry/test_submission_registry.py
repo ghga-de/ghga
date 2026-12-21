@@ -26,7 +26,6 @@ from typing import Any, NamedTuple
 import pytest
 
 from ghga_service_commons.utils.utc_dates import now_as_utc
-from metldata.accession_registry.accession_registry import AccessionRegistry
 from metldata.accession_registry.accession_registry_utils import (
     dataset_block,
     split_study_pid,
@@ -34,21 +33,15 @@ from metldata.accession_registry.accession_registry_utils import (
 from metldata.accession_registry.accession_store import AccessionStore
 from metldata.config import SubmissionConfig
 from metldata.custom_types import SubmissionContent
-from metldata.event_handling.event_handling import FileSystemEventPublisher
 from metldata.metadata_utils import normalize_alias
 from metldata.submission_registry import models
-from metldata.submission_registry.event_publisher import SourceEventPublisher
 from metldata.submission_registry.submission_registry import SubmissionRegistry
 from metldata.submission_registry.submission_store import SubmissionStore
 from metldata.submission_registry.supersede import (
     PredecessorAlreadySupersededError,
     PredecessorNotCompletedError,
 )
-from tests.fixtures.config import config_sub_fixture  # noqa: F401
-from tests.fixtures.event_handling import (
-    FileSystemEventFixture,
-    file_system_event_fixture,  # noqa: F401
-)
+from tests.fixtures.event_handling import FileSystemEventFixture
 from tests.fixtures.metadata import (
     INVALID_MINIMAL_METADATA_WITH_STUDY_EXAMPLE,
     VALID_MINIMAL_METADATA_WITH_STUDY_EXAMPLES,
@@ -57,14 +50,14 @@ from tests.submission_registry.test_event_publisher import check_source_events
 
 
 def test_happy(
-    config_sub_fixture: SubmissionConfig,  # noqa: F811
-    file_system_event_fixture: FileSystemEventFixture,  # noqa: F811
+    config_sub_fixture: SubmissionConfig,
+    file_system_event_fixture: FileSystemEventFixture,
+    submission_store: SubmissionStore,
+    accession_store: AccessionStore,
+    submission_registry: SubmissionRegistry,
 ):
     """Test the happy path of using the submission registry."""
     config = config_sub_fixture
-    submission_store, accession_store, submission_registry = build_submission_registry(
-        config=config, event_fixture=file_system_event_fixture
-    )
 
     # create a new submission:
     submission_header = models.SubmissionHeader(title="test", description="test")
@@ -158,16 +151,13 @@ def test_happy(
 )
 def test_failed_content_validation(
     submission_content: dict,
-    config_sub_fixture: SubmissionConfig,  # noqa: F811
-    file_system_event_fixture: FileSystemEventFixture,  # noqa: F811
+    submission_store: SubmissionStore,
+    accession_store: AccessionStore,
+    submission_registry: SubmissionRegistry,
 ):
     """Test that invalid content cannot be upserted, and that no study PID is minted
     for it.
     """
-    submission_store, accession_store, submission_registry = build_submission_registry(
-        config=config_sub_fixture, event_fixture=file_system_event_fixture
-    )
-
     # create a new submission:
     submission_header = models.SubmissionHeader(title="test", description="test")
     submission_id = submission_registry.init_submission(header=submission_header)
@@ -189,14 +179,9 @@ def test_failed_content_validation(
 
 
 def test_update_after_completion(
-    config_sub_fixture: SubmissionConfig,  # noqa: F811
-    file_system_event_fixture: FileSystemEventFixture,  # noqa: F811
+    submission_store: SubmissionStore, submission_registry: SubmissionRegistry
 ):
     """Test no updates can be carried out after completion."""
-    submission_store, _, submission_registry = build_submission_registry(
-        config=config_sub_fixture, event_fixture=file_system_event_fixture
-    )
-
     # create a new submission:
     submission_header = models.SubmissionHeader(title="test", description="test")
     submission_id = submission_registry.init_submission(header=submission_header)
@@ -225,35 +210,14 @@ def test_update_after_completion(
     assert observed_submission.content == submission_content
 
 
-def build_submission_registry(
-    *, config: SubmissionConfig, event_fixture: FileSystemEventFixture
-) -> tuple[SubmissionStore, AccessionStore, SubmissionRegistry]:
-    """Build the submission registry with its stores, which are returned too."""
-    submission_store = SubmissionStore(config=config)
-    provider = FileSystemEventPublisher(config=event_fixture.config)
-    accession_store = AccessionStore(config=config)
-    submission_registry = SubmissionRegistry(
-        config=config,
-        submission_store=submission_store,
-        event_publisher=SourceEventPublisher(config=config, provider=provider),
-        accession_registry=AccessionRegistry(
-            config=config, accession_store=accession_store
-        ),
-    )
-    return submission_store, accession_store, submission_registry
-
-
 def test_reserve_study_pid(
-    config_sub_fixture: SubmissionConfig,  # noqa: F811
-    file_system_event_fixture: FileSystemEventFixture,  # noqa: F811
+    submission_store: SubmissionStore,
+    accession_store: AccessionStore,
+    submission_registry: SubmissionRegistry,
 ):
     """Test that a reserved study PID is registered and held by a pending submission
     without content, and that upserting the content keeps it under the study alias.
     """
-    submission_store, accession_store, submission_registry = build_submission_registry(
-        config=config_sub_fixture, event_fixture=file_system_event_fixture
-    )
-
     submission_header = models.SubmissionHeader(title="internal name")
     submission_id, study_pid = submission_registry.reserve_study_pid(
         header=submission_header
@@ -278,17 +242,11 @@ def test_reserve_study_pid(
     assert accession_store.get_random_blocks(year=year) == {random_block}
 
 
-def test_check_study_pid(
-    config_sub_fixture: SubmissionConfig,  # noqa: F811
-    file_system_event_fixture: FileSystemEventFixture,  # noqa: F811
-):
+def test_check_study_pid(submission_registry: SubmissionRegistry):
     """Test that the check passes for the study PID a pending submission holds,
     refuses the study PID of another submission, and refuses the submission once it
     is completed.
     """
-    _, _, submission_registry = build_submission_registry(
-        config=config_sub_fixture, event_fixture=file_system_event_fixture
-    )
     header = models.SubmissionHeader(title="internal name")
     submission_id, study_pid = submission_registry.reserve_study_pid(header=header)
     _, other_study_pid = submission_registry.reserve_study_pid(header=header)
@@ -313,15 +271,11 @@ def test_check_study_pid(
 
 
 def test_get_pending_submissions(
-    config_sub_fixture: SubmissionConfig,  # noqa: F811
-    file_system_event_fixture: FileSystemEventFixture,  # noqa: F811
+    submission_store: SubmissionStore, submission_registry: SubmissionRegistry
 ):
     """Test that every pending submission is listed with the study PID it holds, or
     None, and that a completed one is left out.
     """
-    submission_store, _, submission_registry = build_submission_registry(
-        config=config_sub_fixture, event_fixture=file_system_event_fixture
-    )
     header = models.SubmissionHeader(title="test")
     content = VALID_MINIMAL_METADATA_WITH_STUDY_EXAMPLES[0]
 
@@ -353,15 +307,11 @@ def test_get_pending_submissions(
 
 
 def test_update_submission_header(
-    config_sub_fixture: SubmissionConfig,  # noqa: F811
-    file_system_event_fixture: FileSystemEventFixture,  # noqa: F811
+    submission_store: SubmissionStore, submission_registry: SubmissionRegistry
 ):
     """Test that the header of a pending submission can be replaced, and that of a
     completed one cannot.
     """
-    submission_store, _, submission_registry = build_submission_registry(
-        config=config_sub_fixture, event_fixture=file_system_event_fixture
-    )
     submission_id = submission_registry.init_submission(
         header=models.SubmissionHeader(title="old", description="old")
     )
@@ -463,15 +413,11 @@ def submission_dataset_block(submission: models.Submission, alias: str) -> str:
 
 
 def test_supersede_continues_lineage(
-    config_sub_fixture: SubmissionConfig,  # noqa: F811
-    file_system_event_fixture: FileSystemEventFixture,  # noqa: F811
+    accession_store: AccessionStore, submission_registry: SubmissionRegistry
 ):
     """A submission superseding a study gets the next version of its PID and saves
     the superseded study. No new random block is registered.
     """
-    _, accession_store, submission_registry = build_submission_registry(
-        config=config_sub_fixture, event_fixture=file_system_event_fixture
-    )
     predecessor = submit_completed(submission_registry)
     year, root_block = split_study_pid(predecessor)
 
@@ -488,16 +434,12 @@ def test_supersede_continues_lineage(
 
 
 def test_supersede_draws_dataset_pids_unique_in_lineage(
-    config_sub_fixture: SubmissionConfig,  # noqa: F811
-    file_system_event_fixture: FileSystemEventFixture,  # noqa: F811
+    accession_store: AccessionStore, submission_registry: SubmissionRegistry
 ):
     """A submission continuing a lineage gets dataset PIDs whose dataset blocks no
     earlier version holds, and the store holds those of both versions under the
     study's root block.
     """
-    _, accession_store, submission_registry = build_submission_registry(
-        config=config_sub_fixture, event_fixture=file_system_event_fixture
-    )
     predecessor = submit_completed(submission_registry)
     (predecessor_block,) = lineage_dataset_blocks(accession_store, predecessor)
 
@@ -528,8 +470,9 @@ def reusing_files_of(study_pid: str) -> SubmissionContent:
 
 
 def test_submit_pending_reuses_dataset_block_of_lineage(
-    config_sub_fixture: SubmissionConfig,  # noqa: F811
-    file_system_event_fixture: FileSystemEventFixture,  # noqa: F811
+    submission_store: SubmissionStore,
+    accession_store: AccessionStore,
+    submission_registry: SubmissionRegistry,
 ):
     """A continued submission that stopped before completing is upserted again as
     `submit-pending` does, without a predecessor to continue. Its lineage comes from
@@ -537,9 +480,6 @@ def test_submit_pending_reuses_dataset_block_of_lineage(
     predecessor's dataset reuses that dataset's dataset block, although the first
     run gave it a new one.
     """
-    submission_store, accession_store, submission_registry = build_submission_registry(
-        config=config_sub_fixture, event_fixture=file_system_event_fixture
-    )
     predecessor = submit_completed(submission_registry)
     (predecessor_block,) = lineage_dataset_blocks(accession_store, predecessor)
     # the first run holds new files, so its dataset gets a new dataset block
@@ -562,15 +502,11 @@ def test_submit_pending_reuses_dataset_block_of_lineage(
 
 
 def test_supersede_reuses_dataset_block_with_same_files(
-    config_sub_fixture: SubmissionConfig,  # noqa: F811
-    file_system_event_fixture: FileSystemEventFixture,  # noqa: F811
+    accession_store: AccessionStore, submission_registry: SubmissionRegistry
 ):
     """A dataset whose files all reuse the files of a dataset of the predecessor
     keeps that dataset's dataset block, and no new block is registered.
     """
-    _, accession_store, submission_registry = build_submission_registry(
-        config=config_sub_fixture, event_fixture=file_system_event_fixture
-    )
     predecessor = submit_completed(submission_registry)
     (predecessor_block,) = lineage_dataset_blocks(accession_store, predecessor)
 
@@ -589,15 +525,11 @@ def test_supersede_reuses_dataset_block_with_same_files(
 
 
 def test_supersede_draws_new_dataset_block_with_added_file(
-    config_sub_fixture: SubmissionConfig,  # noqa: F811
-    file_system_event_fixture: FileSystemEventFixture,  # noqa: F811
+    accession_store: AccessionStore, submission_registry: SubmissionRegistry
 ):
     """A dataset that reuses the files of a dataset of the predecessor but adds a new
     file gets a new dataset block, which is registered in the accession store.
     """
-    _, accession_store, submission_registry = build_submission_registry(
-        config=config_sub_fixture, event_fixture=file_system_event_fixture
-    )
     predecessor = submit_completed(submission_registry)
     (predecessor_block,) = lineage_dataset_blocks(accession_store, predecessor)
     content = reusing_files_of(predecessor)
@@ -622,13 +554,9 @@ def test_supersede_draws_new_dataset_block_with_added_file(
 
 
 def test_supersede_refused_writes_nothing(
-    config_sub_fixture: SubmissionConfig,  # noqa: F811
-    file_system_event_fixture: FileSystemEventFixture,  # noqa: F811
+    submission_store: SubmissionStore, submission_registry: SubmissionRegistry
 ):
     """A study that cannot be superseded is refused, and the submission stays as it was."""
-    submission_store, _, submission_registry = build_submission_registry(
-        config=config_sub_fixture, event_fixture=file_system_event_fixture
-    )
     submission_id = submission_registry.init_submission(
         header=models.SubmissionHeader(title="successor")
     )
@@ -647,15 +575,11 @@ def test_supersede_refused_writes_nothing(
 
 
 def test_supersede_refuses_continuing_a_study_not_superseded(
-    config_sub_fixture: SubmissionConfig,  # noqa: F811
-    file_system_event_fixture: FileSystemEventFixture,  # noqa: F811
+    submission_store: SubmissionStore, submission_registry: SubmissionRegistry
 ):
     """Continuing a study that is not in `supersedes` is refused, and the submission
     stays as it was, since that study was never checked for being superseded.
     """
-    submission_store, _, submission_registry = build_submission_registry(
-        config=config_sub_fixture, event_fixture=file_system_event_fixture
-    )
     predecessor = submit_completed(submission_registry)
     other_study = submit_completed(submission_registry)
     submission_id = submission_registry.init_submission(
@@ -675,17 +599,15 @@ def test_supersede_refuses_continuing_a_study_not_superseded(
 
 
 def test_supersede_rerun_keeps_pid_and_supersedes(
-    config_sub_fixture: SubmissionConfig,  # noqa: F811
-    file_system_event_fixture: FileSystemEventFixture,  # noqa: F811
+    submission_store: SubmissionStore,
+    accession_store: AccessionStore,
+    submission_registry: SubmissionRegistry,
 ):
     """A superseding submission that crashed before completing can be filled again,
     with or without the superseded studies. It keeps its study PID, while its
     datasets are accessioned again, since the content may have changed; the earlier
     dataset blocks stay registered in the accession store.
     """
-    submission_store, accession_store, submission_registry = build_submission_registry(
-        config=config_sub_fixture, event_fixture=file_system_event_fixture
-    )
     predecessor = submit_completed(submission_registry)
     submission_id = submission_registry.init_submission(
         header=models.SubmissionHeader(title="successor")
@@ -720,16 +642,10 @@ def test_supersede_rerun_keeps_pid_and_supersedes(
     assert rerun.supersedes == (predecessor,)
 
 
-def test_new_root_reusing_files_passes(
-    config_sub_fixture: SubmissionConfig,  # noqa: F811
-    file_system_event_fixture: FileSystemEventFixture,  # noqa: F811
-):
+def test_new_root_reusing_files_passes(submission_registry: SubmissionRegistry):
     """A new root whose files reuse other files, each in one dataset, is accepted,
     although it has no lineage to reuse a dataset block from.
     """
-    _, _, submission_registry = build_submission_registry(
-        config=config_sub_fixture, event_fixture=file_system_event_fixture
-    )
     other_study = submit_completed(submission_registry)
 
     study_pid = submit_completed(
@@ -761,16 +677,12 @@ def merging_content(first: str, second: str) -> SubmissionContent:
 
 
 def test_merge_reuses_dataset_blocks_of_continued_lineage_only(
-    config_sub_fixture: SubmissionConfig,  # noqa: F811
-    file_system_event_fixture: FileSystemEventFixture,  # noqa: F811
+    accession_store: AccessionStore, submission_registry: SubmissionRegistry
 ):
     """A merge that continues one lineage reuses the block of that lineage's dataset
     with the same files. A dataset with the same files as a dataset of the other
     merged study gets a new block in the continued lineage.
     """
-    _, accession_store, submission_registry = build_submission_registry(
-        config=config_sub_fixture, event_fixture=file_system_event_fixture
-    )
     continued = submit_completed(submission_registry)
     other = submit_completed(submission_registry)
     (continued_block,) = lineage_dataset_blocks(accession_store, continued)
@@ -793,15 +705,11 @@ def test_merge_reuses_dataset_blocks_of_continued_lineage_only(
 
 
 def test_new_root_after_merge_keeps_no_dataset_blocks(
-    config_sub_fixture: SubmissionConfig,  # noqa: F811
-    file_system_event_fixture: FileSystemEventFixture,  # noqa: F811
+    accession_store: AccessionStore, submission_registry: SubmissionRegistry
 ):
     """A merge that continues no lineage gets a new root, so each of its datasets
     gets a new block, even one with the same files as a dataset of a merged study.
     """
-    _, accession_store, submission_registry = build_submission_registry(
-        config=config_sub_fixture, event_fixture=file_system_event_fixture
-    )
     first = submit_completed(submission_registry)
     second = submit_completed(submission_registry)
 
@@ -821,15 +729,11 @@ def test_new_root_after_merge_keeps_no_dataset_blocks(
 
 
 def test_datasets_without_files_get_different_blocks(
-    config_sub_fixture: SubmissionConfig,  # noqa: F811
-    file_system_event_fixture: FileSystemEventFixture,  # noqa: F811
+    accession_store: AccessionStore, submission_registry: SubmissionRegistry
 ):
     """Two datasets without files get different new blocks. Neither reuses a block
     of the predecessor, not even that of its dataset without files.
     """
-    _, accession_store, submission_registry = build_submission_registry(
-        config=config_sub_fixture, event_fixture=file_system_event_fixture
-    )
     empty_datasets = [
         {"alias": alias, "data_access_policy": "test_dap"}
         for alias in ("empty_dataset_1", "empty_dataset_2")
@@ -992,17 +896,15 @@ def test_one_file_twice_refused_before_minting(
     flow: Flow,
     through_chain: bool,
     in_two_datasets: bool,
-    config_sub_fixture: SubmissionConfig,  # noqa: F811
-    file_system_event_fixture: FileSystemEventFixture,  # noqa: F811
+    config_sub_fixture: SubmissionConfig,
+    submission_store: SubmissionStore,
+    submission_registry: SubmissionRegistry,
 ):
     """Metadata holding one file in two datasets, or twice in one dataset, is
     refused on every way of submitting, before anything is minted or written. The
     two files reuse the same accession, or two accessions of one reuse chain: the
     predecessor's file, and the file of another study that reuses it.
     """
-    submission_store, _, submission_registry = build_submission_registry(
-        config=config_sub_fixture, event_fixture=file_system_event_fixture
-    )
     predecessor = submit_completed(submission_registry)
     reusing_study = submit_completed(
         submission_registry, content=reusing_files_of(predecessor)
@@ -1039,17 +941,15 @@ def test_one_file_twice_refused_before_minting(
 @pytest.mark.parametrize("stopped_run", [False, True], ids=["reserved", "stopped"])
 def test_reuse_of_own_study_refused_before_minting(
     stopped_run: bool,
-    config_sub_fixture: SubmissionConfig,  # noqa: F811
-    file_system_event_fixture: FileSystemEventFixture,  # noqa: F811
+    config_sub_fixture: SubmissionConfig,
+    submission_store: SubmissionStore,
+    submission_registry: SubmissionRegistry,
 ):
     """A file reusing a file of the study PID its submission holds already, as a
     reservation or a run that stopped, is refused before anything is minted or
     written. Indexed without accessions, the two files would otherwise not count as
     one, so one physical file could sit in two datasets.
     """
-    submission_store, _, submission_registry = build_submission_registry(
-        config=config_sub_fixture, event_fixture=file_system_event_fixture
-    )
     if stopped_run:
         submission_id, _ = _stopped(submission_registry)
     else:
@@ -1088,17 +988,15 @@ def test_reuse_of_own_study_refused_before_minting(
 def test_rerun_refuses_reuse_of_own_file_through_another_study(
     reusing_file: str,
     in_two_datasets: bool,
-    config_sub_fixture: SubmissionConfig,  # noqa: F811
-    file_system_event_fixture: FileSystemEventFixture,  # noqa: F811
+    config_sub_fixture: SubmissionConfig,
+    submission_store: SubmissionStore,
+    submission_registry: SubmissionRegistry,
 ):
     """A rerun of a stopped submission is refused, before anything is minted or
     written, when a file reuses a file of another study that reuses the rerun's
     first file. The reusing file is then the first file itself, or the same
     physical file in the same or another dataset.
     """
-    submission_store, _, submission_registry = build_submission_registry(
-        config=config_sub_fixture, event_fixture=file_system_event_fixture
-    )
     content = copy.deepcopy(VALID_MINIMAL_METADATA_WITH_STUDY_EXAMPLES[0])
     submission_id = submission_registry.init_submission(
         header=models.SubmissionHeader(title="stopped")
@@ -1134,15 +1032,11 @@ def test_rerun_refuses_reuse_of_own_file_through_another_study(
 
 
 def test_continuing_refuses_a_study_pid_held_already(
-    config_sub_fixture: SubmissionConfig,  # noqa: F811
-    file_system_event_fixture: FileSystemEventFixture,  # noqa: F811
+    submission_store: SubmissionStore, submission_registry: SubmissionRegistry
 ):
     """A study PID another submission holds is never minted again, even when nothing
     declares that submission a successor. Nothing is written.
     """
-    submission_store, _, submission_registry = build_submission_registry(
-        config=config_sub_fixture, event_fixture=file_system_event_fixture
-    )
     predecessor = submit_completed(submission_registry)
     next_version = predecessor.removesuffix(".1") + ".2"
     submission_store.insert_new(
@@ -1206,17 +1100,16 @@ def submit_stopped(submission_registry: SubmissionRegistry) -> str:
 
 
 def test_add_predecessor_records_the_relation_only(
-    config_sub_fixture: SubmissionConfig,  # noqa: F811
-    file_system_event_fixture: FileSystemEventFixture,  # noqa: F811
+    config_sub_fixture: SubmissionConfig,
+    file_system_event_fixture: FileSystemEventFixture,
+    submission_store: SubmissionStore,
+    submission_registry: SubmissionRegistry,
 ):
     """Recording that a completed study supersedes another adds the predecessor to
     the successor's `supersedes` and changes nothing else: the predecessor, the
     other fields of the successor, the source events and the accession store stay as
     they were.
     """
-    submission_store, _, submission_registry = build_submission_registry(
-        config=config_sub_fixture, event_fixture=file_system_event_fixture
-    )
     predecessor = submit_completed(submission_registry)
     successor = submit_completed(
         submission_registry, content=VALID_MINIMAL_METADATA_WITH_STUDY_EXAMPLES[1]
@@ -1246,14 +1139,12 @@ def test_add_predecessor_records_the_relation_only(
 
 @pytest.mark.parametrize("legacy_is_successor", [False, True], ids=["as_old", "as_new"])
 def test_add_predecessor_with_legacy_accession(
-    config_sub_fixture: SubmissionConfig,  # noqa: F811
-    file_system_event_fixture: FileSystemEventFixture,  # noqa: F811
+    config_sub_fixture: SubmissionConfig,
+    submission_store: SubmissionStore,
+    submission_registry: SubmissionRegistry,
     legacy_is_successor: bool,
 ):
     """A study with a legacy accession can supersede and be superseded."""
-    submission_store, _, submission_registry = build_submission_registry(
-        config=config_sub_fixture, event_fixture=file_system_event_fixture
-    )
     legacy_study = store_legacy_study(submission_store)
     study_pid = submit_completed(submission_registry)
     predecessor, successor = (
@@ -1272,15 +1163,13 @@ def test_add_predecessor_with_legacy_accession(
 
 
 def test_add_predecessor_repeated_writes_nothing(
-    config_sub_fixture: SubmissionConfig,  # noqa: F811
-    file_system_event_fixture: FileSystemEventFixture,  # noqa: F811
+    config_sub_fixture: SubmissionConfig,
+    submission_store: SubmissionStore,
+    submission_registry: SubmissionRegistry,
 ):
     """Recording a relation that is recorded already returns False and leaves the
     successor's file as it was.
     """
-    submission_store, _, submission_registry = build_submission_registry(
-        config=config_sub_fixture, event_fixture=file_system_event_fixture
-    )
     predecessor = submit_completed(submission_registry)
     successor = submit_completed(submission_registry)
     submission_registry.add_predecessor(predecessor=predecessor, successor=successor)
@@ -1368,17 +1257,14 @@ def _closing_a_cycle(registry: SubmissionRegistry) -> tuple[str, str]:
     ],
 )
 def test_add_predecessor_refused_writes_nothing(
-    config_sub_fixture: SubmissionConfig,  # noqa: F811
-    file_system_event_fixture: FileSystemEventFixture,  # noqa: F811
+    config_sub_fixture: SubmissionConfig,
+    submission_registry: SubmissionRegistry,
     case: RefusedCase,
     expected_error: type[Exception],
 ):
     """A relation that cannot be declared is refused with the matching error, and no
     stored submission changes.
     """
-    _, _, submission_registry = build_submission_registry(
-        config=config_sub_fixture, event_fixture=file_system_event_fixture
-    )
     predecessor, successor = case(submission_registry)
     submissions_before = read_files(config_sub_fixture.submission_store_dir)
 
@@ -1413,8 +1299,9 @@ def test_add_predecessor_refused_writes_nothing(
     ids=["key_the_model_drops", "default_the_model_adds", "status_key_the_model_drops"],
 )
 def test_add_predecessor_refuses_other_changes(
-    config_sub_fixture: SubmissionConfig,  # noqa: F811
-    file_system_event_fixture: FileSystemEventFixture,  # noqa: F811
+    config_sub_fixture: SubmissionConfig,
+    submission_store: SubmissionStore,
+    submission_registry: SubmissionRegistry,
     change_stored_json: Callable[[dict], dict],
     changed_field: str,
 ):
@@ -1422,9 +1309,6 @@ def test_add_predecessor_refuses_other_changes(
     `supersedes`, such as by dropping a key the model does not know or adding a
     default for a missing one, is refused, and the file is not written.
     """
-    submission_store, _, submission_registry = build_submission_registry(
-        config=config_sub_fixture, event_fixture=file_system_event_fixture
-    )
     predecessor = submit_completed(submission_registry)
     successor = submit_completed(submission_registry)
     successor_path = submission_path_of(
