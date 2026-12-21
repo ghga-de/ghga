@@ -53,8 +53,8 @@ FILE_ID = UUID("00000000-0000-4000-b000-000000000000")
 OBJECT_ID_UUID = UUID("00000000-0000-4000-b000-000000000001")
 OBJECT_ID_STR = str(OBJECT_ID_UUID)
 
-# Fixed object ID injected into the interrogator so cleanup can locate the
-# re-encrypted file by a known ID rather than a runtime-generated UUID.
+# Fixed object ID the patched claim issues for the re-encrypted file, so cleanup
+# can locate it by a known ID.
 INTERROGATION_OBJECT_ID = UUID("00000000-0000-4000-b000-000000000002")
 SUBMITTER_SECRET = os.urandom(ENCRYPTION_SECRET_LENGTH)
 PART_SIZE = 64 * 1024**2  # 64 MiB
@@ -111,8 +111,8 @@ async def run_dhfs_verification(config: Config, *, file_size: int):
         log.error(err)
         return
 
-    # Patch uuid4 so the re-encrypted object ID is set to INTERROGATION_OBJECT_ID. That
-    #  lets us find it more easily. The claim hands out the dummy file, not a real one.
+    # The claim hands out the dummy file, not a real one, and issues
+    #  INTERROGATION_OBJECT_ID for the re-encrypted object, so cleanup can find it.
     #  There's no actual lease, so renewals and releases are black-holed, and the
     #  report DHFS would send is kept by the mock instead.
     with (
@@ -127,7 +127,6 @@ async def run_dhfs_verification(config: Config, *, file_size: int):
         patch.object(
             CentralClient, "submit_interrogation_report", new_callable=AsyncMock
         ) as submit_report,
-        patch("dhfs.core.interrogator.uuid4", return_value=INTERROGATION_OBJECT_ID),
     ):
         log.info("Performing DHFS file processing.")
         async with prepare_interrogator(
@@ -165,12 +164,19 @@ def _escalate(step: Callable[..., Awaitable[None]]) -> Callable[..., Awaitable[N
 
 
 def _check_report(submit_report: AsyncMock) -> None:
-    """Raise unless DHFS reported the dummy file as successfully processed."""
+    """Raise unless DHFS reported the dummy file as successfully processed under
+    the issued object ID.
+    """
     if not submit_report.await_args:
         raise RuntimeError("DHFS could not process the file conclusively.")
     report: models.InterrogationReport = submit_report.await_args.kwargs["report"]
     if not report.passed:
         raise RuntimeError(report.reason or "DHFS reported the file as failed.")
+    if report.object_id != INTERROGATION_OBJECT_ID:
+        raise RuntimeError(
+            f"DHFS reported the object ID {report.object_id}, not the issued ID"
+            + f" {INTERROGATION_OBJECT_ID}."
+        )
 
 
 def _validate_config_for_verifier(config: Config):
@@ -273,7 +279,10 @@ async def _upload_inbox_dummy_file(
     file_size: int,
     part_size: int = PART_SIZE,
 ) -> models.FileUpload:
-    """Generate a fresh encrypted dummy file and upload it to the inbox."""
+    """Generate a fresh encrypted dummy file and upload it to the inbox.
+
+    Returns the file as the patched claim hands it out.
+    """
     envelope = _make_envelope(
         file_secret=SUBMITTER_SECRET, public_key_path=public_key_path
     )
@@ -304,6 +313,7 @@ async def _upload_inbox_dummy_file(
         decrypted_size=file_size,
         encrypted_size=encrypted_size,
         part_size=part_size,
+        reencrypted_object_id=INTERROGATION_OBJECT_ID,
     )
 
 

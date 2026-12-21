@@ -49,7 +49,7 @@ Rolling back a release that migrated needs the database migrated down first.
 The older release's map lacks the newer definitions, so its `migrate-db` fails with `NotImplementedError` on a database that is ahead.
 The newer release's image migrates down instead: `migrate-db --target-db-version=<older DB_VERSION>` runs the `unapply()` of each newer migration, newest first.
 The option accepts versions from `MIN_TARGET_DB_VERSION` to `DB_VERSION`.
-`MIN_TARGET_DB_VERSION` is the highest version whose migration can't be reversed, so a target below it is refused before any migration runs; rolling back across such a migration (dcs V3, fis V2, ifrs V3, ns V2) needs a backup restore.
+`MIN_TARGET_DB_VERSION` is the highest version whose migration can't be reversed, so a target below it is refused before any migration runs; rolling back across such a migration (dcs V3, fis V2 and V4, ifrs V3, ns V2) needs a backup restore.
 The platform release notes list the services whose `DB_VERSION` changed, and whether each change can be reversed.
 
 The downgrade sets a flag in the `<abbr>DbVersionsDowngrade` collection, so a pod of the newer release that starts again refuses to migrate the database back up.
@@ -80,7 +80,7 @@ Whatever the shape:
 - **The change function should be idempotent:** it returns a document already in the new shape unchanged and raises on a shape that is neither old nor new, as wps `v3.py` does.
   A database whose version record is missing then passes through the migration unchanged, and an unknown shape stops a migration inside `auto_finalize` before the original collections change.
 - **Make it reversible when you can:** inherit `Reversible` and implement `unapply()`, so the test can check the round trip and a rollback can undo it.
-  A migration that drops data or derives new IDs cannot be reversed (dcs V3, fis V2, ifrs V3, ns V2); leave `Reversible` out.
+  A migration that drops data or derives new IDs cannot be reversed (dcs V3, fis V2 and V4, ifrs V3, ns V2); leave `Reversible` out.
 
 ## The first migration of a service
 

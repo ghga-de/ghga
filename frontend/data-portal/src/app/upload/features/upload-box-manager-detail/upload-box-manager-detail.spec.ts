@@ -162,7 +162,7 @@ class MockStudyService {
     error: () => undefined,
   };
 
-  loadStudies = vitest.fn();
+  reloadStudies = vitest.fn();
   loadFileIds = vitest.fn(() => of({}));
 }
 

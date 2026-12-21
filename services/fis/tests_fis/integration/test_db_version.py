@@ -14,7 +14,7 @@
 # limitations under the License.
 
 """Test that the CLI runs a command only on a database at `DB_VERSION`, and that
-`migrate-db` migrates down to a target version.
+`migrate-db` refuses a target version it can't migrate down to.
 """
 
 import pytest
@@ -25,11 +25,7 @@ from typer.testing import CliRunner
 from fis import cli as cli_module
 from fis import main
 from fis.main import DB_VERSION, MIN_TARGET_DB_VERSION
-from fis.migrations import V2Migration
-from hexkit.providers.mongodb.migrations import (
-    DbDowngradedError,
-    DbVersionMismatchError,
-)
+from hexkit.providers.mongodb.migrations import DbVersionMismatchError
 from hexkit.providers.mongodb.testutils import MongoDbFixture
 from tests_fis.fixtures.config import get_config
 
@@ -102,40 +98,3 @@ def test_migrate_db_refuses_target_out_of_range(
     assert isinstance(result.exception, typer.BadParameter), result.output
     assert result.exception.param and result.exception.param.name == "target_db_version"
     assert not migrate_calls
-
-
-def test_migrate_db_down_and_back_up(monkeypatch: pytest.MonkeyPatch):
-    """`migrate-db --target-db-version` migrates the database down, and the newer
-    release migrates it back up once the release at the lower version has started.
-    """
-    # Migrate to DB_VERSION, then down to 2
-    result = CliRunner().invoke(cli, ["migrate-db"])
-    assert result.exit_code == 0, result.output
-    result = CliRunner().invoke(cli, ["migrate-db", "--target-db-version=2"])
-    assert result.exit_code == 0, result.output
-
-    # Every other command refuses to start
-    for command in COMMANDS:
-        calls = stub_command(command, monkeypatch)
-        result = CliRunner().invoke(cli, [command])
-        assert isinstance(result.exception, DbVersionMismatchError)
-        assert not calls
-
-    # The newer release refuses to migrate back up while the downgrade flag is set
-    result = CliRunner().invoke(cli, ["migrate-db"])
-    assert isinstance(result.exception, DbDowngradedError)
-
-    # The release at version 2 starts, which clears the flag
-    with monkeypatch.context() as old_release:
-        old_release.setattr(main, "MIGRATION_MAP", {2: V2Migration})
-        result = CliRunner().invoke(cli, ["migrate-db", "--target-db-version=2"])
-    assert result.exit_code == 0, result.output
-
-    # The newer release migrates back up, and the other commands start again
-    result = CliRunner().invoke(cli, ["migrate-db"])
-    assert result.exit_code == 0, result.output
-    for command in COMMANDS:
-        calls = stub_command(command, monkeypatch)
-        result = CliRunner().invoke(cli, [command])
-        assert result.exit_code == 0, result.output
-        assert calls == [command]

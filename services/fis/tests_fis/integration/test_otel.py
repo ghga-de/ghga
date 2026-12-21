@@ -182,8 +182,10 @@ async def test_claim_upload_records_spans(otel, rig: OtelRig, kafka: KafkaFixtur
             f"{route} http receive",
             f"{route} http send",
             f"{route} http send",
-            # Autoinstrumented MongoDB query for the candidates and the lease write
+            # Autoinstrumented MongoDB query for the candidates, the object ledger
+            #  record and the lease write
             "test.aggregate",
+            "test.insert",
             "test.update",
         ],
     )

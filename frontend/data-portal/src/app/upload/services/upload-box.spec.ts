@@ -1643,6 +1643,43 @@ describe('UploadBoxService with the HTTP cache in place', () => {
     await Promise.resolve();
   });
 
+  it('should add the accessions of a submitted file mapping locally', async () => {
+    await flushUserGrants();
+
+    service.loadFileUploadsForBox(BOX.id);
+    service.loadAllFileUploadsForBox(BOX.id);
+    testBed.tick();
+    const page = { items: [{ id: 'file-1', accession: null }], total_count: 1 };
+    for (const req of httpMock.match((req) => req.url === UPLOADS_URL)) {
+      req.flush(page);
+    }
+    await new Promise((resolve) => setTimeout(resolve));
+
+    const request = {
+      box_version: BOX.version,
+      study_id: 'STUDY-1',
+      mapping: { 'META-1': 'file-1' },
+    };
+    service.submitFileMapping(BOX.id, request).subscribe();
+    const req = httpMock.expectOne(`${BOX_URL}/file-ids`);
+    expect(req.request.method).toBe('POST');
+    expect(req.request.body).toEqual(request);
+    req.flush(null, { status: 204, statusText: 'No Content' });
+    testBed.tick();
+
+    httpMock.expectNone((req) => req.url === UPLOADS_URL);
+    for (const files of [service.boxFiles(), service.allBoxFiles()]) {
+      expect(files).toEqual([{ id: 'file-1', accession: 'META-1' }]);
+    }
+
+    // Later requests must not bring back the files without accessions.
+    service.boxFileUploads.reload();
+    testBed.tick();
+    httpMock
+      .expectOne((req) => req.url === UPLOADS_URL)
+      .flush({ items: [], total_count: 0 });
+  });
+
   it('should move a requeued file back to the inbox state locally', async () => {
     await flushUserGrants();
 

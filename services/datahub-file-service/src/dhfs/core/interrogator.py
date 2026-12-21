@@ -788,6 +788,37 @@ class Interrogator(InterrogatorPort):
                     err,
                 )
 
+    def _get_new_object_id(self, *, file_upload: FileUpload) -> str:
+        """Return the ID to write the re-encrypted object under.
+
+        That is the ID FIS issued with the claim. A FIS that predates issuing IDs
+        sends none, and then a random one is drawn.
+        """
+        extra = {
+            "file_id": file_upload.id,
+            "inbox_object_id": file_upload.object_id,
+        }
+        if file_upload.reencrypted_object_id is not None:
+            new_object_id = str(file_upload.reencrypted_object_id)
+            log.debug(
+                "File %s: Using the issued object ID %s.",
+                file_upload.id,
+                new_object_id,
+                extra={**extra, "reencrypted_object_id": new_object_id},
+            )
+            return new_object_id
+
+        new_object_id = str(uuid4())
+        log.warning(
+            "File %s: The claim response carries no re-encrypted object ID, so"
+            + " %s was generated. FIS doesn't know this object until it receives"
+            + " the success report.",
+            file_upload.id,
+            new_object_id,
+            extra={**extra, "reencrypted_object_id": new_object_id},
+        )
+        return new_object_id
+
     async def _reencrypt_file(self, *, file_upload: FileUpload) -> _ReencryptedFile:
         """Re-encrypt a newly uploaded file into the interrogation bucket.
 
@@ -809,18 +840,9 @@ class Interrogator(InterrogatorPort):
         # Error handling performed inside ._fetch_original_secret()
         old_secret = await self._fetch_original_secret(file_upload=file_upload)
 
+        new_object_id = self._get_new_object_id(file_upload=file_upload)
+
         # Initiate multipart upload
-        new_object_id = str(uuid4())
-        log.debug(
-            "File %s: Generated %s as the new object ID.",
-            file_upload.id,
-            new_object_id,
-            extra={
-                "file_id": file_upload.id,
-                "inbox_object_id": file_upload.object_id,
-                "reencrypted_object_id": new_object_id,
-            },
-        )
         try:
             upload_id = await self._s3_client.init_interrogation_bucket_upload(
                 object_id=new_object_id
@@ -837,8 +859,8 @@ class Interrogator(InterrogatorPort):
         new_secret = SecretBytes(os.urandom(ENCRYPTION_SECRET_LENGTH))
         log.debug("File %s: Generated new encryption secret.", file_upload.id)
 
-        # Every exit from here has to abort an incomplete upload: the new object ID
-        #  is never persisted, so one left open is never found again.
+        # Every exit from here has to abort an incomplete upload because orphaned MPU
+        #  cleanup is not currently safe with multiple DHFS instances.
         upload_completed = False
         try:
             # Re-encrypt and upload file parts, obtaining the checksums for the decrypted

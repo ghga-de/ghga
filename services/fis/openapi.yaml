@@ -64,6 +64,64 @@ components:
       - claimant_id
       title: Claimant
       type: object
+    ClaimedFile:
+      description: A file leased to a DHFS instance, including the output object ID
+      properties:
+        bucket_id:
+          description: The name of the bucket where the file is currently stored
+          title: Bucket Id
+          type: string
+        decrypted_sha256:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: SHA-256 checksum of the entire unencrypted file content. This
+            will be None when the FileUpload is still in the init state.
+          title: Decrypted Sha256
+        decrypted_size:
+          description: The size of the unencrypted file
+          title: Decrypted Size
+          type: integer
+        encrypted_size:
+          description: The encrypted size of the file before re-encryption
+          title: Encrypted Size
+          type: integer
+        id:
+          description: Unique identifier for the file upload
+          format: uuid4
+          title: Id
+          type: string
+        object_id:
+          description: The ID of the file specific to its S3 bucket.
+          format: uuid4
+          title: Object Id
+          type: string
+        part_size:
+          description: The number of bytes in each file part (last part is likely
+            smaller)
+          title: Part Size
+          type: integer
+        reencrypted_object_id:
+          description: The ID under which the DHFS instance writes the re-encrypted
+            object to the interrogation bucket. Each claim issues a new one.
+          format: uuid4
+          title: Reencrypted Object Id
+          type: string
+        storage_alias:
+          description: The storage alias of the Data Hub housing the file
+          title: Storage Alias
+          type: string
+      required:
+      - id
+      - storage_alias
+      - bucket_id
+      - object_id
+      - decrypted_size
+      - encrypted_size
+      - part_size
+      - reencrypted_object_id
+      title: ClaimedFile
+      type: object
     HTTPValidationError:
       properties:
         detail:
@@ -230,7 +288,8 @@ paths:
   /rpc/storages/{storage_alias}/uploads/claim:
     post:
       description: Serve at most one file of the Data Hub (storage_alias) and lease
-        it to the caller. Files of the highest-priority upload box go first.
+        it to the caller. Files of the highest-priority upload box go first. The response
+        carries a new object ID to write the re-encrypted file under.
       operationId: claimUpload
       parameters:
       - in: path
@@ -250,7 +309,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/BaseFileInformation'
+                $ref: '#/components/schemas/ClaimedFile'
           description: Successful Response
         '204':
           description: No file is waiting
@@ -449,7 +508,10 @@ paths:
         objects which may be now removed from the interrogation bucket.
 
 
-        Object IDs that don''t match any FileUploads of the Data Hub are not removable.'
+        An object is removable once its file is cancelled, archived or deleted. Object
+        IDs
+
+        are not removable if FIS doesn''t know about them for the Data Hub.'
       operationId: getRemovableFiles
       parameters:
       - in: path

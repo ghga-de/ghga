@@ -962,6 +962,7 @@ export class UploadBoxService {
    * @param request - the submitted accession map request
    */
   #applyFileMappingLocally(boxId: string, request: AccessionMapRequest): void {
+    this.#httpCache.delete(this.#fileUploadsBucket);
     // Invert the mapping: boxFileId -> accession
     const accessionByBoxFileId = new Map<string, string>(
       Object.entries(request.mapping).map(([accession, boxFileId]) => [

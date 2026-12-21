@@ -19,6 +19,7 @@ import logging
 from uuid import uuid4
 
 from fis.config import Config
+from fis.core.models import ObjectLedgerRecord
 from hexkit.providers.mongodb.migrations import (
     Document,
     MigrationDefinition,
@@ -38,6 +39,8 @@ FIS_PERSISTED_EVENTS = "fisPersistedEvents"
 INGESTED_FILES = "ingestedFiles"
 # The v1 outbox collection; the config field that could rename it no longer exists
 FILE_VALIDATIONS = "fileValidations"
+INTERROGATION_REPORTS = "reports"
+OBJECT_LEDGER = "objectLedger"
 
 
 class V2Migration(MigrationDefinition):
@@ -166,4 +169,34 @@ class V3Migration(MigrationDefinition, Reversible):
                 coll_name=FIS_PERSISTED_EVENTS,
                 change_function=revert_persistent_event,
                 batch_size=25,
+            )
+
+
+class V4Migration(MigrationDefinition):
+    """Create the `objectLedger` collection with a record for each object that FIS
+    accepted in a success report.
+
+    The ledger then holds every accepted object, which the cleanup of the
+    interrogation bucket needs. The migration is not reversible, since claims and
+    deletions after it write records and flags that the reports cannot restore.
+    """
+
+    version = 4
+
+    async def apply(self):
+        """Perform the migration."""
+        reports_collection = self._db[INTERROGATION_REPORTS]
+        ledger_collection = self._db[OBJECT_LEDGER]
+
+        # An upsert leaves a record from an earlier, interrupted run as it is
+        async for report in reports_collection.find({"passed": True}):
+            record = {
+                "_id": report["object_id"],
+                "file_id": report["_id"],
+                "storage_alias": report["storage_alias"],
+                "file_upload_deleted": False,
+            }
+            validate_doc({**record}, model=ObjectLedgerRecord, id_field="object_id")
+            await ledger_collection.update_one(
+                {"_id": record["_id"]}, {"$setOnInsert": record}, upsert=True
             )
