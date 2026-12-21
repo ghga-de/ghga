@@ -160,6 +160,19 @@ All the building blocks above work the same way in `unapply()`; the temporary co
 When the manager finds the database at a *higher* version than the service expects, it runs the affected migrations' `unapply()` methods in descending order.
 If one of them is not reversible, the backward migration fails with an error — so whether to offer reversibility is decided per migration.
 
+### The Downgrade Flag
+
+Before it unapplies the first migration, a backward run sets a downgrade flag with the target version.
+It lives in its own collection, named after the version collection with the suffix `Downgrade`, e.g. `ifrsDbVersionsDowngrade`.
+While the flag is set, the manager refuses to migrate the database up and raises a [`DbDowngradedError`](../../reference/providers.mongodb.migrations.DbDowngradedError.qmd).
+This stops a pod of the newer release that starts again, for example through its migration init container, from undoing the downgrade.
+
+The flag is cleared when a release whose target version matches the flag finds the database at that version, and its migration map has no version above it.
+That is the release that was rolled back to; the newer release that ran the downgrade has the migrations above, so running the downgrade again doesn't clear the flag.
+To clear it by hand, delete its document from the flag collection.
+If the database isn't at the flag's version, the downgrade failed partway, and the error says to rerun it or delete the flag, since the release at the flag's version can't start.
+A backward run that fails before any migration runs, for example because a migration is not reversible, sets no flag.
+
 ## Running Migrations
 
 The database has to be at the version a service expects *before* that service begins its actual work (consuming events, serving requests, etc.).

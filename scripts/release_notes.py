@@ -22,6 +22,10 @@ libraries and tools have notes of their own, so the platform's notes only name t
 that changed, with their new version and a link to their release. A library or tool
 lists the pull requests that changed what it ships, the files the drift gate checks.
 
+The platform's notes also list each service whose `DB_VERSION` changed, and whether
+every migration in between can be unapplied, so that a rollback knows when it needs a
+backup restore vs a backward migration.
+
 Most of them have a `name/x.y.z` tag on the PyPI lane. The companions have none: they
 are released with the platform, so drafting a platform release also tags each companion
 with the platform version and drafts its release, unless nothing it ships has changed.
@@ -44,6 +48,7 @@ Usage (`uv run --script`, so the PEP 723 block above resolves):
 from __future__ import annotations
 
 import argparse
+import ast
 import dataclasses
 import functools
 import os
@@ -69,6 +74,12 @@ PLATFORM = "ghga"
 # What the platform release consists of besides its lane's members in libs/ and tools/.
 # The lock file counts because a dependency update changes the images.
 PLATFORM_ROOTS = ("services/", "frontend/", "deploy/", "uv.lock")
+
+# A service's entry point, which sets its `DB_VERSION`, with its migrations beside it.
+SERVICE_MAIN = re.compile(r"^services/[^/]+/src/(?P<package>[^/]+)/main\.py$")
+
+# The class that migrates a service's database to version n.
+MIGRATION_CLASS = re.compile(r"^V(?P<version>\d+)Migration$")
 
 # The commit types of the commit grammar (docs/conventions.md), in the order their
 # pull requests are listed, each with its subheading.
@@ -502,6 +513,106 @@ def component_lines(previous: str, tag: str) -> list[str]:
     return lines
 
 
+def _show(ref: str, path: str) -> str | None:
+    """Reads a file at `ref`, None if it did not exist there."""
+    try:
+        return _git("show", f"{ref}:{path}")
+    except subprocess.CalledProcessError:
+        return None
+
+
+def _db_version(ref: str, path: str) -> int | None:
+    """Reads the `DB_VERSION` a service's `main.py` sets at `ref`, None if it sets none."""
+    source = _show(ref, path)
+    if source is None:
+        return None
+    for node in ast.parse(source, filename=path).body:
+        if not isinstance(node, ast.Assign | ast.AnnAssign):
+            continue
+        targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+        named = any(isinstance(t, ast.Name) and t.id == "DB_VERSION" for t in targets)
+        value = node.value
+        if named and isinstance(value, ast.Constant) and isinstance(value.value, int):
+            return value.value
+    return None
+
+
+def _reversible(node: ast.ClassDef) -> bool:
+    """Tells whether a class lists `Reversible` among its bases.
+
+    Only the direct bases count, which is enough while every migration names
+    `Reversible` itself rather than inheriting it from a base of its own.
+    """
+    names = (
+        base.id if isinstance(base, ast.Name) else getattr(base, "attr", None)
+        for base in node.bases
+    )
+    return "Reversible" in names
+
+
+def _migrations(ref: str, package: str) -> dict[int, bool]:
+    """Finds the `V<n>Migration` classes in a service's `migrations/` package at `ref`.
+
+    The source is parsed, not imported, so the service's dependencies are not needed.
+
+    Returns:
+        For each version with a class, whether that class can be unapplied.
+    """
+    found = {}
+    listing = _git("ls-tree", "-r", "--name-only", ref, "--", f"{package}/migrations/")
+    for path in listing.splitlines():
+        if not path.endswith(".py"):
+            continue
+        for node in ast.parse(_git("show", f"{ref}:{path}"), filename=path).body:
+            if isinstance(node, ast.ClassDef) and (
+                match := MIGRATION_CLASS.match(node.name)
+            ):
+                found[int(match["version"])] = _reversible(node)
+    return found
+
+
+def migration_lines(previous: str, tag: str) -> list[str]:
+    """Lists the services whose `DB_VERSION` changed for a platform release.
+
+    Each shows both versions and, for an upgrade, whether every migration in between
+    can be unapplied, naming those that cannot. A service without `DB_VERSION` at
+    `previous` counts as version 1, which hexkit records before the first migration.
+    A last line names the services whose rollback to `previous` needs a backup restore.
+    """
+    services = {}
+    listing = _git("ls-tree", "-r", "--name-only", tag, "--", "services/")
+    for path in listing.splitlines():
+        if match := SERVICE_MAIN.match(path):
+            services[_canonical(match["package"])] = path
+    lines, restore = [], []
+    for name, main in sorted(services.items()):
+        now = _db_version(tag, main)
+        before = _db_version(previous, main) or 1
+        if now is None or now == before:
+            continue
+        line = f"- {name}: from {before} to {now}"
+        if now > before:
+            classes = _migrations(tag, main.rpartition("/")[0])
+            blocking = [
+                f"V{version}" if version in classes else f"no V{version}Migration"
+                for version in range(before + 1, now + 1)
+                if not classes.get(version)
+            ]
+            if blocking:
+                line += f", not reversible ({', '.join(blocking)})"
+                restore.append(name)
+            else:
+                line += ", reversible"
+        lines.append(line)
+    if restore:
+        version = previous.removeprefix(f"{PLATFORM}/")
+        lines += [
+            "",
+            f"Rolling back to {version} needs a backup restore for {', '.join(restore)}.",
+        ]
+    return lines
+
+
 def notes(
     tag: str, previous: str | None = None, github: bool | None = None
 ) -> tuple[str, bool]:
@@ -526,7 +637,8 @@ def notes(
     if github is not False:
         changes = with_descriptions(changes, strict=bool(github))
     components = component_lines(previous, tag) if name == PLATFORM else []
-    return render(tag, previous, changes, components), bool(changes)
+    migrations = migration_lines(previous, tag) if name == PLATFORM else []
+    return render(tag, previous, changes, components, migrations), bool(changes)
 
 
 def companion_releases(
@@ -581,9 +693,11 @@ def render(
     previous: str | None,
     changes: list[Entry],
     components: list[str] | None = None,
+    migrations: list[str] | None = None,
 ) -> str:
-    """Writes the notes: summary headings to fill in, the upgrade notes, the
-    libraries and tools that changed, if given, then the pull requests by type."""
+    """Writes the notes: summary headings to fill in, the upgrade notes, the database
+    migrations and the libraries and tools that changed, if given, then the pull
+    requests by type."""
     name = tag.rpartition("/")[0]
     lines = [INTRO, ""]
     for summary in SUMMARIES:
@@ -592,6 +706,8 @@ def render(
     upgrade = [_line(e, name, note) for e in changes for note in e.upgrade]
     if upgrade:
         lines += ["## Upgrade notes", "", UPGRADE_HINT, "", *upgrade, ""]
+    if migrations:
+        lines += ["## Database migrations", "", *migrations, ""]
     if components:
         lines += ["## Libraries and tools", "", *components, ""]
 
