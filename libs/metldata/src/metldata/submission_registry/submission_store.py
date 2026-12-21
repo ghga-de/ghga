@@ -140,6 +140,15 @@ class SubmissionStore:
         """
         return models.Submission(**self._load(submission_id=submission_id))
 
+    def get_stored_json(self, *, submission_id: str) -> dict:
+        """Get the JSON of an existing submission as it is stored, without the model
+        dropping a key it does not know or adding a default for a missing one.
+
+        Raises:
+            SubmissionDoesNotExistError: Raised when the submission does not exist.
+        """
+        return self._load(submission_id=submission_id)
+
     def get_summary_by_id(self, *, submission_id: str) -> models.SubmissionSummary:
         """Get an existing submission by its ID without its metadata content, which
         is then neither validated nor kept.

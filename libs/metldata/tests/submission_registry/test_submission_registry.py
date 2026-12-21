@@ -17,7 +17,9 @@
 """Test the submission registry."""
 
 import copy
+import json
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any, NamedTuple
 
 import pytest
@@ -37,6 +39,10 @@ from metldata.submission_registry import models
 from metldata.submission_registry.event_publisher import SourceEventPublisher
 from metldata.submission_registry.submission_registry import SubmissionRegistry
 from metldata.submission_registry.submission_store import SubmissionStore
+from metldata.submission_registry.supersede import (
+    PredecessorAlreadySupersededError,
+    PredecessorNotCompletedError,
+)
 from tests.fixtures.config import config_sub_fixture  # noqa: F401
 from tests.fixtures.event_handling import (
     FileSystemEventFixture,
@@ -1159,3 +1165,267 @@ def test_continuing_refuses_a_study_pid_held_already(
         )
 
     assert submission_store.get_by_id(submission_id) == submission_before
+
+
+UNKNOWN_STUDY = "GHGA.24.ZZZ.1"
+
+
+def read_files(directory: Path) -> dict[Path, bytes]:
+    """Return the bytes of every file below the directory, by path."""
+    return {path: path.read_bytes() for path in directory.rglob("*") if path.is_file()}
+
+
+def submission_path_of(
+    submission_store: SubmissionStore, submission_store_dir: Path, study_pid: str
+) -> Path:
+    """Return the path of the stored submission holding the study PID."""
+    (submission_id,) = (
+        submission_id
+        for submission_id in submission_store.get_all_submission_ids()
+        if study_pid
+        in submission_store.get_summary_by_id(submission_id=submission_id)
+        .accession_map.get("studies", {})
+        .values()
+    )
+    return submission_store_dir / f"{submission_id}.json"
+
+
+def submit_stopped(submission_registry: SubmissionRegistry) -> str:
+    """Submit a study whose run stopped before completing, and return its study PID."""
+    submission_id = submission_registry.init_submission(
+        header=models.SubmissionHeader(title="stopped")
+    )
+    submission_registry.upsert_submission_content(
+        submission_id=submission_id,
+        content=VALID_MINIMAL_METADATA_WITH_STUDY_EXAMPLES[1],
+    )
+    return submission_registry.get_submission(id_=submission_id).accession_map[
+        "studies"
+    ]["test_study"]
+
+
+def test_add_predecessor_records_the_relation_only(
+    config_sub_fixture: SubmissionConfig,  # noqa: F811
+    file_system_event_fixture: FileSystemEventFixture,  # noqa: F811
+):
+    """Recording that a completed study supersedes another adds the predecessor to
+    the successor's `supersedes` and changes nothing else: the predecessor, the
+    other fields of the successor, the source events and the accession store stay as
+    they were.
+    """
+    submission_store, _, submission_registry = build_submission_registry(
+        config=config_sub_fixture, event_fixture=file_system_event_fixture
+    )
+    predecessor = submit_completed(submission_registry)
+    successor = submit_completed(
+        submission_registry, content=VALID_MINIMAL_METADATA_WITH_STUDY_EXAMPLES[1]
+    )
+    store_dir = config_sub_fixture.submission_store_dir
+    predecessor_path = submission_path_of(submission_store, store_dir, predecessor)
+    successor_path = submission_path_of(submission_store, store_dir, successor)
+    predecessor_before = predecessor_path.read_bytes()
+    successor_before = json.loads(successor_path.read_text(encoding="utf-8"))
+    events_before = read_files(file_system_event_fixture.config.event_store_path)
+    accession_store_before = config_sub_fixture.accession_store_path.read_bytes()
+
+    assert submission_registry.add_predecessor(
+        predecessor=predecessor, successor=successor
+    )
+
+    successor_after = json.loads(successor_path.read_text(encoding="utf-8"))
+    assert successor_after == {**successor_before, "supersedes": [predecessor]}
+    assert predecessor_path.read_bytes() == predecessor_before
+    assert (
+        read_files(file_system_event_fixture.config.event_store_path) == events_before
+    )
+    assert config_sub_fixture.accession_store_path.read_bytes() == (
+        accession_store_before
+    )
+
+
+@pytest.mark.parametrize("legacy_is_successor", [False, True], ids=["as_old", "as_new"])
+def test_add_predecessor_with_legacy_accession(
+    config_sub_fixture: SubmissionConfig,  # noqa: F811
+    file_system_event_fixture: FileSystemEventFixture,  # noqa: F811
+    legacy_is_successor: bool,
+):
+    """A study with a legacy accession can supersede and be superseded."""
+    submission_store, _, submission_registry = build_submission_registry(
+        config=config_sub_fixture, event_fixture=file_system_event_fixture
+    )
+    legacy_study = store_legacy_study(submission_store)
+    study_pid = submit_completed(submission_registry)
+    predecessor, successor = (
+        (study_pid, legacy_study) if legacy_is_successor else (legacy_study, study_pid)
+    )
+
+    assert submission_registry.add_predecessor(
+        predecessor=predecessor, successor=successor
+    )
+
+    successor_path = submission_path_of(
+        submission_store, config_sub_fixture.submission_store_dir, successor
+    )
+    stored = json.loads(successor_path.read_text(encoding="utf-8"))
+    assert stored["supersedes"] == [predecessor]
+
+
+def test_add_predecessor_repeated_writes_nothing(
+    config_sub_fixture: SubmissionConfig,  # noqa: F811
+    file_system_event_fixture: FileSystemEventFixture,  # noqa: F811
+):
+    """Recording a relation that is recorded already returns False and leaves the
+    successor's file as it was.
+    """
+    submission_store, _, submission_registry = build_submission_registry(
+        config=config_sub_fixture, event_fixture=file_system_event_fixture
+    )
+    predecessor = submit_completed(submission_registry)
+    successor = submit_completed(submission_registry)
+    submission_registry.add_predecessor(predecessor=predecessor, successor=successor)
+    successor_path = submission_path_of(
+        submission_store, config_sub_fixture.submission_store_dir, successor
+    )
+    successor_before = successor_path.read_bytes()
+
+    assert not submission_registry.add_predecessor(
+        predecessor=predecessor, successor=successor
+    )
+
+    assert successor_path.read_bytes() == successor_before
+
+
+# Each case stores studies and returns the predecessor and the successor of a
+# relation that is refused.
+RefusedCase = Callable[[SubmissionRegistry], tuple[str, str]]
+
+
+def _superseded_already(registry: SubmissionRegistry) -> tuple[str, str]:
+    predecessor = submit_completed(registry)
+    registry.add_predecessor(
+        predecessor=predecessor, successor=submit_completed(registry)
+    )
+    return predecessor, submit_completed(registry)
+
+
+def _closing_a_cycle(registry: SubmissionRegistry) -> tuple[str, str]:
+    first = submit_completed(registry)
+    second = submit_completed(registry)
+    registry.add_predecessor(predecessor=first, successor=second)
+    return second, first
+
+
+@pytest.mark.parametrize(
+    "case, expected_error",
+    [
+        (
+            lambda registry: (UNKNOWN_STUDY, submit_completed(registry)),
+            SubmissionRegistry.PredecessorNotFoundError,
+        ),
+        (
+            lambda registry: (submit_completed(registry), UNKNOWN_STUDY),
+            SubmissionRegistry.SuccessorNotFoundError,
+        ),
+        (
+            lambda registry: (submit_stopped(registry), submit_completed(registry)),
+            PredecessorNotCompletedError,
+        ),
+        (
+            lambda registry: (
+                registry.reserve_study_pid(
+                    header=models.SubmissionHeader(title="reserved")
+                )[1],
+                submit_completed(registry),
+            ),
+            PredecessorNotCompletedError,
+        ),
+        (
+            lambda registry: (submit_completed(registry), submit_stopped(registry)),
+            SubmissionRegistry.SuccessorNotCompletedError,
+        ),
+        (
+            lambda registry: (
+                submit_completed(registry),
+                registry.reserve_study_pid(
+                    header=models.SubmissionHeader(title="reserved")
+                )[1],
+            ),
+            SubmissionRegistry.SuccessorNotCompletedError,
+        ),
+        (_superseded_already, PredecessorAlreadySupersededError),
+        (_closing_a_cycle, SubmissionRegistry.SupersedeCycleError),
+    ],
+    ids=[
+        "old_missing",
+        "new_missing",
+        "old_pending",
+        "old_reserved",
+        "new_pending",
+        "new_reserved",
+        "old_superseded_already",
+        "cycle",
+    ],
+)
+def test_add_predecessor_refused_writes_nothing(
+    config_sub_fixture: SubmissionConfig,  # noqa: F811
+    file_system_event_fixture: FileSystemEventFixture,  # noqa: F811
+    case: RefusedCase,
+    expected_error: type[Exception],
+):
+    """A relation that cannot be declared is refused with the matching error, and no
+    stored submission changes.
+    """
+    _, _, submission_registry = build_submission_registry(
+        config=config_sub_fixture, event_fixture=file_system_event_fixture
+    )
+    predecessor, successor = case(submission_registry)
+    submissions_before = read_files(config_sub_fixture.submission_store_dir)
+
+    with pytest.raises(SubmissionRegistry.PredecessorError) as error_info:
+        submission_registry.add_predecessor(
+            predecessor=predecessor, successor=successor
+        )
+
+    assert type(error_info.value) is expected_error
+    assert read_files(config_sub_fixture.submission_store_dir) == submissions_before
+
+
+@pytest.mark.parametrize(
+    "change_stored_json, changed_field",
+    [
+        (lambda stored: {**stored, "unknown_field": 1}, "unknown_field"),
+        (
+            lambda stored: {k: v for k, v in stored.items() if k != "description"},
+            "description",
+        ),
+    ],
+    ids=["key_the_model_drops", "default_the_model_adds"],
+)
+def test_add_predecessor_refuses_other_changes(
+    config_sub_fixture: SubmissionConfig,  # noqa: F811
+    file_system_event_fixture: FileSystemEventFixture,  # noqa: F811
+    change_stored_json: Callable[[dict], dict],
+    changed_field: str,
+):
+    """A relation whose write would change the successor's stored JSON beyond
+    `supersedes`, such as by dropping a key the model does not know or adding a
+    default for a missing one, is refused, and the file is not written.
+    """
+    submission_store, _, submission_registry = build_submission_registry(
+        config=config_sub_fixture, event_fixture=file_system_event_fixture
+    )
+    predecessor = submit_completed(submission_registry)
+    successor = submit_completed(submission_registry)
+    successor_path = submission_path_of(
+        submission_store, config_sub_fixture.submission_store_dir, successor
+    )
+    stored = json.loads(successor_path.read_text(encoding="utf-8"))
+    successor_path.write_text(json.dumps(change_stored_json(stored)), encoding="utf-8")
+    successor_before = successor_path.read_bytes()
+
+    with pytest.raises(SubmissionRegistry.UnexpectedChangeError, match=changed_field):
+        submission_registry.add_predecessor(
+            predecessor=predecessor, successor=successor
+        )
+
+    assert successor_path.read_bytes() == successor_before

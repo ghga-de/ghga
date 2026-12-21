@@ -98,7 +98,7 @@ A later release removes the command once the production store is converted.
 
 #### Superseding studies with metadata submit
 
-When a new study supersedes earlier ones, name the exact PID of each with `--replaces`, a study PID or a flat accession, and repeat the option to merge several studies:
+When a new study supersedes earlier ones, name the exact PID of each with `--replaces`, a study PID or a legacy accession, and repeat the option to merge several studies:
 
 ```text
 ghga-datasteward-kit metadata submit \
@@ -106,14 +106,14 @@ ghga-datasteward-kit metadata submit \
   --submission-description <description> \
   --metadata-path <metadata JSON> \
   --config-path <metadata config YAML> \
-  --replaces <study PID or flat accession>
+  --replaces <study PID or legacy accession>
 ```
 
 The new study's PID depends on what it supersedes:
 
 - one study with a study PID, such as `GHGA.24.ABC.1`: it continues that lineage as `GHGA.24.ABC.2`;
-- one flat accession: it gets a new lineage at version `1`;
-- several studies, a merge: the command lists those with a study PID and asks which lineage to continue, or none for a new lineage, so it has to run in a terminal; a merge of flat accessions only gets a new lineage without asking.
+- one legacy accession: it gets a new lineage at version `1`;
+- several studies, a merge: the command lists those with a study PID and asks which lineage to continue, or none for a new lineage, so it has to run in a terminal; a merge of legacy accessions only gets a new lineage without asking.
 
 A dataset of a continued study can keep its block, the last part of its PID.
 If its files are the same as those of a dataset in any earlier version of the lineage, it gets that dataset's block, such as `GHGA.24.ABC.2.DS.K7Q` after `GHGA.24.ABC.1.DS.K7Q`.
@@ -124,6 +124,29 @@ A new lineage gets new blocks for all its datasets, also after a merge.
 A study can be superseded only once.
 Before writing anything, the command refuses a study that is named twice, that no stored submission holds, whose submission is not completed, or that another study supersedes already.
 If that other study's submission is pending, such as one left by a run that stopped before completing, the message names it; finish it with `metadata submit-pending`.
+
+#### metadata replace-study
+
+Records that a study supersedes another study when both are submitted already, such as a study submitted with `metadata submit-pending`, which takes no `--replaces`:
+
+```text
+ghga-datasteward-kit metadata replace-study <old PID> <new PID> \
+  --config-path <metadata config YAML>
+```
+
+Each PID is the exact PID of a study, a study PID or a legacy accession.
+The command adds the old PID to the studies the new study supersedes and prints `Study <new PID> now supersedes <old PID>.`.
+It changes nothing else: the new study keeps its PID, its metadata and its dataset PIDs, and no source event is published.
+
+Before writing anything, the command refuses:
+
+- an old or new study that no stored submission holds, or whose submission is not completed, such as a reserved study PID;
+- an old study that another study supersedes already, as for `--replaces`;
+- an old study that is the new study itself or one of its successors, since the relation would close a cycle;
+- a write that would change more of the new study's stored submission than the studies it supersedes.
+
+If the new study supersedes the old one already, the command prints a warning, writes nothing and succeeds.
+It only adds a relation; a wrong one is corrected by hand in the submission store.
 
 #### metadata submit-legacy
 

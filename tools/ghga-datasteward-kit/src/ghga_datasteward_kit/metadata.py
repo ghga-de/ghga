@@ -231,6 +231,36 @@ def submit_metadata_from_path(  # noqa: PLR0913
     )
 
 
+def replace_study(*, predecessor: str, successor: str, config: MetadataConfig) -> bool:
+    """Save in the replacing study's submission that it replaces the other study.
+    Both studies must be submitted already.
+
+    Returns True if the replacement was saved, and False if the replacing study's
+    submission lists the replaced study already, in which case nothing is written.
+
+    Raises:
+        SubmissionRegistry.PredecessorError: when the study cannot be replaced by
+            the replacing study.
+        SubmissionRegistry.UnexpectedChangeError: when saving would change more of
+            the replacing study's submission than the studies it replaces.
+    """
+    submission_registry = build_submission_registry(config=config)
+    return submission_registry.add_predecessor(
+        predecessor=predecessor, successor=successor
+    )
+
+
+def replace_study_from_path(
+    *, predecessor: str, successor: str, config_path: Path
+) -> bool:
+    """Read the config from the specified path and then record that the study
+    `successor` supersedes the study `predecessor`.
+    """
+    config = load_config_yaml(path=config_path, config_cls=MetadataConfig)
+
+    return replace_study(predecessor=predecessor, successor=successor, config=config)
+
+
 def migrate_accession_store_from_path(*, config_path: Path) -> None:
     """Read the config from the specified path and convert its accession store from
     a flat list of accessions into the JSON format.

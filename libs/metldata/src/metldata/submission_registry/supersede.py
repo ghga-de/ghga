@@ -34,7 +34,7 @@ from metldata.submission_registry.models import SubmissionStatus, SubmissionSumm
 
 
 class PredecessorError(RuntimeError):
-    """Raised when the declared predecessors of a study cannot be superseded by it."""
+    """Raised when a supersede relation between studies cannot be declared."""
 
 
 class DuplicatePredecessorError(PredecessorError):
@@ -95,6 +95,40 @@ class InvalidContinuationError(PredecessorError):
         message = (
             f"The study '{study_pid}' cannot be continued: it must be one of the"
             + f" superseded studies with a study PID, {list(continuable)}."
+        )
+        super().__init__(message)
+
+
+class SuccessorNotFoundError(PredecessorError):
+    """Raised when no submission holds the declared successor."""
+
+    def __init__(self, *, study_pid: str):
+        message = (
+            f"No submission holds the study '{study_pid}', so it cannot supersede"
+            + " another study."
+        )
+        super().__init__(message)
+
+
+class SuccessorNotCompletedError(PredecessorError):
+    """Raised when the submission holding the declared successor is not completed."""
+
+    def __init__(self, *, study_pid: str, submission_id: str):
+        message = (
+            f"The submission '{submission_id}' holding the study '{study_pid}' is not"
+            + " completed, so the study cannot supersede another study."
+        )
+        super().__init__(message)
+
+
+class SupersedeCycleError(PredecessorError):
+    """Raised when superseding a study would close a cycle of successors."""
+
+    def __init__(self, *, predecessor: str, successor: str):
+        message = (
+            f"The study '{predecessor}' cannot be superseded by '{successor}': it is"
+            + f" '{successor}' itself or one of its successors, so it would close a"
+            + " cycle."
         )
         super().__init__(message)
 
@@ -218,6 +252,44 @@ class SupersedeIndex:
             raise PredecessorAlreadySupersededError(
                 study_pid=study_pid, successor=successor
             )
+
+    def validate_successor(self, study_pid: str) -> SubmissionSummary:
+        """Validate a study that is declared to supersede a stored study after both
+        are submitted, and return the submission that holds it. That submission must
+        be completed, so a reservation or a run that stopped is refused.
+
+        Raises:
+            SuccessorNotFoundError: If no submission holds the study.
+            SuccessorNotCompletedError: If the study's submission is not completed.
+        """
+        submission = self.submissions_by_study.get(study_pid)
+        if submission is None:
+            raise SuccessorNotFoundError(study_pid=study_pid)
+
+        if submission.current_status != SubmissionStatus.COMPLETED:
+            raise SuccessorNotCompletedError(
+                study_pid=study_pid, submission_id=submission.id
+            )
+
+        return submission
+
+    def check_no_cycle(self, *, predecessor: str, successor: str) -> None:
+        """Check that `successor` superseding `predecessor` closes no cycle, that is,
+        `predecessor` is neither `successor` nor reached by following the successors
+        of `successor`. A new study has no successors yet, so only a relation between
+        two stored studies needs this check.
+
+        Raises:
+            SupersedeCycleError: If the relation would close a cycle.
+        """
+        visited: set[str] = set()
+        study_pid: str | None = successor
+        # the visited set ends the walk even if the store holds a cycle already
+        while study_pid is not None and study_pid not in visited:
+            if study_pid == predecessor:
+                raise SupersedeCycleError(predecessor=predecessor, successor=successor)
+            visited.add(study_pid)
+            study_pid = self.successor_by_study.get(study_pid)
 
 
 class SettledPredecessors(NamedTuple):

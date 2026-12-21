@@ -102,6 +102,7 @@ The test bed runs the same sequence against a deployment, in `testbed/steps/test
   With `--replaces`, dskit runs `check_predecessors` before `init_submission`, and the upsert checks the predecessors again before minting.
   **Only `PENDING`→`COMPLETED` is ever used.**
   `upsert_submission_content` refuses anything but `PENDING`, and nothing in metldata amends a completed submission.
+  The one exception is `add_predecessor`, which `dskit metadata replace-study` calls for two submitted studies: it adds the old study to the new study's `supersedes` and changes nothing else, keeping the status and publishing no source event.
   `transform` reads only the event store and never the status, so a submission whose upsert published its event is transformed even if it never reached `COMPLETED`, for example when a run stopped before completing.
   dskit does that itself (`ghga_datasteward_kit/amendment/`), and there also stores a new flat-accessioned submission as completed, driving `SubmissionStore`, `generate_accession_map` with its own `LegacyAccessionRegistry`, and `SourceEventPublisher` directly rather than through the registry — see Journey A's accession notes below.
 - `SubmissionStatus` (`models.py:31`) *defines* `DEPRECATED_*`, `PUBLISHED`, `HIDDEN_*`, `EMPTIED_*`, `CANCELED`, `IN_REVIEW` — **none are ever set**.

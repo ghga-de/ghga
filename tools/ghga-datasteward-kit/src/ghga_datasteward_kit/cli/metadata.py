@@ -64,7 +64,7 @@ def submit(
         typer.Option(
             help=(
                 "The exact PID of a study the new study supersedes, a study PID or a"
-                " flat accession. Repeat it to merge several studies."
+                " legacy accession. Repeat it to merge several studies."
             ),
         ),
     ] = None,
@@ -129,6 +129,60 @@ def _choose_merge_lineage(continuable: Sequence[str]) -> str | None:
         typer.echo(f"Choose a number from 1 to {new_lineage}.")
 
     return None if answer == new_lineage else continuable[answer - 1]
+
+
+@cli.command(no_args_is_help=True)
+def replace_study(
+    old_pid: str = typer.Argument(
+        ...,
+        help="The exact PID of the superseded study, a study PID or a legacy"
+        " accession.",
+    ),
+    new_pid: str = typer.Argument(
+        ...,
+        help="The exact PID of the study that supersedes it, a study PID or a legacy"
+        " accession.",
+    ),
+    config_path: Path = typer.Option(
+        ...,
+        help="Path to a config YAML.",
+        exists=True,
+        file_okay=True,
+        dir_okay=False,
+        readable=True,
+    ),
+):
+    """Record that a submitted study supersedes another submitted study.
+
+    Both studies must be held by completed submissions. The old study must not be
+    superseded already. The new study must not already be an older version of the
+    old study: if B supersedes A, A cannot then supersede B.
+
+    Nothing else about the new study changes: its metadata and PIDs stay the same.
+    """
+    logging.basicConfig(level=logging.CRITICAL)
+    try:
+        written = metadata.replace_study_from_path(
+            predecessor=old_pid, successor=new_pid, config_path=config_path
+        )
+    # every refusal writes nothing
+    except (
+        SubmissionRegistry.PredecessorError,
+        SubmissionRegistry.UnexpectedChangeError,
+    ) as error:
+        message = str(error)
+        # metldata names no dskit commands, so the way to finish it is added here
+        if isinstance(error, SubmissionRegistry.PredecessorSupersededByPendingError):
+            message += " Finish it with 'dskit metadata submit-pending'."
+        typer.echo(message)
+        raise typer.Abort() from error
+
+    if written:
+        typer.echo(f"Study {new_pid} now supersedes {old_pid}.")
+    else:
+        typer.echo(
+            f"Warning: Study {new_pid} supersedes {old_pid} already, nothing changed."
+        )
 
 
 @cli.command(no_args_is_help=True)

@@ -42,6 +42,9 @@ from ghga_datasteward_kit.amendment.exceptions import (
 )
 from ghga_datasteward_kit.cli.metadata import amend, list_pending, submit, transform
 from ghga_datasteward_kit.cli.metadata import (
+    replace_study as replace_study_command,
+)
+from ghga_datasteward_kit.cli.metadata import (
     reserve_study_pid as reserve_study_pid_command,
 )
 from ghga_datasteward_kit.cli.metadata import submit_legacy as submit_legacy_command
@@ -53,6 +56,7 @@ from metldata.model_utils.metadata_validator import MetadataValidationError
 from metldata.submission_registry.models import Submission
 from metldata.submission_registry.submission_registry import SubmissionRegistry
 from metldata.submission_registry.submission_store import SubmissionStore
+from metldata.submission_registry.supersede import PredecessorAlreadySupersededError
 from tests.fixtures.metadata import (
     AMENDED_METADATA_PATH,
     ARCHIVE_METADATA_CONFIG_PATH,
@@ -1266,6 +1270,125 @@ def test_submit_replaces_unknown_study_writes_nothing(
         SubmissionRegistry.PredecessorNotFoundError(study_pid="GHGA.24.ZZZ.1")
     )
     assert not submission_paths()
+
+
+def replace_study(*, old_pid: str, new_pid: str) -> None:
+    """Run `replace-study` with the test config."""
+    replace_study_command(
+        old_pid=old_pid, new_pid=new_pid, config_path=METADATA_CONFIG_PATH
+    )
+
+
+def read_files_by_path() -> dict[Path, bytes]:
+    """Return the bytes of every stored submission, by path."""
+    return {path: path.read_bytes() for path in submission_paths()}
+
+
+def test_replace_study_records_relation(
+    example_workdir: Path, capsys: pytest.CaptureFixture[str]
+):
+    """`replace-study` adds the old study to the new study's `supersedes`, keeping
+    the new study's PID, and says so.
+    """
+    old_pid = study_pid_of(submit_study())
+    new_submission = submit_study()
+    new_pid = study_pid_of(new_submission)
+
+    replace_study(old_pid=old_pid, new_pid=new_pid)
+
+    stored = read_submission(submission_id=new_submission["id"])
+    assert stored == {**new_submission, "supersedes": [old_pid]}
+    assert capsys.readouterr().out.splitlines()[-1] == (
+        f"Study {new_pid} now supersedes {old_pid}."
+    )
+
+
+def test_replace_study_repeated_warns_and_writes_nothing(
+    example_workdir: Path, capsys: pytest.CaptureFixture[str]
+):
+    """Repeating `replace-study` for a recorded relation succeeds with a warning and
+    writes nothing.
+    """
+    old_pid = study_pid_of(submit_study())
+    new_pid = study_pid_of(submit_study())
+    replace_study(old_pid=old_pid, new_pid=new_pid)
+    files_before = read_files_by_path()
+
+    replace_study(old_pid=old_pid, new_pid=new_pid)
+
+    assert read_files_by_path() == files_before
+    assert capsys.readouterr().out.splitlines()[-1] == (
+        f"Warning: Study {new_pid} supersedes {old_pid} already, nothing changed."
+    )
+
+
+def _closing_a_cycle() -> tuple[str, str, Exception]:
+    first = study_pid_of(submit_study())
+    second = study_pid_of(submit_study())
+    replace_study(old_pid=first, new_pid=second)
+    return (
+        second,
+        first,
+        SubmissionRegistry.SupersedeCycleError(predecessor=second, successor=first),
+    )
+
+
+def _superseded_already() -> tuple[str, str, Exception]:
+    old_pid = study_pid_of(submit_study())
+    first_successor = study_pid_of(submit_study(replaces=[old_pid]))
+    return (
+        old_pid,
+        study_pid_of(submit_study()),
+        PredecessorAlreadySupersededError(study_pid=old_pid, successor=first_successor),
+    )
+
+
+def _unknown_old_study() -> tuple[str, str, Exception]:
+    return (
+        "GHGA.24.ZZZ.1",
+        study_pid_of(submit_study()),
+        SubmissionRegistry.PredecessorNotFoundError(study_pid="GHGA.24.ZZZ.1"),
+    )
+
+
+def _new_study_not_completed() -> tuple[str, str, Exception]:
+    submission_id, reserved_pid = reserve()
+    return (
+        study_pid_of(submit_study()),
+        reserved_pid,
+        SubmissionRegistry.SuccessorNotCompletedError(
+            study_pid=reserved_pid, submission_id=submission_id
+        ),
+    )
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        _closing_a_cycle,
+        _superseded_already,
+        _unknown_old_study,
+        _new_study_not_completed,
+    ],
+    ids=["cycle", "superseded_already", "unknown_pid", "not_completed"],
+)
+def test_replace_study_refusal_shown(
+    case: Callable[[], tuple[str, str, Exception]],
+    example_workdir: Path,
+    capsys: pytest.CaptureFixture[str],
+):
+    """A relation that cannot be declared is refused with metldata's message, and
+    nothing is written.
+    """
+    old_pid, new_pid, expected_error = case()
+    files_before = read_files_by_path()
+    capsys.readouterr()
+
+    with pytest.raises(typer.Abort):
+        replace_study(old_pid=old_pid, new_pid=new_pid)
+
+    assert capsys.readouterr().out.splitlines()[-1] == str(expected_error)
+    assert read_files_by_path() == files_before
 
 
 @pytest.mark.usefixtures("legacy_amendment")
