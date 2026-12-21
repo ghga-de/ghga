@@ -145,7 +145,8 @@ def test_migrate_db_down_and_back_up(monkeypatch: pytest.MonkeyPatch):
     result = CliRunner().invoke(cli, ["migrate-db"])
     assert isinstance(result.exception, DbDowngradedError)
 
-    # The release at version 2 starts, which clears the flag
+    # The release at version 2 starts, which clears the flag. The option's default is
+    # bound at import, so the old release's DB_VERSION is passed as the target instead.
     with monkeypatch.context() as old_release:
         old_release.setattr(main, "MIGRATION_MAP", {2: V2Migration})
         result = CliRunner().invoke(cli, ["migrate-db", "--target-db-version=2"])
