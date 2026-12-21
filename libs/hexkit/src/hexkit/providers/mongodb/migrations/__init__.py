@@ -20,6 +20,7 @@ from ._manager import (
     MigrationManager,
     MigrationMap,
     MigrationStepError,
+    lowest_target_version,
 )
 from ._utils import (
     DbVersionMismatchError,
@@ -42,5 +43,6 @@ __all__ = [
     "MigrationStepError",
     "Reversible",
     "check_db_version",
+    "lowest_target_version",
     "validate_doc",
 ]

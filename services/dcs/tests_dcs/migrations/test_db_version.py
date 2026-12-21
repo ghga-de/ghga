@@ -13,14 +13,18 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Test that the CLI runs a command only on a database at `DB_VERSION`."""
+"""Test that the CLI runs a command only on a database at `DB_VERSION`, and that
+`migrate-db` refuses a target version it can't migrate down to.
+"""
 
 import pytest
+import typer
 from typer.main import get_group
 from typer.testing import CliRunner
 
 from dcs import cli as cli_module
 from dcs import main
+from dcs.main import DB_VERSION, MIN_TARGET_DB_VERSION
 from hexkit.providers.mongodb.migrations import DbVersionMismatchError
 from hexkit.providers.mongodb.testutils import MongoDbFixture
 from tests_dcs.fixtures.config import get_config
@@ -67,3 +71,30 @@ def test_command_runs_after_migrate_db(command: str, monkeypatch: pytest.MonkeyP
     result = CliRunner().invoke(cli, [command])
     assert result.exit_code == 0, result.output
     assert calls == [command]
+
+
+@pytest.mark.parametrize(
+    "target_db_version", [MIN_TARGET_DB_VERSION - 1, DB_VERSION + 1]
+)
+def test_migrate_db_refuses_target_out_of_range(
+    target_db_version: int, monkeypatch: pytest.MonkeyPatch
+):
+    """`migrate-db` refuses a target version below `MIN_TARGET_DB_VERSION` or above
+    `DB_VERSION`.
+    """
+    migrate_calls: list[int] = []
+
+    async def record_migrate_db(*, target_version: int) -> None:
+        migrate_calls.append(target_version)
+
+    monkeypatch.setattr(cli_module, "migrate_db", record_migrate_db)
+
+    # Outside standalone mode, the CLI raises the usage error instead of printing it
+    result = CliRunner().invoke(
+        cli,
+        ["migrate-db", f"--target-db-version={target_db_version}"],
+        standalone_mode=False,
+    )
+    assert isinstance(result.exception, typer.BadParameter), result.output
+    assert result.exception.param and result.exception.param.name == "target_db_version"
+    assert not migrate_calls

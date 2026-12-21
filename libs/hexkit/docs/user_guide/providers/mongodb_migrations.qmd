@@ -159,6 +159,8 @@ All the building blocks above work the same way in `unapply()`; the temporary co
 
 When the manager finds the database at a *higher* version than the service expects, it runs the affected migrations' `unapply()` methods in descending order.
 If one of them is not reversible, the backward migration fails with an error — so whether to offer reversibility is decided per migration.
+[`lowest_target_version`](../../reference/providers.mongodb.migrations.lowest_target_version.qmd) returns the lowest version a migration map can go down to: the highest version whose migration isn't reversible, or 1.
+A service can use it to refuse a lower target before any migration runs, for example as the minimum of a command line option.
 
 ### The Downgrade Flag
 

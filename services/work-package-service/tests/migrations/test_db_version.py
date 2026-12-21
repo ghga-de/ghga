@@ -25,15 +25,14 @@ from typer.testing import CliRunner
 from hexkit.providers.mongodb.migrations import (
     DbDowngradedError,
     DbVersionMismatchError,
-    MigrationDefinition,
 )
 from hexkit.providers.mongodb.testutils import MongoDbFixture
 from tests.fixtures import fixture_config  # noqa: F401
 from wps import cli as cli_module
 from wps import main
 from wps.config import Config
-from wps.main import DB_VERSION, MIN_TARGET_DB_VERSION, lowest_target_version
-from wps.migrations import MIGRATION_MAP, V2Migration
+from wps.main import DB_VERSION, MIN_TARGET_DB_VERSION
+from wps.migrations import V2Migration
 
 cli = cli_module.cli
 
@@ -78,24 +77,6 @@ def test_command_runs_after_migrate_db(command: str, monkeypatch: pytest.MonkeyP
     result = CliRunner().invoke(cli, [command])
     assert result.exit_code == 0, result.output
     assert calls == [command]
-
-
-def test_lowest_target_version():
-    """The lowest target version is the highest version that can't be unapplied."""
-
-    class V3IrreversibleMigration(MigrationDefinition):
-        """V3 migration that doesn't subclass `Reversible`"""
-
-        version = 3
-
-        async def apply(self):
-            pass
-
-    # All wps migrations can be unapplied, so the database can go down to version 1
-    assert lowest_target_version(MIGRATION_MAP) == 1
-
-    # An irreversible V3 keeps the database at version 3
-    assert lowest_target_version({2: V2Migration, 3: V3IrreversibleMigration}) == 3
 
 
 @pytest.mark.parametrize(
