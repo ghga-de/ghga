@@ -17,7 +17,9 @@
 """Logic for storing submission metadata."""
 
 import json
+import os
 from pathlib import Path
+from uuid import uuid4
 
 from pydantic import Field
 from pydantic_settings import BaseSettings
@@ -65,10 +67,24 @@ class SubmissionStore:
         return self._config.submission_store_dir / f"{submission_id}.json"
 
     def _save(self, *, submission: models.Submission) -> None:
-        """Save a submission to a JSON file."""
+        """Save a submission to a JSON file.
+
+        The JSON is written to a temporary file in the same directory and then moved
+        onto the submission's file, so that a write that fails leaves the earlier
+        file whole instead of truncated. The temporary file does not end in `.json`,
+        so it is never read as a submission.
+        """
         json_path = self._get_submission_json_path(submission_id=submission.id)
-        with open(json_path, "w", encoding="utf-8") as file:
-            file.write(submission.model_dump_json(indent=4))
+        temp_path = json_path.with_name(f".{json_path.name}.{uuid4().hex}.tmp")
+        try:
+            # "x" refuses an existing file; the new file gets the default
+            # permissions, so permissions set by hand on the earlier file are lost
+            with open(temp_path, "x", encoding="utf-8") as file:
+                file.write(submission.model_dump_json(indent=4))
+            os.replace(temp_path, json_path)
+        except BaseException:
+            temp_path.unlink(missing_ok=True)
+            raise
 
     def exists(self, *, submission_id: str) -> bool:
         """Check whether a submission with the specified ID exists."""

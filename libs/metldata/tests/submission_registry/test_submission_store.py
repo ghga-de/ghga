@@ -15,6 +15,8 @@
 
 """Testing the submission store."""
 
+import os
+
 import pytest
 
 from ghga_service_commons.utils.utc_dates import now_as_utc
@@ -106,3 +108,37 @@ def test_query_non_existing(
 
     with pytest.raises(SubmissionStore.SubmissionDoesNotExistError):
         _ = submission_store.get_by_id(submission_id="non-exisitng-id")
+
+
+def _fail(*args, **kwargs):
+    raise OSError("simulated failure")
+
+
+@pytest.mark.parametrize(
+    "target, name",
+    [(Submission, "model_dump_json"), (os, "replace")],
+    ids=["while_writing", "while_moving"],
+)
+def test_failed_update_keeps_earlier_file(
+    config_sub_fixture: SubmissionConfig,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    target: object,
+    name: str,
+):
+    """An update that fails while writing the JSON or while moving it into place
+    leaves the earlier file as it was, and no temporary file behind.
+    """
+    submission_store = SubmissionStore(config=config_sub_fixture)
+    submission_store.insert_new(submission=EXAMPLE_SUBMISSION)
+    store_dir = config_sub_fixture.submission_store_dir
+    json_path = store_dir / f"{EXAMPLE_SUBMISSION.id}.json"
+    bytes_before = json_path.read_bytes()
+    updated = EXAMPLE_SUBMISSION.model_copy(update={"title": "updated"})
+    monkeypatch.setattr(target, name, _fail)
+
+    with pytest.raises(OSError, match="simulated failure"):
+        submission_store.update_existing(submission=updated)
+
+    monkeypatch.undo()
+    assert json_path.read_bytes() == bytes_before
+    assert list(store_dir.iterdir()) == [json_path]
