@@ -13,7 +13,7 @@ Your release is named {{ .Release.Name }}.
 
 This release needs kafka-secret present in its own namespace
 ({{ .Release.Namespace }}) - the KafkaUser's own client certificate. Strimzi
-generates it in the "{{ .Values.kafkaUser.clusterNamespace }}" namespace, alongside
+generates it in the "{{ .Values.kafkaCluster.namespace }}" namespace, alongside
 the KafkaUser resource this release creates, and Reflector copies it here -
 this chart already sets the required reflection annotations on it, but
 Reflector itself has to be running in the cluster for that to happen.

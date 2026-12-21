@@ -146,10 +146,11 @@ for the full set of configurable values.
 | `autoscaling.metrics` | Extra raw HPA metric entries appended after CPU/memory | `[]` |
 | `topicPrefix` | Prefix prepended to every Kafka topic name this chart renders/references | `""` |
 | `kafkaTopicsParameters` | Fold `_topics`/`_consumerGroup` into the rendered config.yaml as service config parameters (topic name/type env vars); set false to render topics for KafkaUser ACLs only, without also injecting them as config | `true` |
+| `kafkaCluster.name` | Name of the Strimzi Kafka cluster, set as the strimzi.io/cluster label | `"kafka"` |
+| `kafkaCluster.namespace` | Namespace the Strimzi cluster runs in, where the KafkaUser and KafkaTopic resources go | `"strimzi"` |
+| `kafkaCluster.caCertSecretName` | Secret holding the Kafka cluster's CA cert, mounted alongside the user's own TLS secret | `"kafka-cluster-ca-cert"` |
 | `kafkaUser.enabled` | Render a Strimzi KafkaUser (TLS cert + ACLs from _topics/_consumerGroup) | `false` |
-| `kafkaUser.clusterName` |  | `"kafka"` |
-| `kafkaUser.clusterNamespace` |  | `"strimzi"` |
-| `kafkaUser.caCertSecretName` | Secret holding the Kafka cluster's CA cert, mounted alongside the user's own TLS secret | `"kafka-cluster-ca-cert"` |
+| `kafkaTopic.enabled` | Render a Strimzi KafkaTopic for each _topics entry with a kafkaTopic block (partitions, replicas, config); enable it on only one release per topic, since two releases cannot own the same resource | `false` |
 | `mongodb.dbName` | Database name; combined with dbNamePrefix and injected into config.yaml as db_name. NOTE: mongodb.dbName is the fallback used when the top-level dbName (set per-member, not defaulted here) is empty | `""` |
 | `apiBasePath` | Public API path prefix; combined with apiBasePathPrefix (set by an aliasing umbrella) and injected into config.yaml as api_root_path | `"/test/op/"` |
 | `serviceName` | Logical service name; combined with serviceNamePrefix and injected into config.yaml as service_name | `"test-oidc-provider"` |
@@ -182,4 +183,4 @@ for the full set of configurable values.
 | `authorizationPolicy.extraRules` | Raw Istio rules added as they are, such as the ingress gateway; each needs from unless it sets allowAnySource: true. Templated | `[]` |
 | `networkPolicy.enabled` | Render a NetworkPolicy restricting ingress traffic to the pod | `false` |
 | `networkPolicy.ingress` | Only allow traffic from namespaces labeled `ghga-ingress: allow`, on the Service's own ports | `[{"from": [{"namespaceSelector": {"matchLabels": {"ghga-ingress": "allow"}}}]}]` |
-| `strimziApiVersion` | apiVersion used for the rendered Strimzi KafkaUser resource | `"kafka.strimzi.io/v1"` |
+| `strimziApiVersion` | apiVersion used for the rendered Strimzi KafkaUser and KafkaTopic resources | `"kafka.strimzi.io/v1"` |

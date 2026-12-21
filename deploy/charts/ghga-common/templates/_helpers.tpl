@@ -33,7 +33,7 @@
 {{- end -}}
 {{- if .Values.kafkaUser.enabled }}
 {{- $kafkauser := dict "name" "kafka-secret" "secret" (dict "secretName" (print .Release.Namespace "-"  (include "common.names.fullname" $)) "optional" false) }}
-{{- $cluster_ca_cert := dict "name" "cluster-ca-cert" "secret" (dict "secretName" .Values.kafkaUser.caCertSecretName "optional" false) }}
+{{- $cluster_ca_cert := dict "name" "cluster-ca-cert" "secret" (dict "secretName" .Values.kafkaCluster.caCertSecretName "optional" false) }}
 {{- $volumes = append $volumes $kafkauser }}
 {{- $volumes = append $volumes $cluster_ca_cert }}
 {{- end }}

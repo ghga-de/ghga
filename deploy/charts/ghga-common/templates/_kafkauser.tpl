@@ -5,7 +5,7 @@ apiVersion: {{ .Values.strimziApiVersion }}
 kind: KafkaUser
 metadata:
   labels:
-    strimzi.io/cluster: {{ .Values.kafkaUser.clusterName }}
+    strimzi.io/cluster: {{ .Values.kafkaCluster.name }}
     {{- if .Values.commonLabels }}
     {{- include "common.tplvalues.render" ( dict "value" .Values.commonLabels "context" $ ) | nindent 4 }}
     {{- end }}
@@ -14,7 +14,7 @@ metadata:
     {{- include "common.tplvalues.render" ( dict "value" .Values.commonAnnotations "context" $ ) | nindent 4 }}
   {{- end }}
   name: {{ .Release.Namespace }}-{{ include "common.names.fullname" . }}
-  namespace: {{ .Values.kafkaUser.clusterNamespace }}
+  namespace: {{ .Values.kafkaCluster.namespace }}
 spec:
   authentication:
     type: tls
