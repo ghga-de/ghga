@@ -27,7 +27,7 @@ from ghga_service_commons.api import run_server
 from hexkit.correlation import set_new_correlation_id
 from hexkit.log import configure_logging
 from hexkit.opentelemetry import configure_opentelemetry
-from hexkit.providers.mongodb.migrations import MigrationManager
+from hexkit.providers.mongodb.migrations import MigrationManager, lowest_target_version
 from hexkit.providers.mongokafka import MongoKafkaDaoPublisherFactory
 from rs.adapters.outbound.dao import (
     get_box_dao,
@@ -47,15 +47,19 @@ from rs.ports.inbound.priority import UploadBoxPriorityManagerPort
 log = logging.getLogger(__name__)
 
 DB_VERSION = 2
+MIN_TARGET_DB_VERSION = lowest_target_version(MIGRATION_MAP)
 
 
-async def migrate_db():
-    """Run database migrations as a one-off command."""
+async def migrate_db(*, target_version: int = DB_VERSION) -> None:
+    """Run database migrations as a one-off command.
+
+    A `target_version` below `DB_VERSION` migrates the database down.
+    """
     config = Config()
     configure_logging(config=config)
 
     async with MigrationManager(
-        config=config, target_version=DB_VERSION, migration_map=MIGRATION_MAP
+        config=config, target_version=target_version, migration_map=MIGRATION_MAP
     ) as mm:
         await mm.migrate_or_wait()
 

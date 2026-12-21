@@ -75,7 +75,7 @@ The executable `wps` takes one of these commands:
 
 - `run-rest` runs the HTTP REST API
 - `consume-events` runs an event consumer listening to the configured topics
-- `migrate-db` runs the database migrations
+- `migrate-db` runs the database migrations; `--target-db-version` sets the version to migrate to, such as an older one to migrate the database down
 
 [Running a service](../README.md#running-a-service) shows how to start, build and deploy it.
 

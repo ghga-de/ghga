@@ -23,7 +23,13 @@ import typer
 
 from hexkit.providers.mongodb.migrations import check_db_version
 from pcs.config import Config
-from pcs.main import DB_VERSION, migrate_db, publish_events, run_rest_app
+from pcs.main import (
+    DB_VERSION,
+    MIN_TARGET_DB_VERSION,
+    migrate_db,
+    publish_events,
+    run_rest_app,
+)
 
 cli = typer.Typer()
 
@@ -54,6 +60,16 @@ def sync_run_publish_events(
 
 
 @cli.command(name="migrate-db")
-def sync_migrate_db():
+def sync_migrate_db(
+    target_db_version: Annotated[
+        int,
+        typer.Option(
+            min=MIN_TARGET_DB_VERSION,
+            max=DB_VERSION,
+            help="The database version to migrate to. A version below the default"
+            + " migrates the database down, as far as the migrations can be reversed.",
+        ),
+    ] = DB_VERSION,
+):
     """Run database migrations."""
-    asyncio.run(migrate_db())
+    asyncio.run(migrate_db(target_version=target_db_version))

@@ -18,12 +18,16 @@
 from ghga_service_commons.api import run_server
 from hexkit.log import configure_logging
 from hexkit.opentelemetry import configure_opentelemetry
-from hexkit.providers.mongodb.migrations import MigrationManager
+from hexkit.providers.mongodb.migrations import (
+    MigrationManager,
+    lowest_target_version,
+)
 from wps.config import Config
 from wps.migrations import MIGRATION_MAP
 from wps.prepare import prepare_consumer, prepare_rest_app
 
 DB_VERSION = 3
+MIN_TARGET_DB_VERSION = lowest_target_version(MIGRATION_MAP)
 
 
 async def run_rest_app() -> None:
@@ -46,11 +50,14 @@ async def consume_events(run_forever: bool = True) -> None:
         await consumer.event_subscriber.run(forever=run_forever)
 
 
-async def migrate_db() -> None:
-    """Run database migrations as a one-off command."""
+async def migrate_db(*, target_version: int = DB_VERSION) -> None:
+    """Run database migrations as a one-off command.
+
+    A `target_version` below `DB_VERSION` migrates the database down.
+    """
     config = Config()
     configure_logging(config=config)
     async with MigrationManager(
-        config=config, target_version=DB_VERSION, migration_map=MIGRATION_MAP
+        config=config, target_version=target_version, migration_map=MIGRATION_MAP
     ) as mm:
         await mm.migrate_or_wait()

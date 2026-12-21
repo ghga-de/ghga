@@ -23,8 +23,9 @@ Twelve services migrate today: ars, auth-service, dcs, dlqs, fis, ifrs, nos, ns,
 | Definitions | `migrations/definitions/v2.py`, `v3.py` | One `MigrationDefinition` subclass per version, named `V<n>Migration` |
 | Migration map | `migrations/entry.py` | `MIGRATION_MAP: MigrationMap = {2: V2Migration, 3: V3Migration}`, exported by `migrations/__init__.py` |
 | Target version | `main.py` | `DB_VERSION = 3`, the version this release expects |
-| Migration entry point | `main.py` | `migrate_db()`, which opens `MigrationManager` with `DB_VERSION` and `MIGRATION_MAP` and calls `migrate_or_wait()` |
-| Commands | `cli.py` | `migrate-db`, which runs `migrate_db()`, and a typer callback that calls `check_db_version()` before any other command |
+| Lowest target | `main.py` | `MIN_TARGET_DB_VERSION`, the lowest version the migrations in `MIGRATION_MAP` can go down to |
+| Migration entry point | `main.py` | `migrate_db()`, which opens `MigrationManager` with a target version, `DB_VERSION` by default, and `MIGRATION_MAP` and calls `migrate_or_wait()` |
+| Commands | `cli.py` | `migrate-db`, which runs `migrate_db()` with the version given by `--target-db-version`, and a typer callback that calls `check_db_version()` before any other command |
 | Config | `config.py` | `Config` inherits `MigrationConfig` |
 | Chart values | `chart-values.yaml` | `migrationInitContainer` with `executable` and `executableArgs: [migrate-db]`, and the migration settings under `config` |
 
@@ -44,10 +45,16 @@ After the init container, the main container's command checks the version first.
 The equality is deliberate: a pod of the old release that restarts after the new release has migrated stops instead of working on a schema it does not know.
 Anything else that starts a service, such as a local run, must run `migrate-db` first, too.
 
-Rolling back a release that migrated is not possible yet.
+Rolling back a release that migrated needs the database migrated down first.
 The older release's map lacks the newer definitions, so its `migrate-db` fails with `NotImplementedError` on a database that is ahead.
-Migrating down needs the newer release's code with the older release's `DB_VERSION` as target, and `migrate-db` always targets its own release's `DB_VERSION`.
-A target-version option for `migrate-db` and a rollback procedure are planned; until they exist, avoid rolling back across a migration, or restore the database from a backup.
+The newer release's image migrates down instead: `migrate-db --target-db-version=<older DB_VERSION>` runs the `unapply()` of each newer migration, newest first.
+The option accepts versions from `MIN_TARGET_DB_VERSION` to `DB_VERSION`.
+`MIN_TARGET_DB_VERSION` is the highest version whose migration can't be reversed, so a target below it is refused before any migration runs; rolling back across such a migration (dcs V3, fis V2 and V4, ifrs V3, ns V2) needs a backup restore.
+The platform release notes list the services whose `DB_VERSION` changed, and whether each change can be reversed.
+
+The downgrade sets a flag in the `<abbr>DbVersionsDowngrade` collection, so a pod of the newer release that starts again refuses to migrate the database back up.
+The older release clears the flag when its `migrate-db` runs; after that, the newer release migrates up again.
+A procedure for running the downgrade on the deployments isn't written yet.
 
 ## Adding a migration
 
@@ -72,8 +79,8 @@ Whatever the shape:
 
 - **The change function should be idempotent:** it returns a document already in the new shape unchanged and raises on a shape that is neither old nor new, as wps `v3.py` does.
   A database whose version record is missing then passes through the migration unchanged, and an unknown shape stops a migration inside `auto_finalize` before the original collections change.
-- **Make it reversible when you can:** inherit `Reversible` and implement `unapply()`, so the test can check the round trip and the planned rollback can undo it.
-  A migration that drops data or derives new IDs cannot be reversed (dcs V3, fis V2, ifrs V3, ns V2); leave `Reversible` out.
+- **Make it reversible when you can:** inherit `Reversible` and implement `unapply()`, so the test can check the round trip and a rollback can undo it.
+  A migration that drops data or derives new IDs cannot be reversed (dcs V3, fis V2 and V4, ifrs V3, ns V2); leave `Reversible` out.
 
 ## The first migration of a service
 
@@ -82,7 +89,7 @@ ucs already inherits `MigrationConfig` in its `Config`, so deployments need no c
 
 The first migration is version 2, since hexkit reserves version 1 for an unversioned database.
 Add, besides the definition, everything in the [table](#the-parts): the `migrations/` package, `DB_VERSION = 2`, `migrate_db()`, the `migrate-db` command and the version check in `cli.py`, the chart values, the `migrate-db` line in the README's list of commands, and `tests/.../test_db_version.py`.
-Copy `migrate_db()` from wps [`main.py`](../../services/work-package-service/src/wps/main.py) and the `check_version` callback from wps [`cli.py`](../../services/work-package-service/src/wps/cli.py).
+Copy `MIN_TARGET_DB_VERSION` and `migrate_db()` from wps [`main.py`](../../services/work-package-service/src/wps/main.py), and the `migrate-db` command and the `check_version` callback from wps [`cli.py`](../../services/work-package-service/src/wps/cli.py).
 The callback lets `--help` through by checking `sys.argv`, since Click parses a command's own `--help` only after the callback has run; without it, `<command> --help` would need a database at `DB_VERSION`.
 Run `just charts` and `just service-docs` afterwards, since the chart and the README's parameter list are generated; the README's list of commands is written by hand.
 
@@ -95,6 +102,7 @@ A service's migrations have two kinds of test; in wps both are under `tests/migr
   Add a case with documents already in the new shape when the change function guards against them.
 - **The version check** (`test_db_version.py`): every command except `migrate-db` refuses an empty database and runs once `migrate-db` has migrated it.
   The test reads the commands from the typer app, so a new command is covered without a change.
+  The same file checks that `migrate-db` refuses a target outside its range, and that it migrates down and back up as the downgrade flag allows.
 
 `just test services/<member>` runs both; they need Docker for the MongoDB test container.
 

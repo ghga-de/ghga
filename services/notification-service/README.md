@@ -44,7 +44,7 @@ Links, emphasis, code and HTML stay text, since the body can hold user input.
 The executable `ns` takes one of these commands, and fails without one:
 
 - `consume-events` runs an event consumer listening to the configured topics
-- `migrate-db` runs the database migrations
+- `migrate-db` runs the database migrations; `--target-db-version` migrates the database down to an older version, as far as its migrations can be reversed
 
 [Running a service](../README.md#running-a-service) shows how to start, build and deploy it.
 

@@ -17,11 +17,18 @@
 
 import asyncio
 import sys
+from typing import Annotated
 
 import typer
 
 from dlqs.config import Config
-from dlqs.main import DB_VERSION, consume_events, migrate_db, run_rest_app
+from dlqs.main import (
+    DB_VERSION,
+    MIN_TARGET_DB_VERSION,
+    consume_events,
+    migrate_db,
+    run_rest_app,
+)
 from hexkit.providers.mongodb.migrations import check_db_version
 
 cli = typer.Typer()
@@ -49,6 +56,16 @@ def sync_consume_events(run_forever: bool = True):
 
 
 @cli.command(name="migrate-db")
-def sync_migrate_db():
+def sync_migrate_db(
+    target_db_version: Annotated[
+        int,
+        typer.Option(
+            min=MIN_TARGET_DB_VERSION,
+            max=DB_VERSION,
+            help="The database version to migrate to. A version below the default"
+            + " migrates the database down, as far as the migrations can be reversed.",
+        ),
+    ] = DB_VERSION,
+):
     """Run database migrations."""
-    asyncio.run(migrate_db())
+    asyncio.run(migrate_db(target_version=target_db_version))
