@@ -65,6 +65,11 @@ def lowest_target_version(migration_map: MigrationMap) -> int:
     A migration that doesn't subclass `Reversible` can't be unapplied, so the database
     can't go below its version. If every migration is reversible, the database can go
     down to version 1.
+
+    The map must have a migration for every version from 2 up to its highest. A missing
+    version isn't counted, so the result can be too low: a target below the missing
+    version would be allowed, and the manager would then refuse it with
+    `NotImplementedError`.
     """
     return max(
         (

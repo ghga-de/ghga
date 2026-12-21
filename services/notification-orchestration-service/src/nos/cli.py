@@ -62,7 +62,7 @@ def sync_migrate_db(
             min=MIN_TARGET_DB_VERSION,
             max=DB_VERSION,
             help="The database version to migrate to. A version below the default"
-            + " migrates the database down.",
+            + " migrates the database down, as far as the migrations can be reversed.",
         ),
     ] = DB_VERSION,
 ):

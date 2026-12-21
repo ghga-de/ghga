@@ -91,8 +91,9 @@ def sync_migrate_db(
     target_db_version: Annotated[
         int | None,
         typer.Option(
-            help="The database version to migrate to, by default the one this release"
-            + " expects. A lower version migrates the database down.",
+            help="The database version to migrate to: by default the one this release"
+            + " expects, which is also the highest allowed. A lower version migrates the"
+            + " database down, as far as the migrations can be reversed.",
         ),
     ] = None,
 ):
