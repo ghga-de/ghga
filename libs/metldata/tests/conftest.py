@@ -16,6 +16,8 @@
 
 """Shared fixtures"""
 
+import pytest
+
 # The container fixtures persist across the whole session.
 # The kafka- and mongodb_fixtures reset the underlying container state for each test,
 # and they only have a function scope
@@ -30,3 +32,7 @@ from hexkit.providers.mongodb.testutils import (  # noqa: F401
 )
 from tests.fixtures.config import config_sub_fixture  # noqa: F401
 from tests.fixtures.event_handling import file_system_event_fixture  # noqa: F401
+
+# The test modules import the helpers of this module, which is not a test module
+# itself, so it is registered to get rich assertion introspection.
+pytest.register_assert_rewrite("tests.fixtures.submissions")
