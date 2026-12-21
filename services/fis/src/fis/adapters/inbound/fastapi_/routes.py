@@ -202,12 +202,13 @@ async def validate_version(
     summary="Lease the next waiting file to the caller",
     description=(
         "Serve at most one file of the Data Hub (storage_alias) and lease it to the"
-        + " caller. Files of the highest-priority upload box go first."
+        + " caller. Files of the highest-priority upload box go first. The response"
+        + " carries a new object ID to write the re-encrypted file under."
     ),
     operation_id="claimUpload",
     tags=["FileIngestService"],
     status_code=status.HTTP_200_OK,
-    response_model=models.BaseFileInformation,
+    response_model=models.ClaimedFile,
     responses={
         status.HTTP_204_NO_CONTENT: {"description": "No file is waiting"},
         status.HTTP_503_SERVICE_UNAVAILABLE: {
@@ -223,7 +224,7 @@ async def claim_upload(
     _token: Annotated[JWT, require_data_hub_jwt],
     _dhfs_version_constraint: dummies.DhfsVersionConstraint,
     claimant: models.Claimant = Body(),
-) -> models.BaseFileInformation | Response:
+) -> models.ClaimedFile | Response:
     """Lease the next waiting file of a Data Hub (storage_alias) to the caller."""
     check_and_log_user_agent_header(
         request=request,
@@ -413,7 +414,8 @@ async def get_removable_files(
     """Returns a subset of the provided object ID list containing the IDs of all S3
     objects which may be now removed from the interrogation bucket.
 
-    Object IDs that don't match any FileUploads of the Data Hub are not removable.
+    An object is removable once its file is cancelled, archived or deleted. Object IDs
+    are not removable if FIS doesn't know about them for the Data Hub.
     """
     check_and_log_user_agent_header(
         request=request,
@@ -493,13 +495,7 @@ async def post_interrogation_report(
             status_code=404, detail=f"File {report.file_id} not found."
         ) from err
     except InterrogationHandlerPort.InterrogationReportConflict as err:
-        raise HTTPException(
-            status_code=409,
-            detail=(
-                f"Already received an InterrogationReport for file {report.file_id}"
-                + " and this one does not match."
-            ),
-        ) from err
+        raise HTTPException(status_code=409, detail=err.reason) from err
     except InterrogationHandlerPort.SecretRejected as err:
         log.error(
             "EKSS rejected the secret for file %s from %s (%s).",

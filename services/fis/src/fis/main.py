@@ -26,7 +26,7 @@ from hexkit.log import configure_logging
 from hexkit.opentelemetry import configure_opentelemetry
 from hexkit.providers.mongodb.migrations import MigrationManager, lowest_target_version
 
-DB_VERSION = 3
+DB_VERSION = 4
 MIN_TARGET_DB_VERSION = lowest_target_version(MIGRATION_MAP)
 
 

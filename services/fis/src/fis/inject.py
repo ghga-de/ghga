@@ -31,6 +31,7 @@ from fis.adapters.inbound.fastapi_.http_authorization import JWT
 from fis.adapters.outbound.dao import (
     get_file_dao,
     get_interrogation_report_dao,
+    get_object_ledger_dao,
     get_upload_box_priority_dao,
 )
 from fis.adapters.outbound.event_pub import EventPubTranslator
@@ -104,6 +105,7 @@ async def prepare_core(
         interrogation_report_dao = await get_interrogation_report_dao(
             dao_factory=dao_factory
         )
+        object_ledger_dao = await get_object_ledger_dao(dao_factory=dao_factory)
         upload_box_priority_dao = await get_upload_box_priority_dao(
             dao_factory=dao_factory
         )
@@ -121,6 +123,7 @@ async def prepare_core(
             config=config,
             file_dao=file_dao,
             interrogation_report_dao=interrogation_report_dao,
+            object_ledger_dao=object_ledger_dao,
             upload_box_priority_dao=upload_box_priority_dao,
             interrogation_queue=interrogation_queue,
             event_publisher=event_publisher,

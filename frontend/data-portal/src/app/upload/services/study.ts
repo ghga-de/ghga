@@ -7,6 +7,11 @@
 import { HttpClient, httpResource } from '@angular/common/http';
 import { inject, Service, signal } from '@angular/core';
 import { ConfigService } from '@app/shared/services/config';
+import {
+  CacheBucket,
+  HttpCacheManager,
+  volatileCacheContext,
+} from '@app/shared/utils/http-cache';
 import { Observable } from 'rxjs';
 import { FileIdMap, Study } from '../models/study';
 
@@ -23,8 +28,14 @@ import { FileIdMap, Study } from '../models/study';
 export class StudyService {
   #config = inject(ConfigService);
   #http = inject(HttpClient);
+  #httpCache = inject(HttpCacheManager);
   #rsUrl = this.#config.rsUrl;
   #studiesUrl = `${this.#rsUrl}/studies`;
+
+  // A submitted file mapping changes both the studies that still have unmapped
+  // files and the file IDs of the mapped study.
+  #mappingStatusBucket = new CacheBucket();
+  #mappingStatusContext = volatileCacheContext(this.#mappingStatusBucket);
 
   #loadStudies = signal<boolean>(false);
 
@@ -34,7 +45,12 @@ export class StudyService {
    */
   studies = httpResource<Study[]>(
     () =>
-      this.#loadStudies() ? `${this.#studiesUrl}?with_unmapped_files=true` : undefined,
+      this.#loadStudies()
+        ? {
+            url: `${this.#studiesUrl}?with_unmapped_files=true`,
+            context: this.#mappingStatusContext,
+          }
+        : undefined,
     { defaultValue: [] },
   );
 
@@ -43,6 +59,21 @@ export class StudyService {
    */
   loadStudies(): void {
     this.#loadStudies.set(true);
+  }
+
+  /**
+   * Fetch the studies that still have unmapped files again, bypassing the HTTP
+   * cache, and make sure that the file IDs of a study are fetched again as well.
+   * Both change when a file mapping is submitted, so opening the mapping tool for
+   * another box must not show what was fetched earlier in the session.
+   */
+  reloadStudies(): void {
+    this.#httpCache.delete(this.#mappingStatusBucket);
+    if (this.#loadStudies()) {
+      this.studies.reload();
+    } else {
+      this.loadStudies();
+    }
   }
 
   /**
@@ -59,6 +90,7 @@ export class StudyService {
   loadFileIds(studyId: string): Observable<FileIdMap> {
     return this.#http.get<FileIdMap>(
       `${this.#studiesUrl}/${encodeURIComponent(studyId)}/file-ids`,
+      { context: this.#mappingStatusContext },
     );
   }
 }

@@ -251,6 +251,11 @@ async def test_concurrent_claims(joint_fixture: JointFixture):
         assert stored_file.leased_by == claimant_id
         assert stored_file.times_claimed == 1
 
+    for claimed_file in filter(None, claimed_files):
+        object_id = claimed_file.reencrypted_object_id
+        record = await joint_fixture.object_ledger_dao.get_by_id(object_id)
+        assert record.file_id == claimed_file.id
+
 
 async def test_renewal_racing_a_claim(
     joint_fixture: JointFixture,

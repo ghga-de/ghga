@@ -19,7 +19,7 @@ import logging
 from asyncio import sleep
 from collections.abc import Mapping
 from datetime import timedelta
-from typing import Any
+from typing import Any, get_args
 from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
@@ -30,6 +30,7 @@ from fis.core import models
 from fis.ports.inbound.interrogation import InterrogationHandlerPort
 from fis.ports.outbound.dao import ResourceNotFoundError
 from fis.ports.outbound.secrets import SecretsClientPort
+from ghga_event_schemas import pydantic_ as event_schemas
 from hexkit.protocols.dao import PreconditionFailedError
 from hexkit.utils import now_utc_ms_prec
 from tests_fis.fixtures.config import LEASE_DURATION
@@ -64,60 +65,312 @@ def get_lease(file: models.FileUnderInterrogation) -> dict:
     return file.model_dump(include=set(CLEARED_LEASE))
 
 
-async def test_get_removable_object_ids(
+async def get_ledger(rig: JointRig) -> list[models.ObjectLedgerRecord]:
+    """Return every record in the object ledger"""
+    return [record async for record in rig.object_ledger_dao.find_all(filter_={})]
+
+
+async def store_object(
+    rig: JointRig, *, file_id: UUID, storage_alias: str = HUB1, deleted: bool = False
+) -> UUID:
+    """Record an object of the file in the ledger and return its ID"""
+    record = models.ObjectLedgerRecord(
+        object_id=uuid4(),
+        file_id=file_id,
+        storage_alias=storage_alias,
+        file_upload_deleted=deleted,
+    )
+    await rig.object_ledger_dao.insert(record)
+    return record.object_id
+
+
+def record_find_all_calls(
+    monkeypatch: pytest.MonkeyPatch, dao: Any
+) -> list[Mapping[str, Any]]:
+    """Record the filter of each `find_all` call on the DAO"""
+    filters: list[Mapping[str, Any]] = []
+    original_find_all = dao.find_all
+
+    def find_all(*, filter_: Mapping[str, Any], **kwargs):
+        filters.append(filter_)
+        return original_find_all(filter_=filter_, **kwargs)
+
+    monkeypatch.setattr(dao, "find_all", find_all)
+    return filters
+
+
+@pytest.mark.parametrize("state", get_args(event_schemas.FileUploadState))
+async def test_get_removable_object_ids_by_state(rig: JointRig, state: str):
+    """Test that a recorded object is removable only once its file is cancelled or
+    archived.
+    """
+    # Store a file in the given state with one recorded object
+    file = create_file_under_interrogation(HUB1)
+    file.state = state
+    await rig.file_dao.insert(file)
+    object_id = await store_object(rig, file_id=file.id)
+
+    # Ask about the object
+    removable_object_ids = await rig.interrogation_handler.get_removable_object_ids(
+        storage_alias=HUB1, object_ids=[object_id]
+    )
+
+    # Only a cancelled or archived file lets go of its object
+    expected = [object_id] if state in ("cancelled", "archived") else []
+    assert removable_object_ids == expected
+
+
+async def test_get_removable_object_ids_kept_objects(
     rig: JointRig, caplog: pytest.LogCaptureFixture
 ):
-    """Test that `.get_removable_object_ids()` returns only the objects of files
-    marked removable, and logs unknown objects in a single warning (not one per
-    file).
+    """Test that `.get_removable_object_ids()` returns objects of deleted files, and
+    keeps objects without a record, recorded for another storage alias, or whose file
+    is missing without being marked deleted. Each kind of kept object gets one
+    warning.
     """
-    # Store one file marked removable and one that isn't
-    removable_file = create_file_under_interrogation(HUB1)
-    removable_file.can_remove = True
-    kept_file = create_file_under_interrogation(HUB1)
-    await rig.file_dao.insert(removable_file)
-    await rig.file_dao.insert(kept_file)
+    # Store an interrogated file with one object recorded for each storage alias
+    file = create_file_under_interrogation(HUB1)
+    file.state = "interrogated"
+    await rig.file_dao.insert(file)
+    object_of_hub1 = await store_object(rig, file_id=file.id)
+    object_of_hub2 = await store_object(rig, file_id=file.id, storage_alias=HUB2)
 
-    # Ask about both files' objects and two objects that match no file
+    # Record objects of files that are gone, one marked deleted and one not
+    deleted_object = await store_object(rig, file_id=uuid4(), deleted=True)
+    objects_without_file = [await store_object(rig, file_id=uuid4())]
     unknown_object_ids = [uuid4(), uuid4()]
+
+    # Ask about all of them for the first storage alias
     caplog.clear()
     caplog.set_level("WARNING")
     removable_object_ids = await rig.interrogation_handler.get_removable_object_ids(
         storage_alias=HUB1,
-        object_ids=[removable_file.object_id, kept_file.object_id, *unknown_object_ids],
+        object_ids=[
+            object_of_hub1,
+            object_of_hub2,
+            deleted_object,
+            *objects_without_file,
+            *unknown_object_ids,
+        ],
     )
 
-    # Only the object of the file marked removable comes back
-    assert removable_object_ids == [removable_file.object_id]
+    # Only the object of the deleted file comes back
+    assert removable_object_ids == [deleted_object]
 
-    # The unknown objects are named in one warning
+    # Objects without a file are named in one warning, unknown ones in another
     warnings = [
         record for record in caplog.records if record.levelno == logging.WARNING
     ]
-    assert len(warnings) == 1
-    assert "Did not find a record of 2 object(s)" in warnings[0].getMessage()
-    assert warnings[0].__dict__["unknown_object_ids"] == unknown_object_ids
+    assert len(warnings) == 2
+    assert "Found 1 object(s)" in warnings[0].getMessage()
+    assert warnings[0].__dict__["object_ids_without_file"] == objects_without_file
+    assert "Did not find a record of 3 object(s)" in warnings[1].getMessage()
+    assert warnings[1].__dict__["unknown_object_ids"] == [
+        object_of_hub2,
+        *unknown_object_ids,
+    ]
+
+
+@pytest.mark.parametrize("object_count, batch_count", [(1, 1), (2, 1), (3, 2), (5, 3)])
+async def test_get_removable_object_ids_query_count(
+    rig: JointRig,
+    monkeypatch: pytest.MonkeyPatch,
+    object_count: int,
+    batch_count: int,
+):
+    """Test that `.get_removable_object_ids()` reads the ledger and the files once
+    each per batch of object IDs, and keeps the order of the IDs across batches.
+    """
+    # Use batches of two object IDs
+    monkeypatch.setattr("fis.core.interrogation.REMOVABILITY_BATCH_SIZE", 2)
+
+    # Store a file per object, alternating between cancelled and interrogated files
+    object_ids: list[UUID] = []
+    for index in range(object_count):
+        file = create_file_under_interrogation(HUB1)
+        file.state = "cancelled" if index % 2 == 0 else "interrogated"
+        await rig.file_dao.insert(file)
+        object_ids.append(await store_object(rig, file_id=file.id))
+
+    # Record the queries on both collections
+    ledger_queries = record_find_all_calls(monkeypatch, rig.object_ledger_dao)
+    file_queries = record_find_all_calls(monkeypatch, rig.file_dao)
+
+    # Ask about all objects
+    removable_object_ids = await rig.interrogation_handler.get_removable_object_ids(
+        storage_alias=HUB1, object_ids=object_ids
+    )
+
+    # The objects of the cancelled files come back, after one query per collection
+    #  and batch
+    assert removable_object_ids == object_ids[::2]
+    assert len(ledger_queries) == batch_count
+    assert len(file_queries) == batch_count
+
+
+@pytest.mark.parametrize("ending", ["cancelled", "archived", "deleted"])
+async def test_object_superseded_during_success_report(rig: JointRig, ending: str):
+    """Test that a claim made while a success report is being handled doesn't make
+    the reported object removable, though the claim supersedes it, and that the end
+    of the file makes every recorded object removable.
+    """
+    handler = rig.interrogation_handler
+
+    # Store a waiting file and claim it, which issues the object to be reported
+    file = create_file_under_interrogation(HUB1)
+    await rig.file_dao.insert(file)
+    claimed_file = await handler.claim_file(storage_alias=HUB1, claimant_id=uuid4())
+    assert claimed_file
+    reported_object_id = claimed_file.reencrypted_object_id
+
+    # Let the lease run out, so the file can be claimed again
+    stored_file = await rig.file_dao.get_by_id(file.id)
+    stored_file.leased_until = now_utc_ms_prec() - timedelta(seconds=1)
+    await rig.file_dao.update(stored_file)
+
+    # Make the secret deposit claim the file again and ask which objects are
+    #  removable, as a request served while the report is being handled would
+    during_report: dict[str, Any] = {}
+
+    async def deposit_secret(*, secret: object) -> str:
+        reclaimed_file = await handler.claim_file(
+            storage_alias=HUB1, claimant_id=uuid4()
+        )
+        during_report["claimed_file"] = reclaimed_file
+        if reclaimed_file:
+            during_report["removable"] = await handler.get_removable_object_ids(
+                storage_alias=HUB1,
+                object_ids=[reported_object_id, reclaimed_file.reencrypted_object_id],
+            )
+        return "secret-id"
+
+    rig.secrets_client.deposit_secret.side_effect = deposit_secret
+
+    # Submit the success report for the first object
+    report = models.InterrogationReportWithSecret(
+        file_id=file.id,
+        storage_alias=HUB1,
+        bucket_id="interrogation1",
+        object_id=reported_object_id,
+        interrogated_at=now_utc_ms_prec(),
+        passed=True,
+        secret=b"secret",
+        encrypted_parts_md5=["abc"],
+        encrypted_parts_sha256=["sha"],
+        encrypted_size=1234,
+    )
+    await handler.handle_interrogation_report(storage_alias=HUB1, report=report)
+
+    # The claim during the report superseded the reported object, yet neither
+    #  object was removable then
+    reclaimed_file = during_report["claimed_file"]
+    assert reclaimed_file
+    superseding_object_id = reclaimed_file.reencrypted_object_id
+    assert superseding_object_id != reported_object_id
+    assert during_report["removable"] == []
+
+    # The report was accepted, and still neither object is removable
+    stored_file = await rig.file_dao.get_by_id(file.id)
+    assert stored_file.state == "interrogated"
+    assert stored_file.object_id == reported_object_id
+    object_ids = [reported_object_id, superseding_object_id]
+    assert (
+        await handler.get_removable_object_ids(
+            storage_alias=HUB1, object_ids=object_ids
+        )
+        == []
+    )
+
+    # End the file as UCS would, with the reported object ID in the event
+    if ending == "deleted":
+        await handler.delete_file(file_id=file.id)
+    else:
+        ended_file = stored_file.model_copy(
+            update={"state": ending, "state_updated": now_utc_ms_prec()}
+        )
+        await handler.process_file_upload(file=ended_file)
+
+    # Both objects are removable now
+    assert (
+        await handler.get_removable_object_ids(
+            storage_alias=HUB1, object_ids=object_ids
+        )
+        == object_ids
+    )
+
+
+async def test_object_kept_after_failure_report(rig: JointRig):
+    """Test that a failure report doesn't make the file's objects removable, though
+    it sets `can_remove`, since a requeue can bring the file back.
+    """
+    handler = rig.interrogation_handler
+
+    # Store a waiting file and claim it, which issues an object
+    file = create_file_under_interrogation(HUB1)
+    await rig.file_dao.insert(file)
+    claimed_file = await handler.claim_file(storage_alias=HUB1, claimant_id=uuid4())
+    assert claimed_file
+    object_ids = [claimed_file.reencrypted_object_id]
+
+    # Submit a failure report for the file
+    report = models.InterrogationReportWithSecret(
+        file_id=file.id,
+        storage_alias=HUB1,
+        interrogated_at=now_utc_ms_prec(),
+        passed=False,
+        reason="Checksum mismatch",
+    )
+    await handler.handle_interrogation_report(storage_alias=HUB1, report=report)
+
+    # The file failed and has `can_remove` set, yet its object isn't removable
+    stored_file = await rig.file_dao.get_by_id(file.id)
+    assert stored_file.state == "failed_interrogation"
+    assert stored_file.can_remove
+    assert (
+        await handler.get_removable_object_ids(
+            storage_alias=HUB1, object_ids=object_ids
+        )
+        == []
+    )
+
+    # Cancel the file as UCS would
+    cancelled_file = stored_file.model_copy(
+        update={"state": "cancelled", "state_updated": now_utc_ms_prec()}
+    )
+    await handler.process_file_upload(file=cancelled_file)
+
+    # The object is removable now
+    assert (
+        await handler.get_removable_object_ids(
+            storage_alias=HUB1, object_ids=object_ids
+        )
+        == object_ids
+    )
 
 
 async def test_cross_hub_get_removable_object_ids(rig: JointRig):
     """Test that a Data Hub learns nothing about another Data Hub's objects."""
+    # Store a cancelled file of the second Data Hub with one recorded object
     file = create_file_under_interrogation(HUB2)
-    file.can_remove = True
+    file.state = "cancelled"
     await rig.file_dao.insert(file)
+    object_id = await store_object(rig, file_id=file.id, storage_alias=HUB2)
 
-    for storage_alias, expected in [(HUB1, []), (HUB2, [file.object_id])]:
+    # Only the second Data Hub may remove the object
+    for storage_alias, expected in [(HUB1, []), (HUB2, [object_id])]:
         removable = await rig.interrogation_handler.get_removable_object_ids(
-            storage_alias=storage_alias, object_ids=[file.object_id]
+            storage_alias=storage_alias, object_ids=[object_id]
         )
         assert removable == expected
 
     # Verify that a file of another Data Hub with the same object ID changes nothing
     same_object_file = create_file_under_interrogation(HUB1)
-    same_object_file.object_id = file.object_id
+    same_object_file.object_id = object_id
+    same_object_file.state = "cancelled"
     await rig.file_dao.insert(same_object_file)
-    for storage_alias, expected in [(HUB1, []), (HUB2, [file.object_id])]:
+    for storage_alias, expected in [(HUB1, []), (HUB2, [object_id])]:
         removable = await rig.interrogation_handler.get_removable_object_ids(
-            storage_alias=storage_alias, object_ids=[file.object_id]
+            storage_alias=storage_alias, object_ids=[object_id]
         )
         assert removable == expected
 
@@ -269,6 +522,50 @@ async def test_cross_hub_report_handling(
 
     # Verify that no event was published
     assert not rig.event_store.topics.get(rig.config.file_interrogations_topic)
+
+
+@pytest.mark.parametrize(
+    "issued", [True, False], ids=["issued_by_fis", "drawn_by_dhfs"]
+)
+async def test_report_handling_records_object(rig: JointRig, issued: bool):
+    """Test that an accepted success report leaves one record of its object ID in the
+    object ledger, whether FIS issued the ID with a claim or DHFS drew it itself.
+    """
+    # Store a waiting file, and claim it when FIS issues the object ID
+    file = create_file_under_interrogation(HUB1)
+    await rig.file_dao.insert(file)
+    if issued:
+        claimed_file = await rig.interrogation_handler.claim_file(
+            storage_alias=HUB1, claimant_id=uuid4()
+        )
+        assert claimed_file
+        object_id = claimed_file.reencrypted_object_id
+    else:
+        object_id = uuid4()
+
+    # Submit a success report for the object
+    report = models.InterrogationReportWithSecret(
+        file_id=file.id,
+        storage_alias=file.storage_alias,
+        bucket_id="interrogation1",
+        object_id=object_id,
+        interrogated_at=now_utc_ms_prec(),
+        passed=True,
+        secret=b"secret",
+        encrypted_parts_md5=["abc"],
+        encrypted_parts_sha256=["sha"],
+        encrypted_size=1234,
+    )
+    await rig.interrogation_handler.handle_interrogation_report(
+        storage_alias=HUB1, report=report
+    )
+
+    # The ledger holds exactly one record of the object, naming the file
+    assert await get_ledger(rig) == [
+        models.ObjectLedgerRecord(
+            object_id=object_id, file_id=file.id, storage_alias=HUB1
+        )
+    ]
 
 
 async def test_report_handling_ekss_error(rig: JointRig):
@@ -636,14 +933,24 @@ async def test_get_files_not_yet_interrogated(rig: JointRig):
 
 @pytest.mark.parametrize("report_is_present", [True, False])
 async def test_delete_file(rig: JointRig, report_is_present: bool):
-    """Test the `.delete_file()` method"""
+    """Test that `.delete_file()` marks the file's ledger records before deleting the
+    file and its report, and that a redelivered deletion does the same again.
+    """
     file = create_file_under_interrogation(HUB1)
-
-    # Deleting a file that doesn't exist should not raise an error
-    await rig.interrogation_handler.delete_file(file_id=file.id)
-
-    # Insert the file and an interrogation report, then delete
     await rig.file_dao.insert(file)
+
+    # Record two objects of the file and one of another file
+    records_of_file = [
+        models.ObjectLedgerRecord(
+            object_id=uuid4(), file_id=file.id, storage_alias=HUB1
+        )
+        for _ in range(2)
+    ]
+    record_of_other_file = models.ObjectLedgerRecord(
+        object_id=uuid4(), file_id=uuid4(), storage_alias=HUB1
+    )
+    for record in [*records_of_file, record_of_other_file]:
+        await rig.object_ledger_dao.insert(record)
 
     if report_is_present:
         report = models.InterrogationReport(
@@ -663,6 +970,20 @@ async def test_delete_file(rig: JointRig, report_is_present: bool):
     if report_is_present:
         with pytest.raises(ResourceNotFoundError):
             await rig.interrogation_report_dao.get_by_id(file.id)
+
+    # Verify only the records of the deleted file are marked
+    expected_ledger = {
+        record.object_id: record.model_copy(update={"file_upload_deleted": True})
+        for record in records_of_file
+    }
+    expected_ledger[record_of_other_file.object_id] = record_of_other_file
+    ledger = {record.object_id: record for record in await get_ledger(rig)}
+    assert ledger == expected_ledger
+
+    # Redeliver the deletion, which must not raise or change the ledger
+    await rig.interrogation_handler.delete_file(file_id=file.id)
+    ledger = {record.object_id: record for record in await get_ledger(rig)}
+    assert ledger == expected_ledger
 
 
 async def test_report_handling_duplicate(rig: JointRig):
@@ -797,6 +1118,58 @@ async def test_report_handling_conflict(rig: JointRig):
         )
 
 
+@pytest.mark.parametrize("ending", ["cancelled", "archived"])
+async def test_report_refused_for_removable_file(rig: JointRig, ending: str):
+    """Test that a report for a file that was cancelled or archived while a DHFS
+    worked on it is refused, so the file keeps its state and the reported object
+    stays removable.
+    """
+    handler = rig.interrogation_handler
+
+    # Store a waiting file and claim it, which issues the object to be reported
+    file = create_file_under_interrogation(HUB1)
+    await rig.file_dao.insert(file)
+    claimed_file = await handler.claim_file(storage_alias=HUB1, claimant_id=uuid4())
+    assert claimed_file
+    reported_object_id = claimed_file.reencrypted_object_id
+
+    # End the file as UCS would while the DHFS is still re-encrypting it
+    stored_file = await rig.file_dao.get_by_id(file.id)
+    ended_file = stored_file.model_copy(
+        update={"state": ending, "state_updated": now_utc_ms_prec()}
+    )
+    await handler.process_file_upload(file=ended_file)
+
+    # Submit the late success report, which is refused
+    report = models.InterrogationReportWithSecret(
+        file_id=file.id,
+        storage_alias=HUB1,
+        bucket_id="interrogation1",
+        object_id=reported_object_id,
+        interrogated_at=now_utc_ms_prec(),
+        passed=True,
+        secret=b"secret",
+        encrypted_parts_md5=["abc"],
+        encrypted_parts_sha256=["sha"],
+        encrypted_size=1234,
+    )
+    with pytest.raises(
+        InterrogationHandlerPort.InterrogationReportConflict, match=f"is {ending}"
+    ):
+        await handler.handle_interrogation_report(storage_alias=HUB1, report=report)
+
+    # The file keeps its state, and neither the secret nor the report was stored
+    assert (await rig.file_dao.get_by_id(file.id)).state == ending
+    rig.secrets_client.deposit_secret.assert_not_called()
+    with pytest.raises(ResourceNotFoundError):
+        await rig.interrogation_report_dao.get_by_id(file.id)
+
+    # The reported object is still removable
+    assert await handler.get_removable_object_ids(
+        storage_alias=HUB1, object_ids=[reported_object_id]
+    ) == [reported_object_id]
+
+
 @pytest.mark.parametrize("passed", [True, False], ids=["passing", "failing"])
 async def test_report_handling_after_requeue(rig: JointRig, passed: bool):
     """Verify that a report submitted after a requeue is not treated any differently than other reports."""
@@ -918,7 +1291,10 @@ async def test_claim_file(rig: JointRig):
     """
     handler = rig.interrogation_handler
     claimant_id = uuid4()
+
+    # A claim with no waiting file gets nothing and records no object
     assert await handler.claim_file(storage_alias=HUB1, claimant_id=claimant_id) is None
+    assert not await get_ledger(rig)
 
     file = create_file_under_interrogation(HUB1)
     await rig.file_dao.insert(file)
@@ -927,7 +1303,18 @@ async def test_claim_file(rig: JointRig):
     claimed_file = await handler.claim_file(storage_alias=HUB1, claimant_id=claimant_id)
     after_claim = now_utc_ms_prec()
 
-    assert claimed_file == models.BaseFileInformation(**file.model_dump())
+    # The claim serves the file with a new object ID, which the ledger records
+    assert claimed_file
+    object_id = claimed_file.reencrypted_object_id
+    assert claimed_file == models.ClaimedFile(
+        **file.model_dump(), reencrypted_object_id=object_id
+    )
+    assert await rig.object_ledger_dao.get_by_id(object_id) == (
+        models.ObjectLedgerRecord(
+            object_id=object_id, file_id=file.id, storage_alias=HUB1
+        )
+    )
+
     stored_file = await rig.file_dao.get_by_id(file.id)
     assert stored_file.claimed_at
     assert before_claim <= stored_file.claimed_at <= after_claim
@@ -953,11 +1340,22 @@ async def test_claim_file(rig: JointRig):
         storage_alias=HUB1, claimant_id=other_claimant_id
     )
 
-    # Check that it was claimed/is the same, and that times_claimed went up
-    assert reclaimed_file == claimed_file
+    # Check that it is the same file under a new object ID, and that times_claimed
+    #  went up
+    assert reclaimed_file
+    new_object_id = reclaimed_file.reencrypted_object_id
+    assert new_object_id != object_id
+    assert reclaimed_file == claimed_file.model_copy(
+        update={"reencrypted_object_id": new_object_id}
+    )
     stored_file = await rig.file_dao.get_by_id(file.id)
     assert stored_file.leased_by == other_claimant_id
     assert stored_file.times_claimed == 2
+
+    # The ledger keeps the records of both claims
+    records = await get_ledger(rig)
+    assert {record.object_id for record in records} == {object_id, new_object_id}
+    assert {record.file_id for record in records} == {file.id}
 
 
 async def test_claim_file_skips_unclaimable_files(rig: JointRig):
@@ -1022,6 +1420,12 @@ async def test_claim_file_after_losing_a_race(
     }
     assert holders[claimed_file.id] == claimant_id
     assert set(holders.values()) == {claimant_id, rival_claimant_id}
+
+    # Each try recorded an object ID, and the claim serves the one of the winning try
+    records = await get_ledger(rig)
+    assert len(records) == 2
+    claimed_record = (claimed_file.reencrypted_object_id, claimed_file.id)
+    assert claimed_record in {(record.object_id, record.file_id) for record in records}
 
 
 async def test_claim_file_after_its_file_is_deleted(

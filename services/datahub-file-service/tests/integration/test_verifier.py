@@ -101,7 +101,8 @@ async def _succeeding_interrogator(*, config, claimant_id):
 
     async def interrogate_new_files():
         await CentralClient.submit_interrogation_report(
-            MagicMock(), report=MagicMock(passed=True)
+            MagicMock(),
+            report=MagicMock(passed=True, object_id=INTERROGATION_OBJECT_ID),
         )
 
     mock = AsyncMock()
@@ -139,7 +140,8 @@ async def test_real_interrogator_processes_the_dummy_file(
     verifier_fixture: VerifierFixture, caplog: pytest.LogCaptureFixture
 ):
     """Verify that the dummy file passes the real interrogator and that its report
-    reaches the verifier the way a real file's report reaches Central.
+    reaches the verifier the way a real file's report reaches Central, under the
+    object ID the patched claim issued.
     """
     with caplog.at_level(logging.INFO, logger="dhfs.core.verifier"):
         await run_dhfs_verification(verifier_fixture.config, file_size=SMALL_FILE_SIZE)
@@ -222,6 +224,8 @@ async def test_dummy_file_is_uploaded_in_parts(verifier_fixture: VerifierFixture
         part_size=part_size,
     )
 
+    # The file carries the object ID the patched claim issues
+    assert file_upload.reencrypted_object_id == INTERROGATION_OBJECT_ID
     assert file_upload.part_size == part_size
     storage = verifier_fixture.s3.storage
     # A multipart ETag ends in the part count
