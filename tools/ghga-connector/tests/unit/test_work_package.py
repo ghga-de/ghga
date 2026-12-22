@@ -15,8 +15,13 @@
 
 """Unit tests for Work Package operations"""
 
+from asyncio import gather
+from collections.abc import AsyncGenerator
+from uuid import uuid4
+
 import crypt4gh.keys
 import pytest
+import pytest_asyncio
 from pydantic import SecretBytes
 
 from ghga_connector import exceptions
@@ -49,6 +54,24 @@ def work_package_api(
     return mock_apis.work_package
 
 
+@pytest_asyncio.fixture()
+async def work_package_client(
+    work_package_api: WorkPackageApiMock, monkeypatch
+) -> AsyncGenerator[WorkPackageClient, None]:
+    """A Work Package client with a mocked access token, talking to the API mock."""
+    private_key = SecretBytes(crypt4gh.keys.get_private_key(PRIVATE_KEY_FILE, ""))
+    monkeypatch.setattr(
+        "ghga_connector.core.work_package.get_work_package_token",
+        mock_work_package_token,
+    )
+    async with async_client(purpose="download") as client:
+        yield WorkPackageClient(
+            client=client,
+            my_private_key=private_key,
+            my_public_key=b"",  # doesn't matter for these tests
+        )
+
+
 @pytest.mark.parametrize(
     "status_code, expected_error",
     [
@@ -62,26 +85,37 @@ async def test_get_work_package_file_info(
     status_code: int,
     expected_error: type[Exception] | None,
     work_package_api: WorkPackageApiMock,
-    monkeypatch,
+    work_package_client: WorkPackageClient,
 ):
     """Test response handling with some mock - just make sure code paths work"""
-    private_key = SecretBytes(crypt4gh.keys.get_private_key(PRIVATE_KEY_FILE, ""))
-    monkeypatch.setattr(
-        "ghga_connector.core.work_package.get_work_package_token",
-        mock_work_package_token,
-    )
-
     work_package_api.on_get_work_package = respond(status_code, json={"files": FILES})
 
-    async with async_client(purpose="download") as client:
-        work_package_client = WorkPackageClient(
-            client=client,
-            my_private_key=private_key,
-            my_public_key=b"",  # doesn't matter for this test
-        )
+    if expected_error is None:
+        assert await work_package_client.get_package_files() == FILES
+    else:
+        with pytest.raises(expected_error):
+            await work_package_client.get_package_files()
 
-        if expected_error is None:
-            assert await work_package_client.get_package_files() == FILES
-        else:
-            with pytest.raises(expected_error):
-                await work_package_client.get_package_files()
+
+async def test_get_package_box_ids_fetched_once(
+    work_package_api: WorkPackageApiMock,
+    work_package_client: WorkPackageClient,
+):
+    """The box IDs are fetched once per client, also by calls made at the same time."""
+    rdub_id, fub_id = uuid4(), uuid4()
+    work_package_api.on_get_work_package = respond(
+        200,
+        json={
+            "research_data_upload_box_id": str(rdub_id),
+            "file_upload_box_id": str(fub_id),
+        },
+    )
+
+    together = await gather(
+        work_package_client.get_package_box_ids(),
+        work_package_client.get_package_box_ids(),
+    )
+    later = await work_package_client.get_package_box_ids()
+
+    assert [*together, later] == [(rdub_id, fub_id)] * 3
+    assert len(work_package_api.requests) == 1

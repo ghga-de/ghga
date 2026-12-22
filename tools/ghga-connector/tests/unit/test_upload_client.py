@@ -29,6 +29,7 @@ from tenacity import RetryError
 
 from ghga_connector import exceptions
 from ghga_connector.constants import UPLOAD_LISTING_PAGE_SIZE
+from ghga_connector.core.api_calls.utils import exception_id_of
 from ghga_connector.core.client import (
     OpenUploadLimitReached,
     OpenUploadLimitTransport,
@@ -60,6 +61,13 @@ from tests.fixtures.utils import (
 
 pytestmark = [pytest.mark.asyncio]
 
+# The page ingress-nginx answers with while no pod of the service is ready
+INGRESS_503_PAGE = (
+    "<html><head><title>503 Service Temporarily Unavailable</title></head><body>"
+    "<center><h1>503 Service Temporarily Unavailable</h1></center>"
+    "<hr><center>nginx</center></body></html>"
+)
+
 FILE_ALIAS = "test-file-1"
 
 # The checksums announced when completing an upload, which are also the request body
@@ -90,13 +98,6 @@ async def upload_client(
     The WPAT user input is patched, and the Upload API health
     check is also patched to always return True.
     """
-    box_ids_mock = AsyncMock()
-    box_ids_mock.return_value = (TEST_RDUB_ID, TEST_FUB_ID)
-    monkeypatch.setattr(
-        "ghga_connector.core.work_package.WorkPackageClient.get_package_box_ids",
-        box_ids_mock,
-    )
-
     # Mock the health endpoint
     monkeypatch.setattr(
         "ghga_connector.core.uploading.api_calls.is_service_healthy", lambda s: True
@@ -894,6 +895,53 @@ async def test_handle_bad_status_codes(
             file_alias=file_alias,
             file_id=file_id,
         )
+
+
+class _UnreadBody(httpx2.AsyncByteStream):
+    """A body nobody has read, as the retry transport leaves it when its read fails."""
+
+    async def __aiter__(self):
+        yield b"never read"
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        ({"json": {"exception_id": "boxLocked"}}, "boxLocked"),
+        ({"text": INGRESS_503_PAGE, "headers": {"content-type": "text/html"}}, None),
+        ({"json": ["not", "an", "object"]}, None),
+        ({"stream": _UnreadBody()}, None),
+    ],
+    ids=["exception_id", "html_page", "json_list", "unread"],
+)
+async def test_exception_id_of(body: dict[str, Any], expected: str | None):
+    """The exception ID is read from a JSON object, and is None for any other body."""
+    assert exception_id_of(httpx2.Response(status_code=409, **body)) == expected
+
+
+@pytest.mark.parametrize("status_code", [400, 404, 409, 503, 507])
+async def test_handle_bad_status_codes_without_an_exception_id(
+    upload_client: UploadClient, status_code: int
+):
+    """A proxy's error page, which has no exception ID, gets the default error."""
+    response = httpx2.Response(
+        status_code=status_code,
+        text=INGRESS_503_PAGE,
+        headers={"content-type": "text/html"},
+    )
+    with pytest.raises(exceptions.UnexpectedError, match=f"status code {status_code}"):
+        upload_client._handle_bad_status_codes(
+            status_code=status_code, response=response
+        )
+
+
+async def test_handle_bad_status_codes_with_an_unread_body(
+    upload_client: UploadClient,
+):
+    """A body that could not be read still gets the error of its status code."""
+    response = httpx2.Response(status_code=429, stream=_UnreadBody())
+    with pytest.raises(exceptions.TooManyRequestsError):
+        upload_client._handle_bad_status_codes(status_code=429, response=response)
 
 
 def make_retry_error(exception: Exception) -> RetryError:

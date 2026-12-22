@@ -145,6 +145,7 @@ class ConnectionFailedError(RuntimeError):
     """Thrown when a ConnectError or ConnectTimeout error is raised by httpx2"""
 
     def __init__(self, *, url: str, reason: str):
+        self.reason = reason
         message = f"Request to '{url}' failed to connect. Reason: {reason}"
         super().__init__(message)
 
@@ -484,6 +485,7 @@ class RequestFailedError(RuntimeError):
     """Thrown when a request fails without returning a response code"""
 
     def __init__(self, *, url: str, reason: str = ""):
+        self.reason = reason
         message = f"The request to '{url}' failed."
         if reason:
             message += f" Reason: {reason}"

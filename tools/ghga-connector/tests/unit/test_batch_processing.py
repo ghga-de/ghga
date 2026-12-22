@@ -56,6 +56,7 @@ from tests.fixtures.utils import (
     TEST_STORAGE_ALIAS1,
     make_file_info_for_upload,
     make_mock_uploader,
+    sigint_net,  # noqa: F401
 )
 
 pytestmark = pytest.mark.asyncio
@@ -1424,22 +1425,10 @@ async def test_abort_deletes_every_file_in_flight(tmp_path: Path):
     assert signal.getsignal(signal.SIGINT) is sigint_handler
 
 
-@pytest.fixture()
-def sigint_net():
-    """Catch a SIGINT the pass does not handle, which would otherwise end the test run
-    with KeyboardInterrupt, and record it.
-    """
-    caught: list[int] = []
-    previous = signal.signal(
-        signal.SIGINT, lambda signum, _frame: caught.append(signum)
-    )
-    try:
-        yield caught
-    finally:
-        signal.signal(signal.SIGINT, previous)
-
-
-async def test_ctrl_c_during_a_cleanup_stops_the_pass(tmp_path: Path, sigint_net):
+async def test_ctrl_c_during_a_cleanup_stops_the_pass(
+    tmp_path: Path,
+    sigint_net,  # noqa: F811
+):
     """Ctrl+C while a failed file's upload is deleted stops the other files too, and
     lets that deletion finish.
     """
@@ -1459,7 +1448,10 @@ async def test_ctrl_c_during_a_cleanup_stops_the_pass(tmp_path: Path, sigint_net
     assert sigint_net == []
 
 
-async def test_ctrl_c_again_leaves_the_cleanup_running(tmp_path: Path, sigint_net):
+async def test_ctrl_c_again_leaves_the_cleanup_running(
+    tmp_path: Path,
+    sigint_net,  # noqa: F811
+):
     """Pressing Ctrl+C again while the files in flight are deleted only prints a
     notice, and every deletion finishes.
     """
@@ -1486,7 +1478,9 @@ async def test_ctrl_c_again_leaves_the_cleanup_running(tmp_path: Path, sigint_ne
 
 @pytest.mark.parametrize("presses", [1, 2])
 async def test_ctrl_c_leaves_no_cancel_pending(
-    tmp_path: Path, sigint_net, presses: int
+    tmp_path: Path,
+    sigint_net,  # noqa: F811
+    presses: int,
 ):
     """Once Ctrl+C has stopped the pass, the task that ran it has no cancel pending.
 

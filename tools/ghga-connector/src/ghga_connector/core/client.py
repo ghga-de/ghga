@@ -21,6 +21,7 @@ import httpx2
 
 from ghga_connector.config import get_config
 from ghga_connector.constants import KEEPALIVE_EXPIRY, POOL_HEADROOM, TIMEOUT
+from ghga_connector.core.api_calls.utils import exception_id_of
 from ghga_service_commons.http.correlation import attach_correlation_id_to_requests
 from ghga_service_commons.transports import (
     client_routes,
@@ -49,11 +50,7 @@ class OpenUploadLimitTransport(httpx2.AsyncBaseTransport):
         response = await self._transport.handle_async_request(request)
         if request.method == "POST" and response.status_code == 429:
             await response.aread()
-            try:
-                exception_id = response.json().get("exception_id")
-            except (ValueError, AttributeError):
-                exception_id = None
-            if exception_id == "tooManyOpenUploads":
+            if exception_id_of(response) == "tooManyOpenUploads":
                 await response.aclose()
                 raise OpenUploadLimitReached()
         return response

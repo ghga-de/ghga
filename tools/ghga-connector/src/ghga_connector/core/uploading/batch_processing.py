@@ -190,11 +190,13 @@ def load_file_info_from_tsv(tsv_path: Path) -> list[CoreFileInfo]:
 
 
 @contextmanager
-def _stop_on_sigint() -> Generator[None]:
+def stop_on_sigint(
+    notice: str = "Cleanup in progress, please wait…",
+) -> Generator[None]:
     """Let Ctrl+C stop the current task once, and never cut its cleanup off.
 
     The first press cancels the task, as asyncio's own handler does, so every file in
-    flight stops and deletes its upload. A later press only prints a notice, where
+    flight stops and deletes its upload. A later press only prints `notice`, where
     asyncio's handler would raise KeyboardInterrupt into whatever runs, a deletion
     included. A press during a cleanup that a failed file started counts as the first.
 
@@ -214,7 +216,7 @@ def _stop_on_sigint() -> Generator[None]:
     def on_sigint() -> None:
         nonlocal pressed
         if pressed or task is None:
-            CLIMessageDisplay.display("Cleanup in progress, please wait…")
+            CLIMessageDisplay.display(notice)
             return
         pressed = True
         task.cancel()
@@ -539,7 +541,7 @@ class _BatchPass:
         """
         workers = min(max_concurrent_files, len(self._file_info_list))
         per_file = self._share(workers)
-        with _stop_on_sigint():
+        with stop_on_sigint():
             for _ in range(workers):
                 self._workers.append(asyncio.create_task(self._work(per_file)))
             try:

@@ -42,3 +42,14 @@ def check_url(api_url: str, *, timeout_in_seconds: int = 5) -> bool:
 
     content = response.json()
     return "status" in content and content["status"].lower() == "ok"
+
+
+def exception_id_of(response: httpx2.Response) -> str | None:
+    """Return the exception ID in an error response's body, or None if it has none.
+
+    A proxy's error page has no exception ID, and neither has a body that was not read.
+    """
+    try:
+        return response.json().get("exception_id")
+    except (ValueError, AttributeError, httpx2.ResponseNotRead):
+        return None
