@@ -78,6 +78,9 @@ class ConnectorFixture:
         wkvs_url = config.wkvs_url
         if wkvs_url:
             self.set_env("wkvs_api_url", wkvs_url)
+        wkvs_public_key = config.wkvs_public_key
+        if wkvs_public_key:
+            self.set_env("wkvs_public_key", wkvs_public_key)
         part_size = config.download_part_size
         if part_size:
             self.set_env("part_size", str(part_size))

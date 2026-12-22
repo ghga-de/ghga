@@ -58,8 +58,10 @@ Alternative configurations can be saved as `tb.*.yaml` and activated the same wa
 
 When running the tests against a Kubernetes cluster, please ensure that names of databases, API URLs, and secrets match what is configured in the cluster.
 
-- Relevant settings include `auth_basic`, `upload_token`, and `fis_pubkey`.
+- Relevant settings include `auth_basic`, `upload_token`, `fis_pubkey` and `wkvs_public_key`.
   Bucket names (`*_bucket`) and URLs (`*_url`) must also be consistent.
+- `wkvs_public_key` is the key the Connector checks the WKVS signature with.
+  Leave it empty to use the key built into the Connector.
 
 ## License
 

@@ -31,5 +31,10 @@ Feature: 34 Download files
     When I run the decrypt command of the GHGA connector
     Then all downloaded files in dataset "B" have been properly decrypted
 
+  Scenario: Refusing values signed with a key the connector doesn't trust
+    Given the GHGA connector trusts another WKVS key
+    When I run the GHGA connector download command with that key
+    Then the command line message is "signs its values with a key this Connector doesn't know"
+
   Scenario: Finishing the download
     Then set the state to "files have been downloaded"

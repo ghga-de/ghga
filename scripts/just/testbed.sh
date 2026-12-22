@@ -26,8 +26,10 @@ TB_PURGE_CONTROLLER_TOKEN=$(secret ghga-harness-tokens PCS_TOKEN)
 TB_DLQ_TOKEN=$(secret ghga-harness-tokens DLQS_TOKEN)
 TB_UPLOAD_TOKEN=$(secret ghga-harness-tokens METLDATA_TOKEN)
 TB_FIS_PUBKEY=$(secret ghga-c4gh-files 'crypt4gh\.pub' | sed -n 2p)
+# the Connector checks the demo WKVS's signature with this key, not the built-in one
+TB_WKVS_PUBLIC_KEY=$(secret ghga-harness-tokens WKVS_PUBLIC_KEY)
 export TB_STATE_MANAGEMENT_TOKEN TB_PURGE_CONTROLLER_TOKEN TB_DLQ_TOKEN TB_UPLOAD_TOKEN \
-  TB_FIS_PUBKEY
+  TB_FIS_PUBKEY TB_WKVS_PUBLIC_KEY
 printf '%s' "$TB_UPLOAD_TOKEN" > "$HOME/.ghga_data_steward_token.txt"
 # per-run test-user crypt4gh keypair (any fresh pair works)
 # the connector needs the RAW 32-byte secret (export_private is PEM-ish and

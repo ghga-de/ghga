@@ -32,6 +32,10 @@ from .utils import is_alias_accession, verify_named_file
 
 scenarios("../features/420_download_files.feature")
 
+# The public key of RFC 8032's first Ed25519 test vector: the demo WKVS never signs
+# with it, so a Connector that trusts it rejects the demo's values
+OTHER_WKVS_PUBLIC_KEY = "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo="
+
 
 @given("the download buckets are empty")
 def download_buckets_empty(fixtures: JointFixture):
@@ -106,6 +110,47 @@ def run_the_download_command(
     assert "ERROR" not in completed_download.stderr
     assert "Downloading file" in completed_download.stdout
     assert "has been successfully downloaded" in completed_download.stdout
+
+
+@given(
+    "the GHGA connector trusts another WKVS key",
+    target_fixture="trusted_wkvs_public_key",
+)
+def connector_trusts_another_wkvs_key() -> str:
+    """Return a WKVS public key other than the one the demo WKVS signs with."""
+    return OTHER_WKVS_PUBLIC_KEY
+
+
+@when(
+    "I run the GHGA connector download command with that key",
+    target_fixture="completed_process",
+)
+def run_download_command_with_key(
+    fixtures: JointFixture, trusted_wkvs_public_key: str
+) -> subprocess.CompletedProcess:
+    """Run the download command, which checks the well-known values before anything else."""
+    connector = fixtures.connector
+    environment = {
+        **os.environ,
+        "GHGA_CONNECTOR_WKVS_PUBLIC_KEY": trusted_wkvs_public_key,
+    }
+    return subprocess.run(  # nosec B607, B603
+        [
+            "ghga-connector",
+            "download",
+            "--output-dir",
+            str(connector.config.download_dir),
+            *connector.key_options,
+        ],
+        cwd=connector.config.work_dir,
+        env=environment,
+        input="",
+        capture_output=True,
+        check=False,
+        encoding="utf-8",
+        text=True,
+        timeout=60,
+    )
 
 
 @then(

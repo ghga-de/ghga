@@ -170,6 +170,8 @@ class Config(BaseSettings):
 
     # wkvs
     wkvs_url: str = "wkvs"
+    # the key the Connector checks the WKVS signature with; empty for its built-in key
+    wkvs_public_key: str = ""
 
     # connector
     user_private_crypt4gh_key: str
