@@ -282,6 +282,13 @@
       ],
       "title": "Generate Correlation Id",
       "type": "boolean"
+    },
+    "signing_private_key": {
+      "description": "Base64 encoding of the raw 32-byte Ed25519 private key that signs the body of every values response. The Connector verifies the signature with the matching public key.",
+      "format": "password",
+      "title": "Signing Private Key",
+      "type": "string",
+      "writeOnly": true
     }
   },
   "required": [
@@ -291,7 +298,8 @@
     "wps_api_url",
     "storage_aliases",
     "storage_labels",
-    "crypt4gh_public_keys"
+    "crypt4gh_public_keys",
+    "signing_private_key"
   ],
   "title": "ModSettings",
   "type": "object"

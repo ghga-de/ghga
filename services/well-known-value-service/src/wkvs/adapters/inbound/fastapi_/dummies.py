@@ -20,6 +20,7 @@ replaced at runtime by actual dependencies.
 
 from typing import Annotated
 
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi import Depends
 
 from ghga_service_commons.api.di import DependencyDummy
@@ -28,3 +29,7 @@ from wkvs.config import Config
 config_provider = DependencyDummy("config_provider")
 
 ConfigDummy = Annotated[Config, Depends(config_provider)]
+
+signing_key_provider = DependencyDummy("signing_key_provider")
+
+SigningKeyDummy = Annotated[Ed25519PrivateKey, Depends(signing_key_provider)]

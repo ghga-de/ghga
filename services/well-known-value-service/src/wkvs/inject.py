@@ -21,6 +21,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
+from ghga_service_commons.utils.response_signatures import decode_private_key
 from wkvs.adapters.inbound.fastapi_ import dummies
 from wkvs.adapters.inbound.fastapi_.configure import get_configured_app
 from wkvs.config import Config
@@ -40,4 +41,6 @@ async def prepare_rest_app(
     app = get_configured_app(config=config)
 
     app.dependency_overrides[dummies.config_provider] = lambda: config
+    signing_key = decode_private_key(config.signing_private_key.get_secret_value())
+    app.dependency_overrides[dummies.signing_key_provider] = lambda: signing_key
     yield app

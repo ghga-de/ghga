@@ -4638,14 +4638,16 @@ name = "wkvs"
 version = "0.0.0"
 source = { editable = "services/well-known-value-service" }
 dependencies = [
-    { name = "ghga-service-commons", extra = ["api"] },
+    { name = "cryptography" },
+    { name = "ghga-service-commons", extra = ["api", "signing"] },
     { name = "hexkit", extra = ["opentelemetry-fastapi"] },
     { name = "typer" },
 ]
 
 [package.metadata]
 requires-dist = [
-    { name = "ghga-service-commons", extras = ["api"], editable = "libs/ghga-service-commons" },
+    { name = "cryptography", specifier = ">=47" },
+    { name = "ghga-service-commons", extras = ["api", "signing"], editable = "libs/ghga-service-commons" },
     { name = "hexkit", extras = ["opentelemetry-fastapi"], editable = "libs/hexkit" },
     { name = "typer", specifier = ">=0.20" },
 ]

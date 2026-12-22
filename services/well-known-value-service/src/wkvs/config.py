@@ -15,10 +15,11 @@
 
 """Config Parameter Modeling and Parsing"""
 
-from pydantic import Field, HttpUrl
-from pydantic_settings import BaseSettings
+from pydantic import Field, HttpUrl, SecretStr, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from ghga_service_commons.api import ApiConfigBase
+from ghga_service_commons.utils.response_signatures import decode_private_key
 from hexkit.config import config_from_yaml
 from hexkit.log import LoggingConfig
 from hexkit.opentelemetry import OpenTelemetryConfig
@@ -56,4 +57,20 @@ SERVICE_NAME: str = "wkvs"
 class Config(ApiConfigBase, WellKnownConfig, LoggingConfig, OpenTelemetryConfig):
     """Config parameters and their defaults."""
 
+    # Validation errors show the input, which would include the signing key
+    model_config = SettingsConfigDict(hide_input_in_errors=True)
+
     service_name: str = SERVICE_NAME
+    signing_private_key: SecretStr = Field(
+        ...,
+        description="Base64 encoding of the raw 32-byte Ed25519 private key that"
+        + " signs the body of every values response. The Connector verifies the"
+        + " signature with the matching public key.",
+    )
+
+    @field_validator("signing_private_key")
+    @classmethod
+    def check_signing_private_key(cls, value: SecretStr) -> SecretStr:
+        """Check that the signing key decodes to an Ed25519 private key."""
+        decode_private_key(value.get_secret_value())
+        return value

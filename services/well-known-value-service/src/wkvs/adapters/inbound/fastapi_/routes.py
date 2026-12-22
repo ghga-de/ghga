@@ -17,15 +17,48 @@
 
 from typing import Any
 
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi import APIRouter, status
 from fastapi.exceptions import HTTPException
+from fastapi.responses import JSONResponse
 
+from ghga_service_commons.utils.response_signatures import (
+    KEY_ID_HEADER,
+    SIGNATURE_HEADER,
+    sign_body,
+)
 from wkvs.adapters.inbound.fastapi_ import dummies
 from wkvs.config import WellKnownConfig
 
 WELLKNOWNS_FILTER: set[str] = WellKnownConfig.model_json_schema()["properties"].keys()
 
+SIGNED_RESPONSE = {
+    "description": "The values, with headers that sign the exact body bytes.",
+    "headers": {
+        SIGNATURE_HEADER: {
+            "description": "Base64-encoded Ed25519 signature of the body bytes.",
+            "schema": {"type": "string"},
+        },
+        KEY_ID_HEADER: {
+            "description": "Hex SHA-256 hash of the raw public key that verifies"
+            + " the signature.",
+            "schema": {"type": "string"},
+        },
+    },
+}
+
 router = APIRouter()
+
+
+def signed_json_response(
+    *, content: dict[str, Any], signing_key: Ed25519PrivateKey
+) -> JSONResponse:
+    """Return a JSON response with headers that sign its exact body bytes."""
+    response = JSONResponse(content=content)
+    response.headers.update(
+        sign_body(body=bytes(response.body), private_key=signing_key)
+    )
+    return response
 
 
 @router.get(
@@ -42,17 +75,20 @@ async def health():
     "/values/{value_name}",
     summary="retrieve a configured value",
     status_code=status.HTTP_200_OK,
+    response_model=dict[str, Any],
     responses={
+        "200": SIGNED_RESPONSE,
         "404": {
             "description": "Raised when a value is passed in for 'value_name' that is "
             + "not configured or otherwise available."
-        }
+        },
     },
 )
 async def retrieve_value(
     value_name: str,
     config: dummies.ConfigDummy,
-) -> dict[str, Any]:
+    signing_key: dummies.SigningKeyDummy,
+) -> JSONResponse:
     """Retrieves the given value from configuration
     Args:
         value_name: the name of the value to be retrieved
@@ -61,24 +97,28 @@ async def retrieve_value(
         HTTPException 404 when the specified value is not configured
     """
     try:
-        available_values = config.model_dump(include=WELLKNOWNS_FILTER)
-        response = {value_name: available_values[value_name]}
+        available_values = config.model_dump(mode="json", include=WELLKNOWNS_FILTER)
+        values = {value_name: available_values[value_name]}
     except KeyError as err:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"The value {value_name} is not configured",
         ) from err
 
-    return response
+    return signed_json_response(content=values, signing_key=signing_key)
 
 
 @router.get(
     "/values",
     summary="retrieve all configured values",
     status_code=status.HTTP_200_OK,
+    response_model=dict[str, Any],
+    responses={"200": SIGNED_RESPONSE},
 )
 async def retrieve_all_values(
     config: dummies.ConfigDummy,
-) -> dict[str, Any]:
+    signing_key: dummies.SigningKeyDummy,
+) -> JSONResponse:
     """Retrieves all values from the WellKnownsConfig class"""
-    return config.model_dump(include=WELLKNOWNS_FILTER)
+    values = config.model_dump(mode="json", include=WELLKNOWNS_FILTER)
+    return signed_json_response(content=values, signing_key=signing_key)

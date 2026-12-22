@@ -64,7 +64,17 @@ paths:
                 additionalProperties: true
                 title: Response Retrieve All Values Values Get
                 type: object
-          description: Successful Response
+          description: The values, with headers that sign the exact body bytes.
+          headers:
+            WKVS-Key-ID:
+              description: Hex SHA-256 hash of the raw public key that verifies the
+                signature.
+              schema:
+                type: string
+            WKVS-Signature:
+              description: Base64-encoded Ed25519 signature of the body bytes.
+              schema:
+                type: string
       summary: retrieve all configured values
   /values/{value_name}:
     get:
@@ -87,7 +97,17 @@ paths:
                 additionalProperties: true
                 title: Response Retrieve Value Values  Value Name  Get
                 type: object
-          description: Successful Response
+          description: The values, with headers that sign the exact body bytes.
+          headers:
+            WKVS-Key-ID:
+              description: Hex SHA-256 hash of the raw public key that verifies the
+                signature.
+              schema:
+                type: string
+            WKVS-Signature:
+              description: Base64-encoded Ed25519 signature of the body bytes.
+              schema:
+                type: string
         '404':
           description: Raised when a value is passed in for 'value_name' that is not
             configured or otherwise available.

@@ -15,12 +15,26 @@
 
 """Basic tests for the API"""
 
+import httpx2
 import pytest
 from fastapi import status
 
+from ghga_service_commons.utils.response_signatures import (
+    decode_private_key,
+    verify_body,
+)
 from tests.fixtures.joint import JointFixture, joint_fixture  # noqa: F401
 
 pytestmark = pytest.mark.asyncio()
+
+
+def assert_signed(response: httpx2.Response, joint_fixture: JointFixture):  # noqa: F811
+    """Assert that the response body verifies with the configured key's public key."""
+    encoded_private_key = joint_fixture.config.signing_private_key.get_secret_value()
+    public_key = decode_private_key(encoded_private_key).public_key()
+    verify_body(
+        body=response.content, headers=response.headers, trusted_public_key=public_key
+    )
 
 
 async def test_health_check(joint_fixture: JointFixture):  # noqa: F811
@@ -36,6 +50,7 @@ async def test_happy_retrieval(joint_fixture: JointFixture):  # noqa: F811
     url = "/values/crypt4gh_public_keys"
     response = await joint_fixture.rest_client.get(url)
     assert response.status_code == status.HTTP_200_OK
+    assert_signed(response, joint_fixture)
     assert response.json() == {
         "crypt4gh_public_keys": {"HD01": "dWoWghAEVPcpHILEb5drJx59nF+of6YKuAOhKRpmegY="}
     }
@@ -46,6 +61,7 @@ async def test_happy_retrieval(joint_fixture: JointFixture):  # noqa: F811
     [
         "not_configured",  # non-existent value
         "service_name",  # existing config value that shouldn't be retrievable
+        "signing_private_key",  # the signing key must never be served
     ],
 )
 async def test_non_configured_value(
@@ -63,6 +79,7 @@ async def test_retrieve_all_values(joint_fixture: JointFixture):  # noqa: F811
     """Test that the all-values endpoint works"""
     response = await joint_fixture.rest_client.get("/values")
     assert response.status_code == status.HTTP_200_OK
+    assert_signed(response, joint_fixture)
     assert response.json() == {
         "crypt4gh_public_keys": {
             "HD01": "dWoWghAEVPcpHILEb5drJx59nF+of6YKuAOhKRpmegY="

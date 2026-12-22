@@ -10,3 +10,4 @@ storage_labels:
   storage1: Heidelberg
   storage2: Tübingen
 service_instance_id: "001"
+signing_private_key: P2FXMfnzWlY9s+WWZmkQMLsK2MDHxqpJdUcHYWeP0OU=

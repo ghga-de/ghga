@@ -225,6 +225,9 @@ The service requires the following configuration parameters:
   false
   ```
 
+- <a id="properties/signing_private_key"></a>**`signing_private_key`** *(string, format: password, required and write-only)*: Base64 encoding of the raw 32-byte Ed25519 private key that signs the body of every values response.
+  The Connector verifies the signature with the matching public key.
+
 <!-- config-docs: end -->
 
 ## HTTP API

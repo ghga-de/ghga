@@ -24,7 +24,8 @@ version = "0.0.0"  # placeholder: the build stamps the platform version (ADR-004
 description = "Well-Known-Value-Service - Provides access to common values via API"
 license = "Apache-2.0"
 dependencies = [
-    "ghga-service-commons[api]>=8",
+    "cryptography>=47",
+    "ghga-service-commons[api,signing]>=9.4",
     "hexkit[opentelemetry-fastapi]>=9",
     "typer>=0.20",
 ]

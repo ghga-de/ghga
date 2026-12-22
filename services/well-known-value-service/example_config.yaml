@@ -21,6 +21,7 @@ otel_trace_sampling_rate: 1.0
 port: 8080
 service_instance_id: '001'
 service_name: wkvs
+signing_private_key: '**********'
 storage_aliases:
   storage1: http://127.0.0.1/object_storage_1
   storage2: http://127.0.0.1/object_storage_2
