@@ -13,11 +13,11 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Mint accessions in the flat scheme 'prefix + digits' that predates study PIDs, for
+"""Mint accessions in the legacy scheme 'prefix + digits' that predates study PIDs, for
 amending a submission accessioned under it and for submitting one whose study was
-promised a flat accession.
+promised a legacy accession.
 
-Only the kit uses them, so this module lives here: metldata keeps the flat accessions
+Only the kit uses them, so this module lives here: metldata keeps the legacy accessions
 in the store's `legacy` list but does not mint them.
 """
 
@@ -36,7 +36,7 @@ from metldata.model_utils.anchors import AnchorPoint
 from metldata.model_utils.config import ModelClassesConfig
 from metldata.model_utils.metadata_validator import raise_on_errors
 
-# the prefix per class and the suffix length the flat scheme minted with
+# the prefix per class and the suffix length the legacy scheme minted with
 LEGACY_PREFIXES = {
     "Study": "GHGAS",
     "ExperimentMethod": "GHGAQ",
@@ -86,20 +86,20 @@ def check_alias_uniqueness_per_class(
 
 
 class LegacyAccessionStore(AccessionStore):
-    """Accession store that also registers flat accessions."""
+    """Accession store that also registers legacy accessions."""
 
     class LegacyAccessionAlreadyExistsError(RuntimeError):
-        """Raised when a flat accession already exists."""
+        """Raised when a legacy accession already exists."""
 
         def __init__(self, *, accession: str):
             super().__init__(f"The accession '{accession}' already exists.")
 
     def has_legacy(self, *, accession: str) -> bool:
-        """Tell whether the flat accession is registered."""
+        """Tell whether the legacy accession is registered."""
         return accession in self._load().legacy
 
     def save_legacy(self, *, accession: str) -> None:
-        """Save a new flat accession.
+        """Save a new legacy accession.
 
         Raises:
             LegacyAccessionAlreadyExistsError: If the accession already exists.
@@ -113,31 +113,31 @@ class LegacyAccessionStore(AccessionStore):
 
 
 class LegacyAccessionRegistry(AccessionRegistry):
-    """Accession registry minting flat accessions instead of study-PID ones."""
+    """Accession registry minting legacy accessions instead of study-PID ones."""
 
     def __init__(
         self, *, config: ModelClassesConfig, accession_store: LegacyAccessionStore
     ):
         """Initialize with the study and dataset classes and the accession store,
-        which also takes flat accessions.
+        which also takes legacy accessions.
         """
         super().__init__(config=config, accession_store=accession_store)
         self._legacy_store = accession_store
 
     def stores_accession(self, class_name: str) -> bool:
         """Tell that the accessions of every class are kept in the accession map,
-        since flat accessions cannot be derived from the study accession.
+        since legacy accessions cannot be derived from the study accession.
         """
         return True
 
     def generate_accession(self, *, class_name: str, alias: str, study_pid: str) -> str:
-        """Get the flat accession of a resource of the given class.
+        """Get the legacy accession of a resource of the given class.
 
         The study keeps its accession, which `generate_accession_map` passes as
         `study_pid`. Every other resource gets a new one, registered in the store.
 
         Raises:
-            AccessionGenerationError: If the class has no flat prefix, or no unused
+            AccessionGenerationError: If the class has no legacy prefix, or no unused
                 accession was drawn.
         """
         if self.is_study_class(class_name):
@@ -146,9 +146,9 @@ class LegacyAccessionRegistry(AccessionRegistry):
         prefix = LEGACY_PREFIXES.get(class_name)
         if prefix is None:
             raise self.AccessionGenerationError(
-                f"The class '{class_name}' has no flat accession prefix, so a new"
-                + f" '{class_name}' cannot be accessioned in a flat-accessioned"
-                + " submission."
+                f"The class '{class_name}' has no legacy accession prefix, so a new"
+                + f" '{class_name}' cannot be accessioned in a submission with legacy"
+                + " accessions."
             )
 
         for _ in range(MAX_RANDOM_ATTEMPTS):
@@ -166,17 +166,17 @@ class LegacyAccessionRegistry(AccessionRegistry):
         )
 
 
-def check_flat_prefixes(
+def check_legacy_prefixes(
     *,
     content: Json,
     anchor_points_by_target: dict[str, AnchorPoint],
     study_class_name: str,
 ) -> None:
     """Check that every class with resources in the content, the study aside, has a
-    flat prefix, so that such a class is refused before anything is minted.
+    legacy prefix, so that such a class is refused before anything is minted.
 
     Raises:
-        AccessionGenerationError: naming every class without a flat prefix.
+        AccessionGenerationError: naming every class without a legacy prefix.
     """
     missing = sorted(
         class_name
@@ -187,6 +187,6 @@ def check_flat_prefixes(
     )
     if missing:
         raise LegacyAccessionRegistry.AccessionGenerationError(
-            f"The classes {missing} have no flat accession prefix, so they cannot be"
-            + " accessioned in a flat-accessioned submission."
+            f"The classes {missing} have no legacy accession prefix, so they cannot be"
+            + " accessioned in a submission with legacy accessions."
         )

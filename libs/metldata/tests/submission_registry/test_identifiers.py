@@ -117,7 +117,7 @@ def test_generate_accession_map():
 
 def test_registry_decides_stored_classes():
     """A registry that stores the accessions of every class gets every class in the
-    map, as the flat-accessioning registry of dskit's amendment does.
+    map, as the legacy accessioning registry of dskit's amendment does.
     """
 
     class StoreAllAccessionRegistry(FakeAccessionRegistry):

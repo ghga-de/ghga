@@ -11,7 +11,7 @@ Feature: 10 Submit Metadata
   Scenario: Migrating a submission store from before study PIDs
     Given the submission store holds the legacy submission of study X
     When the accession store is migrated
-    Then the accession store keeps the flat accessions as legacy ones
+    Then the accession store keeps the old accessions in its legacy list
     And one submission JSON file exists in the local submission store
 
   Scenario: Reserving a study PID before the metadata arrives
@@ -39,7 +39,7 @@ Feature: 10 Submit Metadata
     When the legacy submission of study X is amended with an added file
     Then the amendment is applied
     And the legacy submission keeps its accessions
-    And the added file has a flat accession
+    And the added file has a legacy accession
     And three submission JSON files exist in the local submission store
 
   Scenario: Finishing the metadata submission

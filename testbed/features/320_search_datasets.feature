@@ -13,7 +13,7 @@ Feature: 22 Search Datasets
     When I search datasets without any keyword
     Then the response status code is "200"
     And I get all the existing datasets
-    And only the legacy dataset is found with flat accession
+    And only the legacy dataset is found with a legacy accession
 
   Scenario: Search datasets with a word not found in
     When I search datasets with the "hotel" query

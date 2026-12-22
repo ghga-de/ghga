@@ -252,11 +252,11 @@ def check_datasets_in_ars_database(
     }
 
 
-@then("only the legacy dataset carries flat accessions")
+@then("only the legacy dataset carries legacy accessions")
 def check_accession_schemes(
     fixtures: JointFixture, config: Config, mongo: MongoFixture
 ):
-    # named per dataset, so a PID study getting flat accessions fails instead of
+    # named per dataset, so a PID study getting legacy accessions fails instead of
     # passing a check that accepts either scheme
     accession_map = legacy_accession_map(fixtures)
     dataset_accession = accession_map["datasets"]["DS_X"]

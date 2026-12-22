@@ -66,7 +66,7 @@ class AccessionRegistry:
 
         Raises:
             AccessionGenerationError: If the given PID is not a study PID, such as a
-                flat accession, which has no root to continue.
+                legacy accession, which has no root to continue.
         """
         if not is_study_pid(study_pid):
             raise self.AccessionGenerationError(

@@ -46,7 +46,9 @@ class AccessionStoreContent(BaseModel):
 
     legacy: list[str] = Field(
         default_factory=list,
-        description="Accessions minted under the flat scheme that predates study PIDs.",
+        description=(
+            "Accessions minted under the legacy scheme that predates study PIDs."
+        ),
     )
     years: dict[Year, dict[RootBlock, list[DatasetBlock]]] = Field(
         default_factory=dict,

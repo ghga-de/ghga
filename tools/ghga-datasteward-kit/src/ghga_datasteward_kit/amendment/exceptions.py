@@ -13,7 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Exceptions raised when amending a submission or submitting one with flat
+"""Exceptions raised when amending a submission or submitting one with legacy
 accessions.
 """
 
@@ -48,33 +48,33 @@ class StudyAccessionMissingError(Exception):
 
 
 class AccessionNotLegacyError(Exception):
-    """Raised when the study accession of a submission is not a flat accession, since
+    """Raised when the study accession of a submission is not a legacy accession, since
     only submissions accessioned before study PIDs can be amended.
     """
 
     def __init__(self, *, submission_id: str, study_accession: str):
         super().__init__(
             f"The study accession '{study_accession}' of the submission"
-            f" '{submission_id}' is not a flat accession, so the submission cannot be"
+            f" '{submission_id}' is not a legacy accession, so the submission cannot be"
             " amended."
         )
 
 
-class StudyAccessionNotFlatError(Exception):
-    """Raised when the study accession given for a new flat-accessioned submission is
-    not a flat accession.
+class StudyAccessionNotLegacyError(Exception):
+    """Raised when the study accession given for a new submission with legacy
+    accessions is not a legacy accession.
     """
 
     def __init__(self, *, study_accession: str, study_prefix: str):
         super().__init__(
-            f"The study accession '{study_accession}' is not a flat study accession,"
+            f"The study accession '{study_accession}' is not a legacy study accession,"
             f" which is '{study_prefix}' and 14 digits. Nothing was submitted."
         )
 
 
 class StudyAccessionInUseError(Exception):
-    """Raised when the study accession given for a new flat-accessioned submission is
-    already the study accession of a stored submission.
+    """Raised when the study accession given for a new submission with legacy
+    accessions is already the study accession of a stored submission.
     """
 
     def __init__(self, *, study_accession: str, submission_id: str):

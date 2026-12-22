@@ -62,9 +62,9 @@ This is performed with the following steps:
    Please see [this section](#metadata) for further details.
    If the new study supersedes earlier studies, name each of them with `--replaces`.
    Please see [this section](#superseding-studies-with-metadata-submit) for further details.
-   If the submission was accessioned with flat accessions, before study PIDs, and only gained files since, use the `ghga-datasteward-kit metadata amend` command instead, so that the accessions already assigned are kept.
+   If the submission was accessioned with legacy accessions, before study PIDs, and only gained files since, use the `ghga-datasteward-kit metadata amend` command instead, so that the accessions already assigned are kept.
    Please see [this section](#metadata-amend) for further details.
-   If the study was promised a flat accession before its metadata arrived, use the `ghga-datasteward-kit metadata submit-legacy` command instead, so that the study gets that accession.
+   If the study was promised a legacy accession before its metadata arrived, use the `ghga-datasteward-kit metadata submit-legacy` command instead, so that the study gets that accession.
    Please see [this section](#metadata-submit-legacy) for further details.
    If the study needs its PID before its metadata arrives, reserve it with `ghga-datasteward-kit metadata reserve-study-pid`, and submit the metadata later with `ghga-datasteward-kit metadata submit-pending` instead of `submit`.
    Please see [this section](#metadata-reserve-study-pid-and-submit-pending) for further details.
@@ -135,6 +135,7 @@ ghga-datasteward-kit metadata replace-study <old PID> <new PID> \
 ```
 
 Each PID is the exact PID of a study, a study PID or a legacy accession.
+The command first asks `Study <new PID> will supersede study <old PID>. No command reverses this. Continue?`, so that swapped PIDs are caught; without a terminal it refuses instead of asking.
 The command adds the old PID to the studies the new study supersedes and prints `Study <new PID> now supersedes <old PID>.`.
 It changes nothing else: the new study keeps its PID, its metadata and its dataset PIDs, and no source event is published.
 
@@ -150,31 +151,31 @@ It only adds a relation; a wrong one is corrected by hand in the submission stor
 
 #### metadata submit-legacy
 
-Submits metadata as a new submission with flat accessions, for a study that was promised a flat accession before its metadata arrived.
-A flat accession is `GHGA`, one letter and 14 digits, such as `GHGAS12345678901234`, the scheme used before study PIDs.
+Submits metadata as a new submission with legacy accessions, for a study that was promised a legacy accession before its metadata arrived.
+A legacy accession is `GHGA`, one letter and 14 digits, such as `GHGAS12345678901234`, the scheme used before study PIDs.
 
-Make sure to only use this command for flat-accessioned studies, and *do not* use `metadata submit`, because the latter will generate a new study PID using the current structured PID scheme instead of the flat format.
+Make sure to only use this command for studies with legacy accessions, and *do not* use `metadata submit`, because the latter will generate a new study PID using the current structured PID scheme instead of the legacy format.
 
 ```text
 ghga-datasteward-kit metadata submit-legacy \
   --submission-title <title> \
   --submission-description <description> \
-  --study-accession <flat accession> \
+  --study-accession <legacy accession> \
   --metadata-path <metadata JSON> \
   --config-path <metadata config YAML>
 ```
 
 The study gets the accession specified in `--study-accession`.
-Every other resource gets a new flat accession.
+Every other resource gets a new legacy accession.
 The submission is stored as completed, and the command prints `Submission <id> submitted.` as its last line.
 Make note of the ID, since `metadata amend` asks for it when the submission gains files.
 
 Before minting or writing anything, the command refuses any of the following:
 
-- a study accession that is not a flat study accession, `GHGAS` and 14 digits (`StudyAccessionNotFlatError`);
+- a study accession that is not a legacy study accession, `GHGAS` and 14 digits (`StudyAccessionNotLegacyError`);
 - a study accession that a submission in the submission store already has as its study accession (`StudyAccessionInUseError`, naming that submission);
-- metadata that fails validation against the model, or uses an alias twice within one class; the same alias in two classes is allowed, since a flat accession does not contain the alias;
-- metadata with resources of a class that has no flat prefix (`AccessionGenerationError`).
+- metadata that fails validation against the model, or uses an alias twice within one class; the same alias in two classes is allowed, since a legacy accession does not contain the alias;
+- metadata with resources of a class that has no legacy prefix (`AccessionGenerationError`).
 
 A study accession already listed under `legacy` in the accession store is accepted, since it may have been entered there by hand.
 Once the submission is written, the command adds the study accession to `legacy` if it is not there yet.
@@ -246,8 +247,8 @@ If nothing is pending, it prints `No pending submissions.`
 
 #### metadata amend
 
-Adds to a completed submission accessioned with flat accessions, keeping its existing accessions.
-A flat accession is `GHGA`, one letter and 14 digits, such as `GHGAF12345678901234`, the scheme used before study PIDs.
+Adds to a completed submission accessioned with legacy accessions, keeping its existing accessions.
+A legacy accession is `GHGA`, one letter and 14 digits, such as `GHGAF12345678901234`, the scheme used before study PIDs.
 
 Use this, not a second `metadata submit`, whenever such a submission gains files.
 A second `submit` creates a new submission with a fresh set of accessions, which breaks every reference to the files already ingested from that submission.
@@ -263,9 +264,9 @@ ghga-datasteward-kit metadata amend \
 ```
 
 The command replaces the whole content of the submission.
-Aliases that already have an accession keep it, and each new alias gets a new flat accession, such as `GHGAF` and 14 digits for a file, registered under `legacy` in the accession store so that it is never given out twice.
+Aliases that already have an accession keep it, and each new alias gets a new legacy accession, such as `GHGAF` and 14 digits for a file, registered under `legacy` in the accession store so that it is never given out twice.
 The study keeps its accession even under a new alias.
-Before minting anything, the command validates the metadata against the model and rejects an alias used twice within one class; the same alias in two classes is allowed, since a flat accession does not contain the alias.
+Before minting anything, the command validates the metadata against the model and rejects an alias used twice within one class; the same alias in two classes is allowed, since a legacy accession does not contain the alias.
 
 The command reports what it will do to the files before writing anything: the dropped, new and kept files of the five file classes, each with its count and up to 20 aliases.
 It asks for confirmation when the amendment would drop files, or when it would keep none at all, since both usually mean the wrong submission or the wrong aliases.

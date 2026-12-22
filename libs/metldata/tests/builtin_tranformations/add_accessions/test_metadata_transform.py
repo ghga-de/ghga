@@ -83,7 +83,7 @@ def test_missing_classes_composed():
 
 
 def test_stored_classes_kept():
-    """A map holding every class is returned as it is, so a flat-accessioned map
+    """A map holding every class is returned as it is, so a map of legacy accessions
     needs no study PID at all.
     """
     accession_map = {
@@ -111,8 +111,8 @@ def test_not_one_study_accession(study_accessions: dict[str, str]):
         complete(accession_map)
 
 
-def test_flat_study_accession():
-    """A flat study accession is not composed from, so a flat-accessioned map
+def test_legacy_study_accession():
+    """A legacy study accession is not composed from, so a map of legacy accessions
     missing a class fails.
     """
     accession_map = {

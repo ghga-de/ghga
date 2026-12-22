@@ -18,7 +18,8 @@
 
 import json
 from collections.abc import Sequence
-from typing import NamedTuple
+from datetime import datetime
+from typing import Any, NamedTuple
 
 from ghga_service_commons.utils.utc_dates import now_as_utc
 from metldata.accession_registry.accession_registry import AccessionRegistry
@@ -65,6 +66,20 @@ HEADER_FIELDS = set(models.SubmissionHeader.model_fields)
 
 # tells a key missing from a submission's JSON apart from a key set to null
 _MISSING = object()
+
+
+def _comparable(field: str, value: Any) -> Any:
+    """Return the value of a top-level field of a submission's JSON in a form whose
+    equality means the same data. Timestamps are compared as points in time, since
+    the same moment is written as `+00:00` by older versions and as `Z` by the
+    current one.
+    """
+    if field == "status_history" and isinstance(value, list):
+        return [
+            {**change, "timestamp": datetime.fromisoformat(change["timestamp"])}
+            for change in value
+        ]
+    return value
 
 
 class _IndexedSubmissions(NamedTuple):
@@ -631,7 +646,8 @@ class SubmissionRegistry:
     def _check_only_supersedes_changes(self, submission: models.Submission) -> None:
         """Check that saving the submission changes nothing in its stored JSON but
         `supersedes`. Reading and writing it through the model could drop a key the
-        model does not know or add a default for a missing one.
+        model does not know or add a default for a missing one. A timestamp written
+        in another format for the same moment is not a change.
 
         Raises:
             SubmissionRegistry.UnexpectedChangeError: naming the other changed fields.
@@ -641,7 +657,8 @@ class SubmissionRegistry:
         changed_fields = sorted(
             field
             for field in (stored.keys() | updated.keys()) - {"supersedes"}
-            if stored.get(field, _MISSING) != updated.get(field, _MISSING)
+            if _comparable(field, stored.get(field, _MISSING))
+            != _comparable(field, updated.get(field, _MISSING))
         )
         if changed_fields:
             raise self.UnexpectedChangeError(

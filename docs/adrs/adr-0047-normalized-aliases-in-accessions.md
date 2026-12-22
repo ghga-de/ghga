@@ -51,7 +51,7 @@ Before anything is minted, metldata refuses:
 - Accessions need no escaping in URLs, file names or object storage keys.
 - Aliases such as `Sample 1` and `sample-1` collide, and the steward renames one.
 - **Amended 2026-11-12:** An alias accession is never stored: the accession map of a study-PID submission holds the study and dataset PIDs only, and the `add_accessions` transformation composes the other accessions from the study PID and the alias on every run.
-- **Amended 2026-11-12:** dskit's `metadata amend` takes only submissions with flat accessions, whose map keeps every accession, so no flat accession is ever composed.
+- **Amended 2026-11-12:** dskit's `metadata amend` takes only submissions with legacy accessions, whose map keeps every accession, so no legacy accession is ever composed.
 - The rule lives in metldata and its pattern in commons, so a reviewer of either checks the other.
 
 ### Alternatives

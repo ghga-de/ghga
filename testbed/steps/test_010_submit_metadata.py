@@ -98,7 +98,7 @@ def migrate_accession_store(fixtures: JointFixture):
     assert not completed_migrate.returncode, completed_migrate.stderr
 
 
-@then("the accession store keeps the flat accessions as legacy ones")
+@then("the accession store keeps the old accessions in its legacy list")
 def accession_store_migrated(fixtures: JointFixture):
     config = fixtures.dsk.config
     frozen_store = config.legacy_accession_store_path.read_text(encoding="utf-8")
@@ -324,7 +324,7 @@ def legacy_accessions_kept(amendment: dict):
     assert submission_after["status_history"][-1]["new_status"] == "completed"
 
 
-@then("the added file has a flat accession")
+@then("the added file has a legacy accession")
 def added_file_accessioned(amendment: dict, fixtures: JointFixture):
     accessions_before = amendment["accessions_before"]
     accessions_after = amendment["submission_after"]["accession_map"]

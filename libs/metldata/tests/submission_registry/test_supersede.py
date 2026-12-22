@@ -167,10 +167,10 @@ def test_check_predecessor_to_continue_accepts_superseded_study():
 @pytest.mark.parametrize(
     "predecessor_to_continue",
     [LEGACY_STUDY, "GHGA.24.ZZZ.1"],
-    ids=["flat_accession", "not_superseded"],
+    ids=["legacy_accession", "not_superseded"],
 )
 def test_check_predecessor_to_continue_refuses(predecessor_to_continue: str):
-    """A flat accession cannot be continued, nor a study that is not superseded."""
+    """A legacy accession cannot be continued, nor a study that is not superseded."""
     with pytest.raises(InvalidContinuationError):
         check_predecessor_to_continue(
             predecessors=[STUDY_A, LEGACY_STUDY],

@@ -181,8 +181,8 @@ def lookup_study_pid(
     if not re.fullmatch(STUDY_PID_PATTERN, study_pid):
         raise MetadataTransformationError(
             f"The study accession '{study_pid}' is not a study PID, so no accession"
-            + " can be composed from it. A flat-accessioned submission must hold"
-            + " every class in its accession map."
+            + " can be composed from it. A submission with legacy accessions must"
+            + " hold every class in its accession map."
         )
 
     return study_pid
@@ -200,7 +200,8 @@ def complete_accession_map(
     A submission with a study PID stores only the study and dataset accessions, so
     every class missing from the map gets the accessions composed from the study
     PID and the aliases in the metadata. A class in the map keeps its entry as
-    stored, so a flat-accessioned map, which holds every class, is returned as is.
+    stored, so a map of legacy accessions, which holds every class, is returned as
+    is.
 
     Raises:
         MetadataTransformationError:

@@ -38,7 +38,7 @@ from ghga_datasteward_kit.amendment.exceptions import (
     AmendmentStatusError,
     StudyAccessionInUseError,
     StudyAccessionMissingError,
-    StudyAccessionNotFlatError,
+    StudyAccessionNotLegacyError,
 )
 from ghga_datasteward_kit.cli.metadata import amend, list_pending, submit, transform
 from ghga_datasteward_kit.cli.metadata import (
@@ -138,7 +138,7 @@ def submit_original() -> tuple[str, dict[str, dict[str, str]]]:
     return submission["id"], submission["accession_map"]
 
 
-# the flat prefixes for the classes of the test model
+# the legacy prefixes for the classes of the test model
 TEST_LEGACY_PREFIXES = {
     "Study": "GHGAS",
     "SampleFile": "GHGAF",
@@ -506,7 +506,7 @@ TEST_FILE_CLASS_NAMES = ("SampleFile", "ExperimentFile")
 
 @pytest.fixture
 def legacy_amendment(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Let an amendment run on the test model: mint flat accessions with prefixes for
+    """Let an amendment run on the test model: mint legacy accessions with prefixes for
     its classes, and compare its file classes.
     """
     monkeypatch.setattr(legacy_accessioning, "LEGACY_PREFIXES", TEST_LEGACY_PREFIXES)
@@ -518,10 +518,10 @@ def legacy_amendment(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.usefixtures("legacy_amendment")
-def test_amend_mints_flat_accession(
+def test_amend_mints_legacy_accession(
     example_workdir: Path, capsys: pytest.CaptureFixture[str]
 ):
-    """Test that an amendment mints a flat accession for a new alias, 'GHGAF' and 14
+    """Test that an amendment mints a legacy accession for a new alias, 'GHGAF' and 14
     digits for a file, registers it as legacy in the accession store, and reports
     its success last.
     """
@@ -545,10 +545,10 @@ def test_amend_mints_flat_accession(
 
 
 @pytest.mark.usefixtures("legacy_amendment")
-def test_amend_class_without_flat_prefix(
+def test_amend_class_without_legacy_prefix(
     example_workdir: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    """Test that a new resource of a class without a flat prefix is refused with an
+    """Test that a new resource of a class without a legacy prefix is refused with an
     error naming the class, and that the accession map stays unchanged.
     """
     submission_id, accessions_before = submit_legacy()
@@ -606,7 +606,7 @@ LEGACY_ANCHORS = {
 
 def test_check_alias_uniqueness_per_class():
     """Test that an alias repeated within a class is rejected, and one shared across
-    classes is not, since flat accessions hold no alias.
+    classes is not, since legacy accessions hold no alias.
     """
     legacy_accessioning.check_alias_uniqueness_per_class(
         content={"files": [{"alias": "a"}], "others": [{"alias": "a"}]},
@@ -622,10 +622,10 @@ def test_check_alias_uniqueness_per_class():
         )
 
 
-# a flat study accession handed out before the study's metadata arrived
+# a legacy study accession handed out before the study's metadata arrived
 PROMISED_STUDY_ACCESSION = "GHGAS00000000000001"
 
-# the flat prefix per anchor of the test model, the study aside
+# the legacy prefix per anchor of the test model, the study aside
 TEST_LEGACY_PREFIXES_BY_ANCHOR = {
     "sample_files": "GHGAF",
     "experiment_files": "GHGAF",
@@ -681,11 +681,11 @@ def assert_nothing_submitted() -> None:
 
 
 @pytest.mark.usefixtures("legacy_amendment")
-def test_submit_legacy_mints_flat_accessions(
+def test_submit_legacy_mints_legacy_accessions(
     example_workdir: Path, capsys: pytest.CaptureFixture[str]
 ):
     """Test that `submit-legacy` gives the study the promised accession and every
-    other resource a flat one, registers all of them in the accession store, stores
+    other resource a legacy one, registers all of them in the accession store, stores
     the submission as completed and reports its ID last.
     """
     submit_promised()
@@ -698,7 +698,7 @@ def test_submit_legacy_mints_flat_accessions(
 
     assert accession_map["studies"] == {"test_study": PROMISED_STUDY_ACCESSION}
 
-    # a flat map holds every class, and an accession for each of its aliases
+    # a map of legacy accessions holds every class, and one for each of its aliases
     assert set(accession_map) == set(submission["content"])
     for anchor, prefix in TEST_LEGACY_PREFIXES_BY_ANCHOR.items():
         aliases = {resource["alias"] for resource in submission["content"][anchor]}
@@ -756,13 +756,13 @@ def test_submit_legacy_can_be_amended(example_workdir: Path):
     ],
     ids=["study_pid", "too_short", "lower_case", "too_long", "other_class"],
 )
-def test_submit_legacy_refuses_non_flat_accession(
+def test_submit_legacy_refuses_non_legacy_accession(
     example_workdir: Path, study_accession: str
 ):
-    """Test that a study accession that is not a flat one is refused by name, before
+    """Test that a study accession that is not a legacy one is refused by name, before
     anything is minted or written.
     """
-    with pytest.raises(StudyAccessionNotFlatError, match=re.escape(study_accession)):
+    with pytest.raises(StudyAccessionNotLegacyError, match=re.escape(study_accession)):
         submit_promised(study_accession=study_accession)
 
     assert_nothing_submitted()
@@ -855,7 +855,7 @@ def test_submit_legacy_failed_write_keeps_accession_free(
 @pytest.mark.usefixtures("legacy_amendment")
 def test_submit_legacy_alias_shared_across_classes(example_workdir: Path):
     """Test that the same alias in two classes is accepted and gets two accessions,
-    since a flat accession does not contain the alias.
+    since a legacy accession does not contain the alias.
     """
     metadata_path = write_changed_metadata(
         old="test_experiment_01", new="test_sample_01"
@@ -871,10 +871,10 @@ def test_submit_legacy_alias_shared_across_classes(example_workdir: Path):
 
 
 @pytest.mark.usefixtures("legacy_amendment")
-def test_submit_legacy_class_without_flat_prefix(
+def test_submit_legacy_class_without_legacy_prefix(
     example_workdir: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    """Test that a class without a flat prefix is refused by name before anything is
+    """Test that a class without a legacy prefix is refused by name before anything is
     minted, with nothing submitted and the accession store untouched.
     """
     prefixes = {
@@ -929,6 +929,13 @@ def submit_reserved(
 @pytest.fixture
 def confirm_submit_pending(monkeypatch: pytest.MonkeyPatch) -> None:
     """Answer the question of `submit-pending` with yes, from a pretended terminal."""
+    pretend_terminal(monkeypatch)
+    monkeypatch.setattr(typer, "confirm", lambda *args, **kwargs: True)
+
+
+@pytest.fixture
+def confirm_replace_study(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Answer the question of `replace-study` with yes, from a pretended terminal."""
     pretend_terminal(monkeypatch)
     monkeypatch.setattr(typer, "confirm", lambda *args, **kwargs: True)
 
@@ -1201,8 +1208,8 @@ def test_submit_replaces_continues_lineage(example_workdir: Path):
     assert successor["status_history"][-1]["new_status"] == "completed"
 
 
-def test_submit_replaces_flat_accession_starts_new_lineage(example_workdir: Path):
-    """A study superseding one with a flat accession gets a new lineage."""
+def test_submit_replaces_legacy_accession_starts_new_lineage(example_workdir: Path):
+    """A study superseding one with a legacy accession gets a new lineage."""
     _, accession_map = submit_legacy()
     predecessor = next(iter(accession_map["studies"].values()))
 
@@ -1284,6 +1291,7 @@ def read_files_by_path() -> dict[Path, bytes]:
     return {path: path.read_bytes() for path in submission_paths()}
 
 
+@pytest.mark.usefixtures("confirm_replace_study")
 def test_replace_study_records_relation(
     example_workdir: Path, capsys: pytest.CaptureFixture[str]
 ):
@@ -1303,6 +1311,7 @@ def test_replace_study_records_relation(
     )
 
 
+@pytest.mark.usefixtures("confirm_replace_study")
 def test_replace_study_repeated_warns_and_writes_nothing(
     example_workdir: Path, capsys: pytest.CaptureFixture[str]
 ):
@@ -1372,6 +1381,7 @@ def _new_study_not_completed() -> tuple[str, str, Exception]:
     ],
     ids=["cycle", "superseded_already", "unknown_pid", "not_completed"],
 )
+@pytest.mark.usefixtures("confirm_replace_study")
 def test_replace_study_refusal_shown(
     case: Callable[[], tuple[str, str, Exception]],
     example_workdir: Path,
@@ -1388,6 +1398,65 @@ def test_replace_study_refusal_shown(
         replace_study(old_pid=old_pid, new_pid=new_pid)
 
     assert capsys.readouterr().out.splitlines()[-1] == str(expected_error)
+    assert read_files_by_path() == files_before
+
+
+def test_replace_study_declined_writes_nothing(
+    example_workdir: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """`replace-study` asks which study supersedes which, defaulting to no, and a no
+    aborts without writing anything.
+    """
+    old_pid = study_pid_of(submit_study())
+    new_pid = study_pid_of(submit_study())
+    files_before = read_files_by_path()
+    questions: list[tuple[str, bool]] = []
+
+    def decline(text: str, *, default: bool) -> bool:
+        questions.append((text, default))
+        return False
+
+    pretend_terminal(monkeypatch)
+    monkeypatch.setattr(typer, "confirm", decline)
+
+    with pytest.raises(typer.Abort):
+        replace_study(old_pid=old_pid, new_pid=new_pid)
+
+    assert questions == [
+        (
+            f"Study {new_pid} will supersede study {old_pid}. No command reverses this."
+            " Continue?",
+            False,
+        )
+    ]
+    assert read_files_by_path() == files_before
+
+
+def test_replace_study_refused_without_terminal(
+    example_workdir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+):
+    """Without a terminal, `replace-study` refuses instead of asking, so that a piped
+    answer cannot confirm it, and writes nothing.
+    """
+    old_pid = study_pid_of(submit_study())
+    new_pid = study_pid_of(submit_study())
+    files_before = read_files_by_path()
+    capsys.readouterr()
+
+    def no_question(*args, **kwargs) -> bool:
+        raise AssertionError("confirmation must not be read from a non-terminal stdin")
+
+    monkeypatch.setattr(typer, "confirm", no_question)
+
+    with pytest.raises(typer.Abort):
+        replace_study(old_pid=old_pid, new_pid=new_pid)
+
+    assert capsys.readouterr().out.splitlines()[-1] == (
+        "Replacing a study needs confirmation, but stdin is not a terminal."
+        " Re-run it interactively."
+    )
     assert read_files_by_path() == files_before
 
 

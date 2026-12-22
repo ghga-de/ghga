@@ -26,7 +26,7 @@ MAX_RANDOM_ATTEMPTS = 100
 
 
 def is_study_pid(accession: str) -> bool:
-    """Tell whether the accession is a study PID rather than a flat accession, which
+    """Tell whether the accession is a study PID rather than a legacy accession, which
     has no root and version, so no lineage to continue.
     """
     return re.fullmatch(STUDY_PID_PATTERN, accession) is not None
@@ -35,7 +35,7 @@ def is_study_pid(accession: str) -> bool:
 def split_study_pid(study_pid: str) -> tuple[Year, RootBlock]:
     """Return the year and the root block of a study PID 'PREFIX.YY.XXX.V'.
 
-    The caller checks with `is_study_pid` first, since a flat accession has neither.
+    The caller checks with `is_study_pid` first, since a legacy accession has neither.
     """
     _, year, root_block, _ = study_pid.split(".")
     return year, root_block
@@ -45,7 +45,7 @@ def split_root_and_version(study_pid: str) -> tuple[str, int]:
     """Return the root 'PREFIX.YY.XXX' and the version of a study PID
     'PREFIX.YY.XXX.V'.
 
-    The caller checks with `is_study_pid` first, since a flat accession has neither.
+    The caller checks with `is_study_pid` first, since a legacy accession has neither.
     """
     root, version = study_pid.rsplit(".", 1)
     return root, int(version)
@@ -53,7 +53,7 @@ def split_root_and_version(study_pid: str) -> tuple[str, int]:
 
 def study_root(accession: str) -> str | None:
     """Return the root 'PREFIX.YY.XXX' that every version in the lineage of a study
-    PID shares, or None for a flat accession, which has no lineage.
+    PID shares, or None for a legacy accession, which has no lineage.
     """
     if not is_study_pid(accession):
         return None
@@ -65,7 +65,7 @@ def is_first_version(study_pid: str) -> bool:
     """Tell whether a study PID is the first version of its lineage, which has no
     earlier version.
 
-    The caller checks with `is_study_pid` first, since a flat accession has none.
+    The caller checks with `is_study_pid` first, since a legacy accession has none.
     """
     _, version = split_root_and_version(study_pid)
     return version == 1

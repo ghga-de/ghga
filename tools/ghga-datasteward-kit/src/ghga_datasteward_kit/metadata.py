@@ -134,7 +134,7 @@ def _decide_predecessor_to_continue(
     supersedes: Sequence[str], choose_merge_lineage: ChooseMergeLineage | None
 ) -> str | None:
     """Decide which superseded study the new study PID continues, or None for a new
-    root. A single study with a study PID is continued, flat accessions alone get a
+    root. A single study with a study PID is continued, legacy accessions alone get a
     new root, and for a merge the data steward is asked.
     """
     continuable = [pid for pid in supersedes if is_study_pid(pid)]

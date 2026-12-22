@@ -159,8 +159,13 @@ def replace_study(
     old study: if B supersedes A, A cannot then supersede B.
 
     Nothing else about the new study changes: its metadata and PIDs stay the same.
+
+    Asks for confirmation first, since no command removes a recorded relation.
     """
     logging.basicConfig(level=logging.CRITICAL)
+    if not _confirm_replace_study(old_pid=old_pid, new_pid=new_pid):
+        raise typer.Abort()
+
     try:
         written = metadata.replace_study_from_path(
             predecessor=old_pid, successor=new_pid, config_path=config_path
@@ -185,6 +190,27 @@ def replace_study(
         )
 
 
+def _confirm_replace_study(*, old_pid: str, new_pid: str) -> bool:
+    """Ask whether the new study supersedes the old one, since the two PIDs are easy
+    to swap and no command removes a recorded relation.
+
+    As for `amend`, the question is never answered without a terminal, so that a piped
+    `y` cannot answer for a person who never saw it.
+    """
+    if not sys.stdin.isatty():
+        typer.echo(
+            "Replacing a study needs confirmation, but stdin is not a terminal."
+            " Re-run it interactively."
+        )
+        return False
+
+    return typer.confirm(
+        f"Study {new_pid} will supersede study {old_pid}. No command reverses this."
+        " Continue?",
+        default=False,
+    )
+
+
 @cli.command(no_args_is_help=True)
 def submit_legacy(
     submission_title: str = typer.Option(..., help="The title of the submission."),
@@ -193,7 +219,7 @@ def submit_legacy(
     ),
     study_accession: str = typer.Option(
         ...,
-        help="The flat accession pre-assigned to the study: 'GHGAS' and 14 digits.",
+        help="The legacy accession pre-assigned to the study: 'GHGAS' and 14 digits.",
     ),
     metadata_path: Path = typer.Option(
         ...,
@@ -212,11 +238,11 @@ def submit_legacy(
         readable=True,
     ),
 ):
-    """Submit metadata for a study that was promised a flat accession.
+    """Submit metadata for a study that was promised a legacy accession.
 
     Use this instead of 'submit' when the study's accession was handed out under the
-    flat scheme before its metadata arrived: the study gets that accession, and every
-    other resource gets a new flat one instead of one derived from a study PID.
+    legacy scheme before its metadata arrived: the study gets that accession, and every
+    other resource gets a new legacy one instead of one derived from a study PID.
 
     The accession must not be the study accession of a stored submission yet.
     """
@@ -458,11 +484,11 @@ def amend(
         readable=True,
     ),
 ):
-    """Replace the content of a submission with flat accessions, keeping its accessions.
+    """Replace the content of a submission with legacy accessions, keeping them.
 
     Use this instead of a second 'submit' when a submission accessioned before study
     PIDs gains files: aliases that are already accessioned keep their accession, and
-    only new aliases get new flat ones. A submission with study PIDs is refused.
+    only new aliases get new legacy ones. A submission with study PIDs is refused.
 
     The report and the confirmation cover the files only. The other classes keep,
     gain or lose accessions by the same alias matching without a report entry or a

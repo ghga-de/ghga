@@ -19,6 +19,7 @@
 import copy
 import json
 from collections.abc import Callable
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -1398,8 +1399,18 @@ def test_add_predecessor_refused_writes_nothing(
             lambda stored: {k: v for k, v in stored.items() if k != "description"},
             "description",
         ),
+        (
+            lambda stored: {
+                **stored,
+                "status_history": [
+                    {**change, "unknown_field": 1}
+                    for change in stored["status_history"]
+                ],
+            },
+            "status_history",
+        ),
     ],
-    ids=["key_the_model_drops", "default_the_model_adds"],
+    ids=["key_the_model_drops", "default_the_model_adds", "status_key_the_model_drops"],
 )
 def test_add_predecessor_refuses_other_changes(
     config_sub_fixture: SubmissionConfig,  # noqa: F811
@@ -1429,3 +1440,45 @@ def test_add_predecessor_refuses_other_changes(
         )
 
     assert successor_path.read_bytes() == successor_before
+
+
+@pytest.mark.parametrize(
+    "utc_offset",
+    [timedelta(0), timedelta(hours=2)],
+    ids=["plus_zero_hours", "plus_two_hours"],
+)
+def test_add_predecessor_accepts_timestamps_in_another_format(
+    config_sub_fixture: SubmissionConfig,  # noqa: F811
+    file_system_event_fixture: FileSystemEventFixture,  # noqa: F811
+    utc_offset: timedelta,
+):
+    """A successor whose stored timestamps write the same moments with an offset,
+    as versions before Pydantic 2 wrote `+00:00` instead of `Z`, is not refused as
+    changed, and the relation is written.
+    """
+    submission_store, _, submission_registry = build_submission_registry(
+        config=config_sub_fixture, event_fixture=file_system_event_fixture
+    )
+    predecessor = submit_completed(submission_registry)
+    successor = submit_completed(submission_registry)
+    successor_path = submission_path_of(
+        submission_store, config_sub_fixture.submission_store_dir, successor
+    )
+    stored = json.loads(successor_path.read_text(encoding="utf-8"))
+    stored["status_history"] = [
+        {
+            **change,
+            "timestamp": datetime.fromisoformat(change["timestamp"])
+            .astimezone(timezone(utc_offset))
+            .isoformat(),
+        }
+        for change in stored["status_history"]
+    ]
+    successor_path.write_text(json.dumps(stored), encoding="utf-8")
+
+    assert submission_registry.add_predecessor(
+        predecessor=predecessor, successor=successor
+    )
+
+    stored_after = json.loads(successor_path.read_text(encoding="utf-8"))
+    assert stored_after["supersedes"] == [predecessor]
