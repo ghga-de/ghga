@@ -26,7 +26,6 @@ from metldata.submission_registry.identifiers import (
     generate_accession_map,
     get_study_pid,
 )
-from tests.fixtures.config import config_sub_fixture  # noqa: F401
 
 
 class FakeAccessionRegistry:
@@ -246,7 +245,7 @@ def test_submission_keeps_the_study_pid_it_holds():
 
 
 def test_existing_dataset_pid_not_drawn_again(
-    config_sub_fixture: SubmissionConfig,  # noqa: F811
+    config_sub_fixture: SubmissionConfig,
     monkeypatch: pytest.MonkeyPatch,
 ):
     """A new dataset never gets the PID of a dataset already in the map, even when

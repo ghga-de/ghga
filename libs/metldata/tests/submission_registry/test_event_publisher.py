@@ -15,59 +15,18 @@
 
 """Testing the event publisher."""
 
-import json
-
 from ghga_service_commons.utils.utc_dates import now_as_utc
 from metldata.config import SubmissionConfig
 from metldata.event_handling.event_handling import FileSystemEventPublisher
-from metldata.event_handling.models import SubmissionAnnotation, SubmissionEventPayload
 from metldata.submission_registry import models
 from metldata.submission_registry.event_publisher import SourceEventPublisher
-from tests.fixtures.config import config_sub_fixture  # noqa: F401
-from tests.fixtures.event_handling import (
-    Event,
-    FileSystemEventFixture,
-    file_system_event_fixture,  # noqa: F401
-)
-
-
-def check_source_events(
-    *,
-    expected_submissions: list[models.Submission],
-    source_event_topic: str,
-    source_event_type: str,
-    file_system_event_fixture: FileSystemEventFixture,  # noqa: F811
-):
-    """Check the content of a source event.
-
-    Raises:
-        AssertionError: if it does not match the expectations.
-        EventNotPublishedError: if the event was not yet published.
-    """
-    expected_events = [
-        Event(
-            topic=source_event_topic,
-            type_=source_event_type,
-            key=expected_submission.id,
-            payload=json.loads(
-                SubmissionEventPayload(
-                    submission_id=expected_submission.id,
-                    content=expected_submission.content,
-                    annotation=SubmissionAnnotation(
-                        accession_map=expected_submission.accession_map
-                    ),
-                ).model_dump_json()
-            ),
-        )
-        for expected_submission in expected_submissions
-    ]
-
-    file_system_event_fixture.expect_events(expected_events=expected_events)
+from tests.fixtures.event_handling import FileSystemEventFixture
+from tests.fixtures.submissions import check_source_events
 
 
 def test_happy(
-    config_sub_fixture: SubmissionConfig,  # noqa: F811
-    file_system_event_fixture: FileSystemEventFixture,  # noqa: F811
+    config_sub_fixture: SubmissionConfig,
+    file_system_event_fixture: FileSystemEventFixture,
 ):
     """Test the happy path of publishing a submission."""
     provider = FileSystemEventPublisher(config=file_system_event_fixture.config)

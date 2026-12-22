@@ -40,11 +40,11 @@ from metldata.submission_registry.supersede import (
     SupersedeIndex,
     check_predecessor_to_continue,
 )
+from tests.fixtures.submissions import LEGACY_STUDY, UNKNOWN_STUDY
 
 STUDY_A = "GHGA.24.AAA.1"
 STUDY_B = "GHGA.24.BBB.1"
 STUDY_C = "GHGA.24.CCC.1"
-LEGACY_STUDY = "GHGAS00000000000001"
 
 
 def make_submission(
@@ -166,7 +166,7 @@ def test_check_predecessor_to_continue_accepts_superseded_study():
 
 @pytest.mark.parametrize(
     "predecessor_to_continue",
-    [LEGACY_STUDY, "GHGA.24.ZZZ.1"],
+    [LEGACY_STUDY, UNKNOWN_STUDY],
     ids=["legacy_accession", "not_superseded"],
 )
 def test_check_predecessor_to_continue_refuses(predecessor_to_continue: str):

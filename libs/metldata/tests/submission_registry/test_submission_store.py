@@ -27,7 +27,6 @@ from metldata.submission_registry.models import (
     SubmissionStatus,
 )
 from metldata.submission_registry.submission_store import SubmissionStore
-from tests.fixtures.config import config_sub_fixture  # noqa: F401
 
 EXAMPLE_SUBMISSION = Submission(
     title="test",
@@ -44,7 +43,7 @@ EXAMPLE_SUBMISSION = Submission(
 )
 
 
-def test_happy(config_sub_fixture: SubmissionConfig):  # noqa: F811
+def test_happy(config_sub_fixture: SubmissionConfig):
     """Test the happy path of inserting, querying, and updating a submission using
     the submission store.
     """
@@ -85,7 +84,7 @@ def test_happy(config_sub_fixture: SubmissionConfig):  # noqa: F811
     ]
 
 
-def test_get_summary_by_id(config_sub_fixture: SubmissionConfig):  # noqa: F811
+def test_get_summary_by_id(config_sub_fixture: SubmissionConfig):
     """Test that a stored submission is read without its content, and that a
     non-existing one is refused.
     """
@@ -101,7 +100,7 @@ def test_get_summary_by_id(config_sub_fixture: SubmissionConfig):  # noqa: F811
 
 
 def test_query_non_existing(
-    config_sub_fixture: SubmissionConfig,  # noqa: F811
+    config_sub_fixture: SubmissionConfig,
 ):
     """Test querying for a non-existing submission."""
     submission_store = SubmissionStore(config=config_sub_fixture)
@@ -120,7 +119,7 @@ def _fail(*args, **kwargs):
     ids=["while_writing", "while_moving"],
 )
 def test_failed_update_keeps_earlier_file(
-    config_sub_fixture: SubmissionConfig,  # noqa: F811
+    config_sub_fixture: SubmissionConfig,
     monkeypatch: pytest.MonkeyPatch,
     target: object,
     name: str,
