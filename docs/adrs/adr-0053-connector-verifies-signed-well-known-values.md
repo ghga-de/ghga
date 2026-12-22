@@ -1,6 +1,6 @@
 ---
 status: proposed
-date: 2026-12-21
+date: 2026-12-22
 tags: [security, backend]
 ---
 
@@ -12,13 +12,13 @@ In the context of **the Connector taking the Crypt4GH public keys and API URLs i
 
 facing **anyone who controls that response, through a user-set URL, a TLS-intercepting proxy or a compromised ingress, choosing the key the Connector encrypts uploads to**
 
-we decided for **a JWS of the values, signed offline with a dedicated Ed25519 key and checked by the Connector against two built-in public keys**
+we decided for **an Ed25519 signature that the WKVS puts in a header of every response, checked by the Connector against one built-in public key**
 
-and neglected **HTTP Message Signatures, signing inside the WKVS, and a root key that signs the signing keys**
+and neglected **an offline-signed JWS with expiry and key rotation, a keyed hash, and HTTP Message Signatures**
 
-to achieve **values the Connector can trust without trusting the network or the cluster**
+to achieve **values the Connector can trust without trusting the network, with no signing step for ops**
 
-accepting that **ops re-sign on every change and every year, and that a leaked key or a withdrawn value needs a Connector release that users install**.
+accepting that **the signing key sits in the cluster, an old response can be replayed until the key changes, and a key change forces every Connector user to update**.
 
 ## Details
 
@@ -26,43 +26,37 @@ accepting that **ops re-sign on every change and every year, and that a leaked k
 
 The Connector fetches `GET /values` from the WKVS on every run and uses the Crypt4GH public keys and API URLs in it.
 TLS protects that request only when it reaches the real WKVS: a user can set `wkvs_api_url`, and a TLS-intercepting proxy or a compromised ingress can answer in its place.
-The values change rarely.
+A changed Crypt4GH public key sends uploads to whoever holds the matching private key.
 
 ### Decision
 
-- **Signed offline.**
-  Ops sign the values with an Ed25519 key that signs nothing else and stays out of the cluster, its deployment repository and CI.
-  The WKVS gets the signed document as config.
-- **A JWS in JSON serialization,** served at `GET /signed-values` as `application/jose+json`.
-  Each protected header holds `alg: EdDSA`, `kid` (RFC 7638 thumbprint) and `typ: wkvs-values+jws`.
-  The payload holds `iss: GHGA`, `iat`, `exp` one year later, and `values`, the object `GET /values` returns.
-- **The WKVS checks its document at startup.**
-  It doesn't start when the document fails to verify, has expired or differs from its config, and it warns 30 days before `exp`.
-- **The Connector checks, in order,** that a signature's `kid` names a trusted key, or else asks the user to update; that this signature has `alg: EdDSA` and the `typ` above, and verifies; and that `iss` matches, `exp` hasn't passed and `iat` isn't in the future, allowing 60 seconds of skew.
-  It then uses only the payload's `values`, and any failure stops the run.
-- **Two keys built in.**
-  Each Connector release trusts the current key and the next one.
-  `wkvs_trusted_public_keys` replaces them for the demo and the test bed, with a warning on every run.
-- **Rotation, once a year and on a suspected leak.**
-  From releases that trust keys 1 and 2 and a document signed with key 1:
-  1. Ops sign with key 2, which every verifying Connector trusts, so no user notices.
-  2. The next release trusts keys 2 and 3.
-  3. At the next rotation, ops sign with keys 3 and 2, so releases that trust keys 1 and 2 keep working.
-  4. Once those releases are no longer supported, ops drop the key 2 signature, and their users are asked to update.
-- `GET /values` stays unsigned, for the Data Portal and older Connectors.
+- **The WKVS signs every response.**
+  It holds an Ed25519 private key, from a Kubernetes secret, that signs nothing else.
+  It signs the body bytes of `GET /values` and `GET /values/{value_name}` and sends the signature, base64-encoded, in the `WKVS-Signature` header.
+  The body doesn't change.
+- **The Connector verifies before it parses.**
+  It checks the header against the body bytes with one public key built into each release.
+  A missing header or a signature that doesn't verify stops the run and asks the user to update the Connector.
+- **`wkvs_public_key` replaces the built-in key** for the demo and the test bed, and the Connector warns on every run when it is set.
+- **A new key is a hard switch.**
+  The WKVS changes keys when the Connector release with the new key goes out, and older Connectors stop until their users update.
+- Both sides sign and verify with `cryptography`, which the Connector already uses and the WKVS adds.
 
 ### Consequences
 
 - A fake WKVS, a proxy or an ingress can't change a value the Connector uses, but can still block the response.
-- A missed re-signing stops every verifying Connector once the document expires.
-- An attacker can replay an older document until it expires.
-  So a value withdrawn for security, such as a leaked Crypt4GH key, takes the same steps as a leaked signing key: ops sign with the next key, and a Connector release stops trusting the old one.
-- An installed Connector trusts a leaked key until its user updates.
-- The sign and verify helpers live in ghga-service-commons, so the WKVS, the Connector and the demo chart share one format.
+- Whoever controls the WKVS pod or its config gets any values signed.
+  The cluster already holds the EKSS's Crypt4GH private key, so this adds little to what a cluster breach exposes.
+- An old response can be replayed until the key changes.
+  So withdrawing a value for security, such as a leaked Crypt4GH key, takes a key change.
+- With one key and no key ID, the Connector can't tell a key change from a changed response, so one error message covers both.
+- The Data Portal and older Connectors ignore the header.
+  The Data Portal doesn't verify, since whoever can change its responses can change its code too.
 
 ### Alternatives
 
-- **HTTP Message Signatures (RFC 9421):** the signature sits in response headers, so it can't be kept or checked apart from one response, and it needs a library we don't use.
-  jwcrypto, for JWS, is already in use.
-- **Signing inside the WKVS:** the private key would sit in the cluster next to the config it protects.
-- **A root key that signs the signing keys, as in The Update Framework:** it rotates keys without a Connector release, but adds a second key to guard, and a yearly rotation fits the release cycle.
+- **A JWS signed offline, with `exp` and two trusted keys:** it keeps the key out of the cluster and changes keys without stopping Connectors.
+  But ops re-sign on every change and every year, and a missed re-signing stops every Connector.
+- **A keyed hash (HMAC):** the Connector would hold the secret, and anyone can read the Connector's code.
+- **A signature inside the JSON body:** both sides would have to serialize the JSON byte for byte the same.
+- **HTTP Message Signatures (RFC 9421):** they cover headers and more, and need a library we don't use; one header over the body is all the Connector needs.
