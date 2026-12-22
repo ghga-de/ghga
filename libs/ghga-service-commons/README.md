@@ -31,6 +31,7 @@ Thereby, you may specify following extra(s):
 - `api`: dependencies needed to use the API server functionalities
 - `auth`: dependencies needed for dealing with authentication and authorization
 - `metrics`: dependencies needed for `refresh_gauge`, which reports an async source such as a database count as an OpenTelemetry gauge
+- `signing`: dependencies needed for `sign_body` and `verify_body` in `ghga_service_commons.utils.response_signatures`, which sign response bodies and check those signatures
 
 `refresh_gauge` reads the source in a background task on the event loop and reports the last value from the gauge's callback, which the OpenTelemetry exporter calls on its own thread.
 Open it once, where the service wires up its dependencies:

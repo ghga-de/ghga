@@ -23,7 +23,7 @@ classifiers = [
     "Intended Audience :: Developers",
 ]
 name = "ghga_service_commons"
-version = "9.3.0"
+version = "9.4.0"
 description = "A library that contains common functionality used in services of GHGA"
 license = "Apache-2.0"
 dependencies = [
@@ -56,12 +56,15 @@ metrics = [
 objectstorage = [
     "hexkit[s3]>=8",
 ]
+signing = [
+    "cryptography>=47",
+]
 transports = [
     "tenacity >=9.1.2, <10",
     "ghga-service-commons[http]",
 ]
 all = [
-    "ghga-service-commons[api,auth,crypt,dev,http,metrics,objectstorage,transports]",
+    "ghga-service-commons[api,auth,crypt,dev,http,metrics,objectstorage,signing,transports]",
 ]
 
 [project.urls]
