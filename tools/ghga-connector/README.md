@@ -92,6 +92,9 @@ The Connector accepts the following configuration parameters:
 - <a id="properties/wkvs_api_url"></a>**`wkvs_api_url`** *(string)*: URL to the root of the WKVS API.
   Should start with `https://`.
   Default: `"https://data.ghga.de/.well-known"`.
+- <a id="properties/wkvs_public_key"></a>**`wkvs_public_key`** *(string)*: Base64 encoding of the raw Ed25519 public key that verifies the WKVS responses.
+  Change it only to use a test deployment: the Connector then prints a warning on every run.
+  Default: `"4hYKCoj7Sk8hp2uMfmBlDVtkS3Aohq3EHSaayyaGGzA="`.
 
 <!-- config-docs: end -->
 

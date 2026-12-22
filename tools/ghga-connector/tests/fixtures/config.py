@@ -16,14 +16,25 @@
 
 """Config utilies."""
 
+import base64
+
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
 from ghga_connector.config import Config
 from ghga_connector.constants import DEFAULT_PART_SIZE
+
+# The WKVS mock signs its responses with this key, and the test config trusts it
+TEST_WKVS_SIGNING_KEY = Ed25519PrivateKey.generate()
+TEST_WKVS_PUBLIC_KEY = base64.b64encode(
+    TEST_WKVS_SIGNING_KEY.public_key().public_bytes_raw()
+).decode()
 
 DEFAULT_TEST_CONFIG = Config(
     client_num_retries=0,
     max_wait_time=2,
     part_size=DEFAULT_PART_SIZE,
     wkvs_api_url="https://127.0.0.1",
+    wkvs_public_key=TEST_WKVS_PUBLIC_KEY,
 )
 
 

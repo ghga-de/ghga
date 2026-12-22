@@ -93,6 +93,12 @@
       "description": "URL to the root of the WKVS API. Should start with `https://`.",
       "title": "Wkvs Api Url",
       "type": "string"
+    },
+    "wkvs_public_key": {
+      "default": "4hYKCoj7Sk8hp2uMfmBlDVtkS3Aohq3EHSaayyaGGzA=",
+      "description": "Base64 encoding of the raw Ed25519 public key that verifies the WKVS responses. Change it only to use a test deployment: the Connector then prints a warning on every run.",
+      "title": "Wkvs Public Key",
+      "type": "string"
     }
   },
   "title": "ModSettings",

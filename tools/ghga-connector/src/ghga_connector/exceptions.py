@@ -668,6 +668,29 @@ class WellKnownValueNotFound(RuntimeError):
         super().__init__(message)
 
 
+class WellKnownValuesKeyUnknownError(RuntimeError):
+    """Raised when the WKVS signs its values with a key the Connector doesn't trust."""
+
+    def __init__(self, *, url: str):
+        message = (
+            f"The WKVS at '{url}' signs its values with a key this Connector doesn't"
+            + " know. Please install the latest version of the GHGA Connector. If you"
+            + " changed `wkvs_public_key`, check that it belongs to this WKVS."
+        )
+        super().__init__(message)
+
+
+class WellKnownValuesUntrustedError(RuntimeError):
+    """Raised when the WKVS response lacks a valid signature."""
+
+    def __init__(self, *, url: str, reason: str):
+        message = (
+            f"The response from '{url}' can't be trusted: {reason} Please check"
+            + " `wkvs_api_url`, and contact the GHGA Help Desk if you use the default."
+        )
+        super().__init__(message)
+
+
 def raise_if_connection_failed(request_error: httpx2.RequestError, url: str):
     """Check if request exception is caused by hitting max retries and raise accordingly"""
     if isinstance(request_error, (httpx2.ConnectError, httpx2.ConnectTimeout)):

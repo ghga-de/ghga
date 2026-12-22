@@ -16,3 +16,4 @@ min_request_interval: 0.0
 part_size: 67108864
 per_request_jitter: 0.05
 wkvs_api_url: https://127.0.0.1
+wkvs_public_key: 4hYKCoj7Sk8hp2uMfmBlDVtkS3Aohq3EHSaayyaGGzA=

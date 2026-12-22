@@ -35,6 +35,10 @@ MAX_RETRIES = 5  # retries for a single file part at the HTTP layer (see uploade
 MAX_WAIT_TIME = 60 * 60
 MAX_UPLOAD_BACKOFF_SEC = 360
 UPLOAD_RETRY_BACKOFF_SEC = 5
+# The public key that verifies the WKVS responses in production (ADR-0053).
+# PLACEHOLDER until GSI-2926 supplies the production key: its private key was
+# discarded, so no response verifies with it.
+WKVS_PUBLIC_KEY = "4hYKCoj7Sk8hp2uMfmBlDVtkS3Aohq3EHSaayyaGGzA="
 # Batch upload: how many times a failed file is retried, and how long to wait between
 #  retry passes. Kept separate from the part-level retry constants above so the two can
 #  be tuned independently.

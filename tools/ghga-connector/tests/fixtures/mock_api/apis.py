@@ -28,6 +28,7 @@ from typing import Any
 
 import httpx2
 import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from ghga_service_commons.http.mock_api import (
     MockApi,
@@ -36,8 +37,9 @@ from ghga_service_commons.http.mock_api import (
     respond,
     serve,
 )
+from ghga_service_commons.utils.response_signatures import sign_body
 from ghga_service_commons.utils.utc_dates import now_as_utc
-from tests.fixtures.config import get_test_config
+from tests.fixtures.config import TEST_WKVS_SIGNING_KEY, get_test_config
 from tests.fixtures.mock_api.router import (
     MOCK_API_HOST,
     MockApiTransport,
@@ -52,6 +54,7 @@ __all__ = [
     "UPLOAD_API_URL",
     "UPLOAD_PATH",
     "UPLOAD_URL",
+    "WKVS_VALUES",
     "WORK_ORDER_TOKEN",
     "WORK_PACKAGE_API_URL",
     "DownloadApiMock",
@@ -62,6 +65,7 @@ __all__ = [
     "WkvsMock",
     "WorkPackageApiMock",
     "mock_apis",
+    "signed_values",
 ]
 
 # Where the mocked APIs live; the test config and the WKVS mock name the same URLs
@@ -237,20 +241,31 @@ class DownloadApiMock(MockApi):
         return envelope_response(staged.envelope)
 
 
+WKVS_VALUES = {
+    "crypt4gh_public_keys": TEST_PUBLIC_KEYS,
+    "wps_api_url": WORK_PACKAGE_API_URL,
+    "dcs_api_url": DOWNLOAD_API_URL,
+    "ucs_api_url": UPLOAD_API_URL,
+}
+
+
+def signed_values(
+    values: dict[str, Any], *, signing_key: Ed25519PrivateKey = TEST_WKVS_SIGNING_KEY
+) -> ResponseHandler:
+    """Answer with the values as JSON and the headers that sign the body, as WKVS does."""
+    body = json.dumps(values).encode()
+    headers = sign_body(body=body, private_key=signing_key)
+    return respond(
+        200, content=body, headers={"Content-Type": "application/json", **headers}
+    )
+
+
 class WkvsMock(MockApi):
     """A mock of the WKVS, pointing the connector at the other mocks."""
 
     def __init__(self, base_url: str) -> None:
         super().__init__(base_url)
-        self.on_get_values: ResponseHandler = respond(
-            200,
-            json={
-                "crypt4gh_public_keys": TEST_PUBLIC_KEYS,
-                "wps_api_url": WORK_PACKAGE_API_URL,
-                "dcs_api_url": DOWNLOAD_API_URL,
-                "ucs_api_url": UPLOAD_API_URL,
-            },
-        )
+        self.on_get_values: ResponseHandler = signed_values(WKVS_VALUES)
         self.route("GET", "/values", "on_get_values")
 
 

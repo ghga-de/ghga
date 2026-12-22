@@ -21,11 +21,18 @@ from contextvars import ContextVar
 from typing import Any
 
 import httpx2
-from pydantic import Field, NonNegativeInt, PositiveInt
+import typer
+from pydantic import Field, NonNegativeInt, PositiveInt, field_validator
 
 from ghga_connector import exceptions
-from ghga_connector.constants import DEFAULT_PART_SIZE, MAX_WAIT_TIME
+from ghga_connector.constants import DEFAULT_PART_SIZE, MAX_WAIT_TIME, WKVS_PUBLIC_KEY
 from ghga_service_commons.transports import TransportConfig
+from ghga_service_commons.utils.response_signatures import (
+    UnknownSigningKeyError,
+    UntrustedResponseError,
+    decode_public_key,
+    verify_body,
+)
 from hexkit.config import config_from_yaml
 from hexkit.utils import set_context_var
 
@@ -118,6 +125,19 @@ class Config(TransportConfig):
         default="https://data.ghga.de/.well-known",
         description="URL to the root of the WKVS API. Should start with `https://`.",
     )
+    wkvs_public_key: str = Field(
+        default=WKVS_PUBLIC_KEY,
+        description="Base64 encoding of the raw Ed25519 public key that verifies the"
+        + " WKVS responses. Change it only to use a test deployment: the Connector"
+        + " then prints a warning on every run.",
+    )
+
+    @field_validator("wkvs_public_key")
+    @classmethod
+    def check_wkvs_public_key(cls, value: str) -> str:
+        """Check that the key decodes to an Ed25519 public key."""
+        decode_public_key(value)
+        return value
 
 
 CONFIG = Config()
@@ -143,6 +163,8 @@ async def set_runtime_config(client: httpx2.AsyncClient):
     Raises:
         WellKnownValueNotFound: If one of the well-known values is not found in the
             response from the WKVS.
+        WellKnownValuesKeyUnknownError: If the values are signed with another key
+        WellKnownValuesUntrustedError: If the signature is missing or doesn't verify
         BadResponseCodeError: If the status code returned is not 200
         ConnectionFailedError: If the request fails due to a timeout/connection problem
         RequestFailedError: If the request fails for any other reason
@@ -167,14 +189,28 @@ async def set_runtime_config(client: httpx2.AsyncClient):
 
 
 async def _get_wkvs_values(client: httpx2.AsyncClient) -> dict[str, Any]:
-    """Retrieve a value from the well-known-value-service using the supplied client.
+    """Retrieve the values from the well-known-value-service and verify their signature.
+
+    The signature is checked against the raw body before the body is parsed.
 
     Raises:
         BadResponseCodeError: If the status code returned is not 200
         ConnectionFailedError: If the request fails due to a timeout/connection problem
         RequestFailedError: If the request fails for any other reason
+        WellKnownValuesKeyUnknownError: If the values are signed with another key
+        WellKnownValuesUntrustedError: If the signature is missing or doesn't verify
     """
-    url = f"{get_config().wkvs_api_url}/values"
+    config = get_config()
+    url = f"{config.wkvs_api_url}/values"
+    if config.wkvs_public_key != WKVS_PUBLIC_KEY:
+        # The core package imports this module, so CLIMessageDisplay can't be used here
+        typer.secho(
+            "Warning: the well-known values are checked with the key from"
+            + " `wkvs_public_key`, not the GHGA key. Only use this with a test"
+            + " deployment.",
+            fg="yellow",
+            err=True,
+        )
 
     try:
         response = await client.get(url)
@@ -185,5 +221,18 @@ async def _get_wkvs_values(client: httpx2.AsyncClient) -> dict[str, Any]:
         raise exceptions.BadResponseCodeError(
             url=url, response_code=response.status_code
         )
+
+    try:
+        verify_body(
+            body=response.content,
+            headers=response.headers,
+            trusted_public_key=decode_public_key(config.wkvs_public_key),
+        )
+    except UnknownSigningKeyError as error:
+        raise exceptions.WellKnownValuesKeyUnknownError(url=url) from error
+    except UntrustedResponseError as error:
+        raise exceptions.WellKnownValuesUntrustedError(
+            url=url, reason=str(error)
+        ) from error
 
     return response.json()
