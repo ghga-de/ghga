@@ -134,7 +134,7 @@ def _decide_predecessor_to_continue(
     supersedes: Sequence[str], choose_merge_lineage: ChooseMergeLineage | None
 ) -> str | None:
     """Decide which superseded study the new study PID continues, or None for a new
-    root. A single study with a study PID is continued, flat accessions alone get a
+    root. A single study with a study PID is continued, legacy accessions alone get a
     new root, and for a merge the data steward is asked.
     """
     continuable = [pid for pid in supersedes if is_study_pid(pid)]
@@ -229,6 +229,36 @@ def submit_metadata_from_path(  # noqa: PLR0913
         supersedes=supersedes,
         choose_merge_lineage=choose_merge_lineage,
     )
+
+
+def replace_study(*, predecessor: str, successor: str, config: MetadataConfig) -> bool:
+    """Save in the replacing study's submission that it replaces the other study.
+    Both studies must be submitted already.
+
+    Returns True if the replacement was saved, and False if the replacing study's
+    submission lists the replaced study already, in which case nothing is written.
+
+    Raises:
+        SubmissionRegistry.PredecessorError: when the study cannot be replaced by
+            the replacing study.
+        SubmissionRegistry.UnexpectedChangeError: when saving would change more of
+            the replacing study's submission than the studies it replaces.
+    """
+    submission_registry = build_submission_registry(config=config)
+    return submission_registry.add_predecessor(
+        predecessor=predecessor, successor=successor
+    )
+
+
+def replace_study_from_path(
+    *, predecessor: str, successor: str, config_path: Path
+) -> bool:
+    """Read the config from the specified path and then record that the study
+    `successor` supersedes the study `predecessor`.
+    """
+    config = load_config_yaml(path=config_path, config_cls=MetadataConfig)
+
+    return replace_study(predecessor=predecessor, successor=successor, config=config)
 
 
 def migrate_accession_store_from_path(*, config_path: Path) -> None:

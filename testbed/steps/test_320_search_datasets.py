@@ -142,10 +142,10 @@ def check_search_without_keyword_results(state: StateStorage, response: Response
     state.set_state("all available datasets", datasets)
 
 
-@then("only the legacy dataset is found with flat accession")
+@then("only the legacy dataset is found with a legacy accession")
 def check_search_accession_schemes(state: StateStorage):
     datasets = state.get_state("all available datasets")
-    # named per dataset, so a PID dataset getting a flat accession fails instead of
+    # named per dataset, so a PID dataset getting a legacy accession fails instead of
     # passing a check that accepts either scheme
     assert is_legacy_accession(datasets["DS_X"]["accession"])
     for alias in ("DS_A", "DS_B"):

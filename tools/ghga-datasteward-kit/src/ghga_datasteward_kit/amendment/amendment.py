@@ -13,12 +13,12 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Extend a submission accessioned with flat accessions with additional metadata.
+"""Extend a submission accessioned with legacy accessions with additional metadata.
 
 A second `metadata submit` always creates a new submission with a fresh set of
 accessions, which breaks every reference to the files already ingested from the
 previous one. Amending instead keeps the accession of every alias that is still
-present and mints flat accessions, from `legacy_accessioning`, only for aliases that
+present and mints legacy accessions, from `legacy_accessioning`, only for aliases that
 are new. A submission with study PIDs cannot be amended.
 
 Everything here drives metldata through its public API, so that metldata itself needs
@@ -326,7 +326,7 @@ def _get_completed_submission(
 
 
 def is_legacy_study_accession(*, study_accession: str) -> bool:
-    """Tell whether the accession is a flat one: 'GHGA', one letter, 14 digits."""
+    """Tell whether the accession is a legacy one: 'GHGA', one letter, 14 digits."""
     return bool(
         re.fullmatch(rf"GHGA[A-Z][0-9]{{{LEGACY_SUFFIX_LENGTH}}}", study_accession)
     )
@@ -338,14 +338,14 @@ def _check_legacy_study_accession(
     study_class_name: str,
     anchor_points_by_target: dict[str, AnchorPoint],
 ) -> None:
-    """Check that a stored submission has a study accession and that it is a flat one,
+    """Check that a stored submission has a study accession and that it is a legacy one,
     since only a submission accessioned before study PIDs can be amended.
 
     Raises:
         StudyAccessionMissingError:
             when the stored accession map holds no study accession.
         AccessionNotLegacyError:
-            when the study accession is not a flat one.
+            when the study accession is not a legacy one.
     """
     study_anchor = anchor_points_by_target[study_class_name].root_slot
     study_accession = lookup_study_pid(
@@ -373,7 +373,7 @@ def _validate_amended_metadata(
             when the metadata failed validation or an alias is repeated in its class.
     """
     MetadataValidator(model=model).validate(metadata)
-    # a flat accession holds no alias, so only a repeat within a class matters
+    # a legacy accession holds no alias, so only a repeat within a class matters
     check_alias_uniqueness_per_class(
         content=metadata, anchor_points_by_target=anchor_points_by_target
     )
@@ -404,7 +404,7 @@ def amend_metadata(
         StudyAccessionMissingError:
             when the stored accession map holds no study accession.
         AccessionNotLegacyError:
-            when the study accession of the stored submission is not a flat one.
+            when the study accession of the stored submission is not a legacy one.
         MetadataValidator.ValidationError:
             when the provided metadata failed validation against the metadata model
             or the alias checks.
@@ -446,7 +446,7 @@ def amend_metadata(
     if confirm is not None and not confirm(changes):
         raise AmendmentAbortedError()
 
-    # the legacy registry stores every class, so the map stays flat
+    # the legacy registry stores every class, so the map keeps legacy accessions only
     updated_accession_map = generate_accession_map(
         content=metadata,
         existing_accession_map=submission.accession_map,

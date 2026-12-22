@@ -83,7 +83,8 @@ class SubmissionSummary(SubmissionHeader):
             + " the system-generated accession is unique across all classes and"
             + " submissions. A submission with a study PID holds the study and dataset"
             + " classes only, since every other accession is composed from the study"
-            + " PID and the alias. A flat-accessioned submission holds every class."
+            + " PID and the alias. A submission with legacy accessions holds every"
+            + " class."
         ),
     )
 

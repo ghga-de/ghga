@@ -16,8 +16,10 @@
 
 """Logic for handling submissions."""
 
+import json
 from collections.abc import Sequence
-from typing import NamedTuple
+from datetime import datetime
+from typing import Any, NamedTuple
 
 from ghga_service_commons.utils.utc_dates import now_as_utc
 from metldata.accession_registry.accession_registry import AccessionRegistry
@@ -51,6 +53,9 @@ from metldata.submission_registry.supersede import (
     PredecessorError,
     PredecessorNotFoundError,
     PredecessorSupersededByPendingError,
+    SuccessorNotCompletedError,
+    SuccessorNotFoundError,
+    SupersedeCycleError,
     SupersedeIndex,
     settle_predecessors,
 )
@@ -58,6 +63,23 @@ from metldata.submission_registry.supersede import (
 # a Submission is a SubmissionHeader too, so a header argument may carry the other
 # fields of a submission, which must not be copied with the header
 HEADER_FIELDS = set(models.SubmissionHeader.model_fields)
+
+# tells a key missing from a submission's JSON apart from a key set to null
+_MISSING = object()
+
+
+def _comparable(field: str, value: Any) -> Any:
+    """Return the value of a top-level field of a submission's JSON in a form whose
+    equality means the same data. Timestamps are compared as points in time, since
+    the same moment is written as `+00:00` by older versions and as `Z` by the
+    current one.
+    """
+    if field == "status_history" and isinstance(value, list):
+        return [
+            {**change, "timestamp": datetime.fromisoformat(change["timestamp"])}
+            for change in value
+        ]
+    return value
 
 
 class _IndexedSubmissions(NamedTuple):
@@ -87,6 +109,9 @@ class SubmissionRegistry:
     PredecessorError = PredecessorError
     PredecessorNotFoundError = PredecessorNotFoundError
     PredecessorSupersededByPendingError = PredecessorSupersededByPendingError
+    SuccessorNotFoundError = SuccessorNotFoundError
+    SuccessorNotCompletedError = SuccessorNotCompletedError
+    SupersedeCycleError = SupersedeCycleError
     DatasetBlockConflictError = DatasetBlockConflictError
 
     class StatusError(RuntimeError):
@@ -128,6 +153,18 @@ class SubmissionRegistry:
             message = (
                 f"The study PID '{study_pid}' is held by the submission"
                 + f" '{submission_id}' already, and a study PID is never used twice."
+            )
+            super().__init__(message)
+
+    class UnexpectedChangeError(RuntimeError):
+        """Raised when a write meant to change one field of a stored submission would
+        change other fields too.
+        """
+
+        def __init__(self, *, submission_id: str, fields: Sequence[str]):
+            message = (
+                f"Writing the submission '{submission_id}' would also change the"
+                + f" fields {list(fields)}, so nothing was written."
             )
             super().__init__(message)
 
@@ -560,3 +597,70 @@ class SubmissionRegistry:
         self._submission_store.update_existing(submission=updated_submission)
 
         self._event_publisher.publish_submission(updated_submission)
+
+    def add_predecessor(self, *, predecessor: str, successor: str) -> bool:
+        """Record that the study `successor` supersedes the study `predecessor`, both
+        held by completed submissions, by adding `predecessor` to the `supersedes` of
+        the successor's submission. Returns True if the relation was written, and
+        False if that submission lists the predecessor already.
+
+        Unlike every other write of the registry, this one changes a completed
+        submission, since a relation between two submitted studies can only be
+        recorded on a submitted study. It changes the `supersedes` field only: no
+        content, accession or status changes, and no source event is published.
+
+        Raises:
+            SubmissionRegistry.SuccessorNotFoundError:
+                when no submission holds the successor.
+            SubmissionRegistry.SuccessorNotCompletedError:
+                when the successor's submission is not completed.
+            SubmissionRegistry.PredecessorError:
+                when the predecessor cannot be superseded, such as one that another
+                study supersedes already, or the relation would close a cycle.
+            SubmissionRegistry.UnexpectedChangeError:
+                when writing the submission would change more than `supersedes`.
+        """
+        supersede_index = self._read_supersede_index()
+        successor_summary = supersede_index.validate_successor(successor)
+
+        # checked before the predecessor, which counts as superseded by now
+        if predecessor in successor_summary.supersedes:
+            return False
+
+        supersede_index.validate_predecessors([predecessor])
+        supersede_index.check_no_cycle(predecessor=predecessor, successor=successor)
+
+        submission = self._submission_store.get_by_id(successor_summary.id)
+        # validated again, so that the model's checks on `supersedes` run
+        updated_submission = models.Submission.model_validate(
+            {
+                **submission.model_dump(),
+                "supersedes": (*submission.supersedes, predecessor),
+            }
+        )
+        self._check_only_supersedes_changes(updated_submission)
+
+        self._submission_store.update_existing(submission=updated_submission)
+        return True
+
+    def _check_only_supersedes_changes(self, submission: models.Submission) -> None:
+        """Check that saving the submission changes nothing in its stored JSON but
+        `supersedes`. Reading and writing it through the model could drop a key the
+        model does not know or add a default for a missing one. A timestamp written
+        in another format for the same moment is not a change.
+
+        Raises:
+            SubmissionRegistry.UnexpectedChangeError: naming the other changed fields.
+        """
+        stored = self._submission_store.get_stored_json(submission_id=submission.id)
+        updated = json.loads(submission.model_dump_json())
+        changed_fields = sorted(
+            field
+            for field in (stored.keys() | updated.keys()) - {"supersedes"}
+            if _comparable(field, stored.get(field, _MISSING))
+            != _comparable(field, updated.get(field, _MISSING))
+        )
+        if changed_fields:
+            raise self.UnexpectedChangeError(
+                submission_id=submission.id, fields=changed_fields
+            )

@@ -33,13 +33,17 @@ from metldata.submission_registry.supersede import (
     PredecessorNotCompletedError,
     PredecessorNotFoundError,
     PredecessorSupersededByPendingError,
+    SuccessorNotCompletedError,
+    SuccessorNotFoundError,
     SuccessorWithoutStudyPidError,
+    SupersedeCycleError,
     SupersedeIndex,
     check_predecessor_to_continue,
 )
 
 STUDY_A = "GHGA.24.AAA.1"
 STUDY_B = "GHGA.24.BBB.1"
+STUDY_C = "GHGA.24.CCC.1"
 LEGACY_STUDY = "GHGAS00000000000001"
 
 
@@ -163,12 +167,81 @@ def test_check_predecessor_to_continue_accepts_superseded_study():
 @pytest.mark.parametrize(
     "predecessor_to_continue",
     [LEGACY_STUDY, "GHGA.24.ZZZ.1"],
-    ids=["flat_accession", "not_superseded"],
+    ids=["legacy_accession", "not_superseded"],
 )
 def test_check_predecessor_to_continue_refuses(predecessor_to_continue: str):
-    """A flat accession cannot be continued, nor a study that is not superseded."""
+    """A legacy accession cannot be continued, nor a study that is not superseded."""
     with pytest.raises(InvalidContinuationError):
         check_predecessor_to_continue(
             predecessors=[STUDY_A, LEGACY_STUDY],
             predecessor_to_continue=predecessor_to_continue,
         )
+
+
+@pytest.mark.parametrize(
+    "submissions, predecessor, successor",
+    [
+        (
+            [make_submission(STUDY_A), make_submission(STUDY_B, supersedes=(STUDY_A,))],
+            STUDY_B,
+            STUDY_A,
+        ),
+        (
+            [
+                make_submission(STUDY_A),
+                make_submission(STUDY_B, supersedes=(STUDY_A,)),
+                make_submission(STUDY_C, supersedes=(STUDY_B,)),
+            ],
+            STUDY_C,
+            STUDY_A,
+        ),
+        ([make_submission(STUDY_A)], STUDY_A, STUDY_A),
+    ],
+    ids=["direct_successor", "successor_two_hops_away", "same_study"],
+)
+def test_check_no_cycle_refuses(
+    submissions: list[SubmissionSummary], predecessor: str, successor: str
+):
+    """A study cannot be superseded by itself or by a study it is reached from by
+    following successors, since either closes a cycle.
+    """
+    supersede_index = make_supersede_index(*submissions)
+
+    with pytest.raises(SupersedeCycleError, match=predecessor):
+        supersede_index.check_no_cycle(predecessor=predecessor, successor=successor)
+
+
+def test_check_no_cycle_accepts_unrelated_chain():
+    """A study whose successors do not lead to the predecessor closes no cycle."""
+    supersede_index = make_supersede_index(
+        make_submission(STUDY_A),
+        make_submission(STUDY_B, supersedes=(STUDY_A,)),
+        make_submission(STUDY_C),
+    )
+
+    supersede_index.check_no_cycle(predecessor=STUDY_C, successor=STUDY_A)
+
+
+def test_validate_successor_returns_its_submission():
+    """A study held by a completed submission can supersede, and its submission is
+    returned.
+    """
+    submission = make_submission(STUDY_B)
+
+    assert make_supersede_index(submission).validate_successor(STUDY_B) == submission
+
+
+@pytest.mark.parametrize(
+    "submissions, expected_error",
+    [
+        ([], SuccessorNotFoundError),
+        ([make_submission(STUDY_B, completed=False)], SuccessorNotCompletedError),
+    ],
+    ids=["no_submission", "not_completed"],
+)
+def test_validate_successor_refuses(
+    submissions: list[SubmissionSummary], expected_error: type[Exception]
+):
+    """A study no submission holds, or whose submission is pending, cannot supersede."""
+    with pytest.raises(expected_error, match=STUDY_B):
+        make_supersede_index(*submissions).validate_successor(STUDY_B)

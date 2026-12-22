@@ -13,11 +13,11 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Submit metadata as a new submission with flat accessions, for a study that was
-promised a flat accession before its metadata arrived.
+"""Submit metadata as a new submission with legacy accessions, for a study that was
+promised a legacy accession before its metadata arrived.
 
 `metadata submit` mints a study PID and cannot take a given accession. Here the study
-gets the accession it was promised and every other resource a new flat one from
+gets the accession it was promised and every other resource a new legacy one from
 `legacy_accessioning`, so the result is a submission like those from before study
 PIDs, which can be amended like them.
 
@@ -32,7 +32,7 @@ import yaml
 
 from ghga_datasteward_kit.amendment.exceptions import (
     StudyAccessionInUseError,
-    StudyAccessionNotFlatError,
+    StudyAccessionNotLegacyError,
 )
 from ghga_datasteward_kit.amendment.legacy_accessioning import (
     LEGACY_PREFIXES,
@@ -40,7 +40,7 @@ from ghga_datasteward_kit.amendment.legacy_accessioning import (
     LegacyAccessionRegistry,
     LegacyAccessionStore,
     check_alias_uniqueness_per_class,
-    check_flat_prefixes,
+    check_legacy_prefixes,
 )
 from ghga_datasteward_kit.metadata import MetadataConfig
 from ghga_datasteward_kit.utils import load_config_yaml
@@ -75,30 +75,30 @@ def submit_legacy_metadata(
     config: MetadataConfig,
 ) -> str:
     """Store the metadata as a new, completed submission whose study has the given
-    flat accession and whose other resources get new flat accessions. Returns the ID
+    legacy accession and whose other resources get new legacy accessions. Returns the ID
     of the submission.
 
     A study accession already in the accession store is accepted, and registered
     there once the submission is written if it is not.
 
     Raises:
-        StudyAccessionNotFlatError:
-            when the given study accession is not a flat study accession.
+        StudyAccessionNotLegacyError:
+            when the given study accession is not a legacy study accession.
         StudyAccessionInUseError:
             when a stored submission already has the given study accession.
         MetadataValidator.ValidationError:
             when the metadata failed validation against the metadata model or an
             alias is repeated in its class.
         AccessionGenerationError:
-            when a class in the metadata has no flat prefix.
+            when a class in the metadata has no legacy prefix.
     """
-    # stricter than amend's check, which only tells flat from PID: the accession is
+    # stricter than amend's check, which only tells legacy from PID: the accession is
     # typed by hand, so one of another class must not pass as the study's
     study_prefix = LEGACY_PREFIXES[config.study_class_name]
     if not re.fullmatch(
         rf"{study_prefix}[0-9]{{{LEGACY_SUFFIX_LENGTH}}}", study_accession
     ):
-        raise StudyAccessionNotFlatError(
+        raise StudyAccessionNotLegacyError(
             study_accession=study_accession, study_prefix=study_prefix
         )
 
@@ -121,13 +121,13 @@ def submit_legacy_metadata(
             )
 
     MetadataValidator(model=model).validate(metadata)
-    # a flat accession holds no alias, so only a repeat within a class matters
+    # a legacy accession holds no alias, so only a repeat within a class matters
     check_alias_uniqueness_per_class(
         content=metadata, anchor_points_by_target=anchor_points_by_target
     )
     # before minting: the registry would find a missing prefix only when it reaches
     # that class, leaving the accessions minted for the classes before it unused
-    check_flat_prefixes(
+    check_legacy_prefixes(
         content=metadata,
         anchor_points_by_target=anchor_points_by_target,
         study_class_name=config.study_class_name,
@@ -140,7 +140,7 @@ def submit_legacy_metadata(
     )
 
     # the study is found in the map and kept; the legacy registry mints the rest and
-    # stores every class, so the map is flat throughout
+    # stores every class, so the map holds legacy accessions throughout
     accession_store = LegacyAccessionStore(config=config)
     accession_map = generate_accession_map(
         content=metadata,
@@ -187,7 +187,7 @@ def submit_legacy_metadata_from_path(
     config_path: Path,
 ) -> str:
     """Read metadata and config from the specified paths, then submit the metadata
-    with flat accessions.
+    with legacy accessions.
     """
     with open(metadata_path, encoding="utf8") as metadata_file:
         metadata = yaml.safe_load(metadata_file)

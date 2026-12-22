@@ -34,7 +34,7 @@ from metldata.accession_registry.accession_registry_utils import (
     ],
 )
 def test_study_root(accession: str, root: str | None):
-    """A study PID's lineage root drops its version; a flat accession has none."""
+    """A study PID's lineage root drops its version; a legacy accession has none."""
     assert study_root(accession) == root
 
 

@@ -118,10 +118,10 @@ def test_continuing_a_predecessor_raises_its_version(
     assert accession_store.get_random_blocks(year=year) == set()
 
 
-def test_continuing_a_flat_accession_is_refused(
+def test_continuing_a_legacy_accession_is_refused(
     config_sub_fixture: SubmissionConfig,  # noqa: F811
 ):
-    """A flat accession has no root and version, so its lineage cannot continue."""
+    """A legacy accession has no root and version, so its lineage cannot continue."""
     accession_registry, _ = make_registry(config_sub_fixture)
 
     with pytest.raises(AccessionRegistry.AccessionGenerationError):
@@ -213,10 +213,10 @@ def test_dataset_pids_exhausted(
         accession_registry.generate_dataset_accession(study_pid=study_pid)
 
 
-def test_dataset_pid_under_a_flat_accession_is_refused(
+def test_dataset_pid_under_a_legacy_accession_is_refused(
     config_sub_fixture: SubmissionConfig,  # noqa: F811
 ):
-    """A flat accession has no root block to mint a dataset PID under."""
+    """A legacy accession has no root block to mint a dataset PID under."""
     accession_registry, _ = make_registry(config_sub_fixture)
 
     with pytest.raises(AccessionRegistry.AccessionGenerationError):
