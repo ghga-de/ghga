@@ -34,3 +34,9 @@ MIN_PART_SIZE = 5 * 1024**2
 MAX_PART_SIZE = 5 * 1024**3
 MAX_PART_COUNT = 10000
 UPLOAD_ACTIVITY_COLLECTION = "uploadActivities"
+BOX_STATS_QUEUE_COLLECTION = "boxStatsQueue"
+BOX_STATS_CLAIM_SECONDS = 30
+BOX_STATS_POLL_SECONDS = 1
+# How long a worker lets pending stat changes accumulate before refreshing
+BOX_STATS_WAIT_SECONDS = 0.25
+BOX_STATS_RETRY_SECONDS = 1

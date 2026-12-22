@@ -16,6 +16,8 @@
 """Tests for the UploadController class"""
 
 import logging
+import math
+import time
 from asyncio import sleep
 from collections.abc import Iterator
 from contextlib import contextmanager, nullcontext
@@ -77,21 +79,21 @@ async def _fail_interrogation(*, file_id: UUID4, rig: JointRig):
 
 
 @contextmanager
-def track_box_stats_updates(rig: JointRig) -> Iterator[list[UUID4]]:
-    """Record the box ID of every `_update_box_stats` call made inside the block.
+def track_box_stats_marks(rig: JointRig) -> Iterator[list[UUID4]]:
+    """Record the box ID of every `_mark_box_stats` call made inside the block.
 
-    The recompute writes nothing when the stats already match, so the call itself has
-    to be observed rather than the box version it leaves behind.
+    A box marked before the block is still queued, so the queue alone can't show that
+    the block marked it again.
     """
-    updated_box_ids: list[UUID4] = []
-    update_box_stats = rig.controller._update_box_stats
+    marked_box_ids: list[UUID4] = []
+    mark_box_stats = rig.controller._mark_box_stats
 
     async def record_call(*, box_id: UUID4) -> None:
-        updated_box_ids.append(box_id)
-        await update_box_stats(box_id=box_id)
+        marked_box_ids.append(box_id)
+        await mark_box_stats(box_id=box_id)
 
-    with patch.object(rig.controller, "_update_box_stats", record_call):
-        yield updated_box_ids
+    with patch.object(rig.controller, "_mark_box_stats", record_call):
+        yield marked_box_ids
 
 
 async def _complete_file_upload(*, file_upload: FileUpload, rig: JointRig):
@@ -192,6 +194,7 @@ async def test_complete_file_upload(rig: JointRig):
     assert file_upload_dao.latest.completed is not None
     assert completed - file_upload_dao.latest.completed < timedelta(seconds=5)
     file_upload_box_dao = rig.file_upload_box_dao
+    await rig.refresh_box_stats()
     assert file_upload_box_dao.latest.size == DECRYPTED_SIZE
     assert file_upload_box_dao.latest.file_count == 1
 
@@ -211,6 +214,7 @@ async def test_complete_file_upload(rig: JointRig):
     assert latest_file_upload.id == file_id2
     assert latest_file_upload.completed
     assert latest_file_upload.completed > completed
+    await rig.refresh_box_stats()
     assert file_upload_box_dao.latest.file_count == 2
     assert file_upload_box_dao.latest.size == DECRYPTED_SIZE + other_decrypted_size
 
@@ -248,6 +252,7 @@ async def test_delete_file_upload(
 
     if complete_before_delete:
         await _complete_file_upload(file_upload=rig.file_upload_dao.latest, rig=rig)
+        await rig.refresh_box_stats()
         assert file_upload_box_dao.latest.file_count == 1
         assert file_upload_box_dao.latest.size == DECRYPTED_SIZE
         assert await object_storage.does_object_exist(
@@ -272,6 +277,7 @@ async def test_delete_file_upload(
     # FileUpload is set to "cancelled" (not removed from DB)
     assert len(file_upload_dao.resources) == 1
     assert file_upload_dao.latest.state == "cancelled"
+    await rig.refresh_box_stats()
     assert file_upload_box_dao.latest.file_count == 0
     assert file_upload_box_dao.latest.size == 0
 
@@ -341,19 +347,19 @@ async def test_lock_file_upload_box(rig: JointRig):
     assert file_upload_box_dao.latest.state == "open"
 
     # Now lock the box
-    with track_box_stats_updates(rig) as updated_box_ids:
+    with track_box_stats_marks(rig) as marked_box_ids:
         await rig.controller.lock_file_upload_box(box_id=box_id, version=0)
 
     # Verify the box is now locked and that its stats were recomputed
     assert file_upload_box_dao.latest.state == "locked"
-    assert updated_box_ids == [box_id]
+    assert marked_box_ids == [box_id]
 
     # Make sure locking again will still recompute the stats
-    with track_box_stats_updates(rig) as updated_box_ids:
+    with track_box_stats_marks(rig) as marked_box_ids:
         await rig.controller.lock_file_upload_box(box_id=box_id, version=1)
 
     assert file_upload_box_dao.latest.state == "locked"
-    assert updated_box_ids == [box_id]
+    assert marked_box_ids == [box_id]
 
 
 async def test_completion_recomputes_box_stats_from_truth(rig: JointRig):
@@ -384,6 +390,7 @@ async def test_completion_recomputes_box_stats_from_truth(rig: JointRig):
         file_upload=rig.file_upload_dao.latest, rig=rig
     )
     assert completed_upload.state == "inbox"
+    await rig.refresh_box_stats()
     assert file_upload_box_dao.latest.file_count == 1
     assert file_upload_box_dao.latest.size == DECRYPTED_SIZE
 
@@ -394,10 +401,11 @@ async def test_completion_recomputes_box_stats_from_truth(rig: JointRig):
     await file_upload_box_dao.update(drifted_box)
 
     # Verify that re-completing the completion op recomputes the box stats
-    with track_box_stats_updates(rig) as updated_box_ids:
+    with track_box_stats_marks(rig) as marked_box_ids:
         await _complete_file_upload(file_upload=completed_upload, rig=rig)
 
-    assert updated_box_ids == [box_id]
+    assert marked_box_ids == [box_id]
+    await rig.refresh_box_stats()
     assert file_upload_box_dao.latest.file_count == 1
     assert file_upload_box_dao.latest.size == DECRYPTED_SIZE
 
@@ -421,6 +429,7 @@ async def test_lock_recomputes_box_stats(rig: JointRig):
         part_size=PART_SIZE,
     )
     await _complete_file_upload(file_upload=rig.file_upload_dao.latest, rig=rig)
+    await rig.refresh_box_stats()
 
     # Manufacture stat drift, then lock and confirm the lock write corrected it
     drifted_box = await file_upload_box_dao.get_by_id(box_id)
@@ -430,6 +439,7 @@ async def test_lock_recomputes_box_stats(rig: JointRig):
 
     await rig.controller.lock_file_upload_box(box_id=box_id, version=1)
     assert file_upload_box_dao.latest.state == "locked"
+    await rig.refresh_box_stats()
     assert file_upload_box_dao.latest.file_count == 1
     assert file_upload_box_dao.latest.size == DECRYPTED_SIZE
 
@@ -450,19 +460,19 @@ async def test_unlock_file_upload_box(rig: JointRig):
     assert file_upload_box_dao.latest.state == "locked"
 
     # Now unlock the box (version 1 → 2)
-    with track_box_stats_updates(rig) as updated_box_ids:
+    with track_box_stats_marks(rig) as marked_box_ids:
         await rig.controller.unlock_file_upload_box(box_id=box_id, version=1)
 
     # Verify the box is now unlocked and that its stats were recomputed
     assert file_upload_box_dao.latest.state == "open"
-    assert updated_box_ids == [box_id]
+    assert marked_box_ids == [box_id]
 
     # Make sure unlocking again will still recompute the stats
-    with track_box_stats_updates(rig) as updated_box_ids:
+    with track_box_stats_marks(rig) as marked_box_ids:
         await rig.controller.unlock_file_upload_box(box_id=box_id, version=2)
 
     assert file_upload_box_dao.latest.state == "open"
-    assert updated_box_ids == [box_id]
+    assert marked_box_ids == [box_id]
 
 
 async def test_lock_box_version_error(rig: JointRig):
@@ -1172,18 +1182,18 @@ async def test_archive_box_ignores_terminal_uploads(
     file_upload.box_id = box_id
     await rig.file_upload_dao.insert(file_upload)
 
-    with track_box_stats_updates(rig) as updated_box_ids:
+    with track_box_stats_marks(rig) as marked_box_ids:
         await rig.controller.archive_file_upload_box(box_id=box_id, version=1)
 
     assert rig.file_upload_box_dao.latest.state == "archived"
-    assert updated_box_ids == [box_id]
+    assert marked_box_ids == [box_id]
 
     # Verify archiving again will still recompute the stats
-    with track_box_stats_updates(rig) as updated_box_ids:
+    with track_box_stats_marks(rig) as marked_box_ids:
         await rig.controller.archive_file_upload_box(box_id=box_id, version=2)
 
     assert rig.file_upload_box_dao.latest.state == "archived"
-    assert updated_box_ids == [box_id]
+    assert marked_box_ids == [box_id]
 
 
 async def test_complete_file_upload_when_box_missing(rig: JointRig):
@@ -1322,6 +1332,7 @@ async def test_complete_file_upload_with_unknown_storage_alias(rig: JointRig):
 
     # Verify the exception message contains the unknown storage alias
     assert "does_not_exist" in str(exc_info.value)
+    await rig.refresh_box_stats()
     assert rig.file_upload_box_dao.latest.size == 0
     assert rig.file_upload_box_dao.latest.file_count == 0
 
@@ -1360,6 +1371,7 @@ async def test_complete_file_upload_with_s3_error(rig: JointRig):
     s3_upload_id = file_upload_dao.latest.s3_upload_id
     assert s3_upload_id in str(exc_info.value)
     assert not file_upload_dao.latest.completed
+    await rig.refresh_box_stats()
     assert file_upload_box_dao.latest.size == 0
     assert file_upload_box_dao.latest.file_count == 0
 
@@ -1405,6 +1417,7 @@ async def test_complete_file_upload_size_mismatch(rig: JointRig):
     assert file_upload.state == "failed"
     assert file_upload.state_updated > state_updated
     assert not file_upload.completed
+    await rig.refresh_box_stats()
     assert rig.file_upload_box_dao.latest.size == 0
     assert rig.file_upload_box_dao.latest.file_count == 0
 
@@ -1447,6 +1460,7 @@ async def test_complete_file_upload_checksum_mismatch(rig: JointRig):
     assert file_upload.state == "failed"
     assert file_upload.state_updated > state_updated
     assert not file_upload.completed
+    await rig.refresh_box_stats()
     assert file_upload_box_dao.latest.size == 0
     assert file_upload_box_dao.latest.file_count == 0
 
@@ -2055,6 +2069,7 @@ async def test_finished_uploads_count_toward_limit(rig: JointRig):
         part_size=PART_SIZE,
     )
     await _complete_file_upload(file_upload=rig.file_upload_dao.latest, rig=rig)
+    await rig.refresh_box_stats()
     assert rig.file_upload_box_dao.latest.size == DECRYPTED_SIZE
 
     # file2 fits exactly (box.size + 0 init + DECRYPTED_SIZE == max_size)
@@ -2080,6 +2095,7 @@ async def test_finished_uploads_count_toward_limit(rig: JointRig):
     await controller.remove_file_upload(
         box_id=box_id, file_id=file_id2, require_unlocked=True
     )
+    await rig.refresh_box_stats()
     assert rig.file_upload_box_dao.latest.size == DECRYPTED_SIZE
 
     # Create an upload and mark it as failed to show failed uploads are also ignored.
@@ -2125,6 +2141,7 @@ async def test_failed_interrogation_files_count_toward_limit(rig: JointRig):
         part_size=PART_SIZE,
     )
     await _complete_file_upload(file_upload=rig.file_upload_dao.latest, rig=rig)
+    await rig.refresh_box_stats()
     assert rig.file_upload_box_dao.latest.size == DECRYPTED_SIZE
 
     # add a second file that fills up the box to the byte and then fail it
@@ -3821,3 +3838,94 @@ async def test_interrogation_failure_loses_race_to_requeue(
     assert after.state == "inbox"
     assert not after.failure_reason
     assert after.state_updated > in_inbox.state_updated
+
+
+async def test_size_check_counts_files_before_the_stats_refresh(rig: JointRig):
+    """The size checks count the files, so stale box stats can't let a box overfill."""
+    controller = rig.controller
+    box_id = await controller.create_file_upload_box(
+        storage_alias="test", max_size=DECRYPTED_SIZE * 2
+    )
+    _, _ = await controller.initiate_file_upload(
+        box_id=box_id,
+        alias="file1",
+        decrypted_size=DECRYPTED_SIZE,
+        encrypted_size=ENCRYPTED_SIZE,
+        part_size=PART_SIZE,
+    )
+    await _complete_file_upload(file_upload=rig.file_upload_dao.latest, rig=rig)
+    # No refresh yet: the stored size still says the box is empty
+    assert rig.file_upload_box_dao.latest.size == 0
+
+    _, _ = await controller.initiate_file_upload(
+        box_id=box_id,
+        alias="file2",
+        decrypted_size=DECRYPTED_SIZE,
+        encrypted_size=ENCRYPTED_SIZE,
+        part_size=PART_SIZE,
+    )
+    with pytest.raises(UploadControllerPort.BoxMaxSizeExceededError):
+        await controller.initiate_file_upload(
+            box_id=box_id,
+            alias="file3",
+            decrypted_size=DECRYPTED_SIZE,
+            encrypted_size=ENCRYPTED_SIZE,
+            part_size=PART_SIZE,
+        )
+    with pytest.raises(UploadControllerPort.BoxMaxSizeTooLowError):
+        await controller.update_box_max_size(
+            box_id=box_id, version=0, max_size=DECRYPTED_SIZE - 1
+        )
+
+
+async def test_failed_mark_reports_unavailable_stats(rig: JointRig):
+    """A failed mark raises the stats error, and repeating the request marks the box."""
+    box_id = await rig.create_default_box()
+    file_id, _ = await rig.controller.initiate_file_upload(
+        box_id=box_id,
+        alias="test_file",
+        decrypted_size=DECRYPTED_SIZE,
+        encrypted_size=ENCRYPTED_SIZE,
+        part_size=PART_SIZE,
+    )
+
+    with (
+        patch.object(rig.box_stats_queue, "queue", side_effect=RuntimeError),
+        pytest.raises(UploadControllerPort.BoxStatsError),
+    ):
+        await rig.controller.remove_file_upload(
+            box_id=box_id, file_id=file_id, require_unlocked=True
+        )
+    assert not rig.box_stats_queue.entries
+
+    await rig.controller.remove_file_upload(
+        box_id=box_id, file_id=file_id, require_unlocked=True
+    )
+    assert box_id in rig.box_stats_queue.entries
+
+
+async def test_failed_refresh_is_tried_again_later(rig: JointRig):
+    """A refresh that fails keeps its box queued, and a later run refreshes it."""
+    box_id = await rig.create_default_box()
+    _, _ = await rig.controller.initiate_file_upload(
+        box_id=box_id,
+        alias="test_file",
+        decrypted_size=DECRYPTED_SIZE,
+        encrypted_size=ENCRYPTED_SIZE,
+        part_size=PART_SIZE,
+    )
+    await _complete_file_upload(file_upload=rig.file_upload_dao.latest, rig=rig)
+
+    async def fail(*, box_id: UUID4) -> tuple[int, int]:
+        raise RuntimeError("MongoDB is down")
+
+    with patch.object(rig.controller._box_stats_aggregator, "compute_box_stats", fail):
+        await rig.refresh_box_stats()
+    assert rig.file_upload_box_dao.latest.file_count == 0
+    entry = rig.box_stats_queue.entries[box_id]
+    assert time.monotonic() < entry.claimable_at < math.inf  # postponed, not held
+
+    entry.claimable_at = 0  # the retry delay has passed
+    await rig.refresh_box_stats()
+    assert rig.file_upload_box_dao.latest.file_count == 1
+    assert not rig.box_stats_queue.entries

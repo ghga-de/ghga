@@ -15,6 +15,7 @@
 
 """Implements the UploadController class to manage file uploads"""
 
+import asyncio
 import contextlib
 import logging
 from collections.abc import Collection
@@ -32,6 +33,7 @@ from ghga_event_schemas.pydantic_ import (
     InterrogationSuccess,
 )
 from ghga_service_commons.utils.utc_dates import UTCDatetime
+from hexkit.correlation import new_correlation_id, set_correlation_id
 from hexkit.protocols.dao import (
     DaoError,
     MultipleHitsFoundError,
@@ -42,7 +44,12 @@ from hexkit.protocols.dao import (
 )
 from hexkit.utils import now_utc_ms_prec
 from ucs.config import Config
-from ucs.constants import MAX_PART_COUNT, MAX_PART_SIZE, MIN_PART_SIZE
+from ucs.constants import (
+    BOX_STATS_RETRY_SECONDS,
+    MAX_PART_COUNT,
+    MAX_PART_SIZE,
+    MIN_PART_SIZE,
+)
 from ucs.core.models import (
     BoxRequeueResult,
     FileUpload,
@@ -54,6 +61,8 @@ from ucs.core.models import (
 from ucs.ports.inbound.controller import UploadControllerPort
 from ucs.ports.outbound.dao import (
     BoxStatsAggregatorPort,
+    BoxStatsClaim,
+    BoxStatsQueuePort,
     FileUploadBoxDao,
     FileUploadDao,
     ResourceNotFoundError,
@@ -75,6 +84,7 @@ class UploadController(UploadControllerPort):
         file_upload_dao: FileUploadDao,
         upload_activity_dao: UploadActivityDao,
         box_stats_aggregator: BoxStatsAggregatorPort,
+        box_stats_queue: BoxStatsQueuePort,
         s3_client: S3ClientPort,
     ):
         self._config = config
@@ -82,7 +92,10 @@ class UploadController(UploadControllerPort):
         self._file_upload_dao = file_upload_dao
         self._upload_activity_dao = upload_activity_dao
         self._box_stats_aggregator = box_stats_aggregator
+        self._box_stats_queue = box_stats_queue
         self._s3_client = s3_client
+        # Wakes this process's box stats worker as soon as a box is marked
+        self._box_stats_marked = asyncio.Event()
 
     async def create_file_upload_box(
         self, *, storage_alias: str, max_size: int
@@ -213,10 +226,10 @@ class UploadController(UploadControllerPort):
 
     async def _calc_box_stats(self, *, box_id: UUID4) -> tuple[int, int]:
         """Compute a box's (file_count, total_decrypted_size) via the aggregator,
-        translating any datastore error into a `BoxStatsCalcError`.
+        translating any datastore error into a `BoxStatsError`.
 
         Raises:
-        - `BoxStatsCalcError` if there's a problem calculating box size and file count.
+        - `BoxStatsError` if there's a problem calculating box size and file count.
         """
         try:
             return await self._box_stats_aggregator.compute_box_stats(box_id=box_id)
@@ -226,7 +239,7 @@ class UploadController(UploadControllerPort):
                 err,
                 extra={"box_id": box_id},
             )
-            raise self.BoxStatsCalcError(box_id=box_id) from err
+            raise self.BoxStatsError(box_id=box_id) from err
 
     async def _update_box_stats(self, *, box_id: UUID4) -> None:
         """Update FileUploadBox stats (file count & size) in an idempotent manner,
@@ -235,21 +248,20 @@ class UploadController(UploadControllerPort):
         Re-fetches the box to get the latest state and verifies the version is still
         current before applying any changes.
 
-        This helps mitigate potential state inconsistency arising from a hard crash.
-
-        Potential race conditions are mitigated by a basic retry mechanism that waits
-        a brief interval before re-fetching the box and re-calculating the stats, then
-        attempting the update again.
+        Only the worker holding the box's claim calls this, so a conflicting write comes
+        from another change of the box, such as a steward's, and is tried again at once.
 
         Raises:
         - `BoxNotFoundError` if the box no longer exists.
-        - `BoxStatsCalcError` if there's a problem calculating box size and file count,
+        - `BoxStatsError` if there's a problem calculating box size and file count,
           or if the database can't be updated due to a race condition.
         """
         async for attempt in race_condition_retries(
             description=f"update stats for box {box_id}",
-            error_on_failure=lambda: self.BoxStatsCalcError(box_id=box_id),
+            error_on_failure=lambda: self.BoxStatsError(box_id=box_id),
             logger=log,
+            interval=0,
+            jitter=0,
         ):
             with attempt:
                 box = await self._get_box(box_id=box_id, require_unlocked=False)
@@ -277,6 +289,101 @@ class UploadController(UploadControllerPort):
                     },
                 )
 
+    async def _mark_box_stats(self, *, box_id: UUID4) -> None:
+        """Queue the box for a stats refresh by the box stats worker.
+
+        Raises:
+        - `BoxStatsError` if the box can't be queued.
+        """
+        try:
+            await self._box_stats_queue.queue(box_id=box_id)
+        except Exception as err:
+            log.error(
+                "Queuing a stats refresh failed with the following error: %s",
+                err,
+                extra={"box_id": box_id},
+            )
+            raise self.BoxStatsError(box_id=box_id) from err
+        self._box_stats_marked.set()
+
+    async def refresh_marked_box_stats(self, *, wait_seconds: float = 0) -> int:
+        """Refresh the stats of every queued box that no other worker holds.
+
+        Returns the number of boxes claimed.
+        """
+        claimed = 0
+        while claim := await self._box_stats_queue.claim():
+            claimed += 1
+            await self._refresh_claimed_box_stats(
+                claim=claim, wait_seconds=wait_seconds
+            )
+        return claimed
+
+    async def _refresh_claimed_box_stats(
+        self, *, claim: BoxStatsClaim, wait_seconds: float
+    ) -> None:
+        """Refresh a claimed box and release it."""
+        box_id = claim.box_id
+        async with set_correlation_id(claim.correlation_id or new_correlation_id()):
+            try:
+                await self._update_box_stats(box_id=box_id)
+            except self.BoxNotFoundError:
+                log.info("Box %s was removed before its stats refresh.", box_id)
+            except Exception:
+                log.warning(
+                    "Refreshing box stats failed, retrying later.",
+                    extra={"box_id": box_id},
+                )
+                await self._box_stats_queue.postpone(
+                    box_id=box_id, seconds=BOX_STATS_RETRY_SECONDS
+                )
+                return
+            try:
+                await self._box_stats_queue.release(
+                    claim=claim, wait_seconds=wait_seconds
+                )
+            except BoxStatsQueuePort.ClaimLostError:
+                # The stats just written may be older than the other worker's
+                log.info("Lost the claim on box %s, queuing it again.", box_id)
+                await self._box_stats_queue.queue(box_id=box_id)
+
+    async def run_box_stats_worker(
+        self, *, poll_timeout_seconds: float, wait_seconds: float
+    ) -> None:
+        """Refresh queued box stats
+
+        The worker runs `wait_seconds` after this process marks a box, and every
+        `poll_timeout_seconds` for boxes marked by other processes or left by a failure.
+        """
+        while True:
+            try:
+                await self.refresh_marked_box_stats(wait_seconds=wait_seconds)
+            except Exception:
+                log.exception("Refreshing queued box stats failed.")
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(
+                    self._box_stats_marked.wait(), poll_timeout_seconds
+                )
+                # Let further marks come in, so that one refresh counts them all
+                await asyncio.sleep(wait_seconds)
+            # The refresh after this clear picks up every mark made before it
+            self._box_stats_marked.clear()
+
+    async def mark_all_box_stats(self) -> None:
+        """Queue every open or locked box for a stats refresh.
+
+        This repairs stats left stale by a crash between a file's change and the mark
+        of its box, when the client did not repeat the request.
+        """
+        box_ids = [
+            box.id
+            async for box in self._file_upload_box_dao.find_all(
+                filter_={"state": {"$in": ["open", "locked"]}}
+            )
+        ]
+        await self._box_stats_queue.queue_all(box_ids=box_ids)
+        log.info("Queued %i boxes for a stats refresh.", len(box_ids))
+
     async def update_box_max_size(
         self, *, box_id: UUID4, version: int, max_size: int
     ) -> None:
@@ -287,14 +394,17 @@ class UploadController(UploadControllerPort):
         - `BoxVersionError` if the supplied version doesn't match the current version.
         - `BoxMaxSizeTooLowError` if the new max_size is smaller than what has
             already been uploaded.
+        - `BoxStatsError` if the box's files can't be counted.
         """
         box = await self._get_box(
             box_id=box_id, require_unlocked=False, version=version
         )
 
-        if max_size < box.size:
+        # The stored size may be stale until the next refresh, so count the files
+        _, current_size = await self._calc_box_stats(box_id=box_id)
+        if max_size < current_size:
             size_too_low_error = self.BoxMaxSizeTooLowError(
-                box_id=box_id, max_size=max_size, current_size=box.size
+                box_id=box_id, max_size=max_size, current_size=current_size
             )
             log.info(size_too_low_error, extra={"box_id": box_id, "max_size": max_size})
             raise size_too_low_error
@@ -321,8 +431,7 @@ class UploadController(UploadControllerPort):
         - `BoxNotFoundError` if the FileUploadBox isn't found in the DB.
         - `BoxVersionError` if the supplied version doesn't match the current version.
         - `BoxStateError` if the box is archived and cannot be unlocked.
-        - `BoxStatsCalcError` if there's a problem calculating box size and file count,
-          or if the database can't be updated due to a race condition.
+        - `BoxStatsError` if the box can't be queued for a stats refresh.
         """
         box = await self._get_box(
             box_id=box_id, require_unlocked=False, version=version
@@ -348,7 +457,7 @@ class UploadController(UploadControllerPort):
             log.info("Box with ID %s is already unlocked", box_id)
 
         # In both success cases (unlock and already-unlocked), recompute box stats
-        await self._update_box_stats(box_id=box_id)
+        await self._mark_box_stats(box_id=box_id)
 
     async def lock_file_upload_box(
         self, *, box_id: UUID4, version: int, force: bool = False
@@ -364,8 +473,7 @@ class UploadController(UploadControllerPort):
         - `BoxVersionError` if the supplied version doesn't match the current version.
         - `IncompleteOrFailedError` if force=False and there are files still uploading
           or that failed interrogation, or uploads that failed or were deleted.
-        - `BoxStatsCalcError` if there's a problem calculating box size and file count,
-          or if the database can't be updated due to a race condition.
+        - `BoxStatsError` if the box can't be queued for a stats refresh.
         """
         # Do initial version check to avoid expensive file inspection if request
         #  is outdated from the get-go
@@ -378,7 +486,7 @@ class UploadController(UploadControllerPort):
             # This goes for archived boxes too
             log.info("Box with ID %s is already locked.", box_id)
             # Recompute the stats anyway
-            await self._update_box_stats(box_id=box_id)
+            await self._mark_box_stats(box_id=box_id)
             return
 
         # Look for ongoing uploads, files that failed interrogation, and uploads that
@@ -439,7 +547,7 @@ class UploadController(UploadControllerPort):
             raise box_version_error from err
 
         # Recompute the stats
-        await self._update_box_stats(box_id=box_id)
+        await self._mark_box_stats(box_id=box_id)
 
     async def archive_file_upload_box(self, *, box_id: UUID4, version: int) -> None:
         """Archive an existing FileUploadBox.
@@ -451,8 +559,7 @@ class UploadController(UploadControllerPort):
         - `IncompleteOrFailedError` if the FileUploadBox has incomplete or
           'failed_interrogation' FileUploads.
         - `FileArchivalError` if there's a problem archiving a given FileUpload.
-        - `BoxStatsCalcError` if there's a problem calculating box size and file count,
-          or if the database can't be updated due to a race condition.
+        - `BoxStatsError` if the box can't be queued for a stats refresh.
         """
         box = await self._get_box(
             box_id=box_id, require_unlocked=False, version=version
@@ -462,7 +569,7 @@ class UploadController(UploadControllerPort):
         if box.state == "archived":
             log.info("Box with ID %s is already archived", box_id)
             # Check/update box stats anyway, just in case something got stuck
-            await self._update_box_stats(box_id=box_id)
+            await self._mark_box_stats(box_id=box_id)
             return
         if box.state == "open":
             log.info("Can't unlock box %s because it's still open.", box_id)
@@ -542,7 +649,7 @@ class UploadController(UploadControllerPort):
             raise box_version_error from err
 
         # Update box stats since this is the last chance to do so
-        await self._update_box_stats(box_id=box_id)
+        await self._mark_box_stats(box_id=box_id)
 
     async def remove_file_upload_box(
         self, *, box_id: UUID4, version: int | None = None
@@ -699,11 +806,13 @@ class UploadController(UploadControllerPort):
             parts than S3 allows, or is smaller or larger than what S3 allows.
         - `BucketMissingError` if the configured bucket does not exist in S3.
         - `S3OperationError` if S3 returns any other unexpected error.
+        - `BoxStatsError` if the box's files can't be counted.
         """
         extra: dict[str, Any] = {"box_id": box_id, "alias": alias}
         # Get the box and resolve S3 storage details
         box = await self._get_box(box_id=box_id, require_unlocked=True)
-        current_size = box.size
+        # The stored size may be stale until the next refresh, so count the files
+        _, current_size = await self._calc_box_stats(box_id=box_id)
         storage_alias = box.storage_alias
         try:
             bucket_id = self._s3_client.get_bucket_id_for_alias(
@@ -1090,10 +1199,12 @@ class UploadController(UploadControllerPort):
         - `UploadCompletionError` if there's an error while telling S3 to complete the upload.
         - `UploadSizeMismatchError` if the object size doesn't match the declared encrypted_size.
         - `ChecksumMismatchError` if the checksums don't match.
-        - `BoxStatsCalcError` if there's a problem calculating box size and file count,
-          or if the database can't be updated due to a race condition.
+        - `BoxStatsError` if the box can't be queued for a stats refresh.
         """
         extra: dict[str, Any] = {"box_id": box_id, "file_id": file_id}  # just 4 logging
+
+        # The stats refresh runs later and can't report a missing box, so check here
+        _ = await self._get_box(box_id=box_id, require_unlocked=False)
 
         # Get the FileUpload from the DB, making sure it belongs to this box
         file_upload = await self._get_box_file_upload(box_id=box_id, file_id=file_id)
@@ -1111,7 +1222,7 @@ class UploadController(UploadControllerPort):
         #  upload but failed to update them.
         if file_upload.state != "init":
             log.info("FileUpload with ID %s already complete.", file_id)
-            await self._update_box_stats(box_id=box_id)
+            await self._mark_box_stats(box_id=box_id)
             return
 
         try:
@@ -1164,7 +1275,7 @@ class UploadController(UploadControllerPort):
             )
 
         # Update the FileUploadBox with new size and file count
-        await self._update_box_stats(box_id=box_id)
+        await self._mark_box_stats(box_id=box_id)
         log.info("DB data updated for upload completion of file %s", file_id)
 
     async def _get_object_metadata(self, *, file_upload: FileUpload) -> ObjectMetadata:
@@ -1303,8 +1414,7 @@ class UploadController(UploadControllerPort):
         - `UploadAbortError` if there's an error instructing S3 to abort the upload.
         - `BucketMissingError` if the configured bucket does not exist in S3.
         - `S3OperationError` if S3 returns any other unexpected error.
-        - `BoxStatsCalcError` if there's a problem calculating box size and file count,
-          or if the database can't be updated due to a race condition.
+        - `BoxStatsError` if the box can't be queued for a stats refresh.
         """
         # Make sure box exists and is unlocked (unless overridden)
         _ = await self._get_box(box_id=box_id, require_unlocked=require_unlocked)
@@ -1330,7 +1440,7 @@ class UploadController(UploadControllerPort):
         with contextlib.suppress(ResourceNotFoundError):
             await self._upload_activity_dao.delete(file_id)
 
-        await self._update_box_stats(box_id=box_id)
+        await self._mark_box_stats(box_id=box_id)
         log.info("File %s deleted from box %s", file_id, box_id)
 
     async def _remove_completed_file_upload(self, *, file_upload: FileUpload) -> None:
