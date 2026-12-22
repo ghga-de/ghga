@@ -32,7 +32,7 @@ If any of them replaces the Crypt4GH public key, the Connector encrypts uploads 
 ### Decision
 
 We give the WKVS a dedicated Ed25519 private key, stored in a Kubernetes secret.
-For every response of `GET /values` and `GET /values/{value_name}`, the WKVS signs the body bytes and sends the base64-encoded signature in a `WKVS-Signature` header.
+For every response of `GET /values` and `GET /values/{value_name}`, including `/values/storage_labels`, which the Data Portal reads, the WKVS signs the body bytes and sends the base64-encoded signature in a `WKVS-Signature` header.
 It also sends a `WKVS-Key-ID` header with the hex SHA-256 hash of its raw public key.
 The body itself stays the same.
 
