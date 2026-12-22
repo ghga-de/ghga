@@ -70,6 +70,7 @@ def make_controller(
         upload_activity_dao=controller._upload_activity_dao,
         box_stats_aggregator=controller._box_stats_aggregator,
         box_stats_queue=queue,
+        file_upload_lister=controller._file_upload_lister,
         s3_client=controller._s3_client,
     )
 

@@ -47,6 +47,7 @@ from tests_ucs.fixtures import ConfigFixture
 from tests_ucs.fixtures.config import get_config
 from tests_ucs.fixtures.in_mem_obj_storage import InMemS3ObjectStorages
 from tests_ucs.fixtures.utils import TEST_MAX_BOX_SIZE
+from ucs.adapters.outbound.file_uploads import CHECKSUM_FIELDS
 from ucs.adapters.outbound.s3 import S3Client
 from ucs.config import Config
 from ucs.constants import COUNTED_UPLOAD_STATES
@@ -60,6 +61,7 @@ from ucs.ports.outbound.dao import (
     BoxStatsClaim,
     BoxStatsQueuePort,
     FileUploadDao,
+    FileUploadListerPort,
 )
 from ucs.ports.outbound.storage import S3ClientPort
 
@@ -94,6 +96,29 @@ class InMemBoxStatsAggregator(BoxStatsAggregatorPort):
             box_counts = counts.setdefault(file_upload.box_id, {})
             box_counts[file_upload.state] = box_counts.get(file_upload.state, 0) + 1
         return counts
+
+
+class InMemFileUploadLister(FileUploadListerPort):
+    """In-memory FileUpload lister for unit tests, which reads the in-memory DAO."""
+
+    def __init__(self, *, file_upload_dao: FileUploadDao):
+        self._file_upload_dao = file_upload_dao
+
+    async def list_box_uploads(
+        self,
+        *,
+        box_id: UUID4,
+        skip: int,
+        limit: int | None,
+        sort: list[str],
+        with_checksums: bool,
+    ) -> tuple[list[FileUpload], int]:
+        find_result = self._file_upload_dao.find_all(
+            filter_={"box_id": box_id}, skip=skip, limit=limit, sort=sort
+        )
+        update = {} if with_checksums else dict.fromkeys(CHECKSUM_FIELDS)
+        file_uploads = [x.model_copy(update=update) async for x in find_result]
+        return file_uploads, await find_result.total_count()
 
 
 @dataclass
@@ -269,6 +294,7 @@ def rig(config: ConfigFixture, patch_s3_calls) -> JointRig:
 
     box_stats_aggregator = InMemBoxStatsAggregator(file_upload_dao=file_upload_dao)
     box_stats_queue = InMemBoxStatsQueue()
+    file_upload_lister = InMemFileUploadLister(file_upload_dao=file_upload_dao)
 
     controller = UploadController(
         config=(_config),
@@ -277,6 +303,7 @@ def rig(config: ConfigFixture, patch_s3_calls) -> JointRig:
         upload_activity_dao=upload_activity_dao,
         box_stats_aggregator=box_stats_aggregator,
         box_stats_queue=box_stats_queue,
+        file_upload_lister=file_upload_lister,
         s3_client=s3_client,
     )
 
