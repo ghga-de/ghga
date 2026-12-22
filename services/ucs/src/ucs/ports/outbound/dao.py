@@ -34,6 +34,7 @@ __all__ = [
     "BoxStatsQueuePort",
     "FileUploadBoxDao",
     "FileUploadDao",
+    "FileUploadListerPort",
     "ResourceAlreadyExistsError",
     "ResourceNotFoundError",
     "UploadActivityDao",
@@ -125,6 +126,27 @@ class BoxStatsQueuePort(ABC):
     @abstractmethod
     async def queue_all(self, *, box_ids: Collection[UUID4]) -> None:
         """Queue several boxes for a stats refresh."""
+
+
+class FileUploadListerPort(ABC):
+    """Port for listing a box's FileUploads, reading part checksums only when asked."""
+
+    @abstractmethod
+    async def list_box_uploads(
+        self,
+        *,
+        box_id: UUID4,
+        skip: int,
+        limit: int | None,
+        sort: list[str],
+        with_checksums: bool,
+    ) -> tuple[list[models.FileUpload], int]:
+        """Return a page of the box's FileUploads, and how many the box holds.
+
+        `sort` lists FileUpload field names, a "-" prefix meaning descending order.
+        Without `with_checksums`, the returned `encrypted_parts_md5` and
+        `encrypted_parts_sha256` are None.
+        """
 
 
 class UploadDaoPublisherFactoryPort(ABC):

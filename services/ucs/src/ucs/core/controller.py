@@ -65,6 +65,7 @@ from ucs.ports.outbound.dao import (
     BoxStatsQueuePort,
     FileUploadBoxDao,
     FileUploadDao,
+    FileUploadListerPort,
     ResourceNotFoundError,
     UploadActivityDao,
 )
@@ -85,6 +86,7 @@ class UploadController(UploadControllerPort):
         upload_activity_dao: UploadActivityDao,
         box_stats_aggregator: BoxStatsAggregatorPort,
         box_stats_queue: BoxStatsQueuePort,
+        file_upload_lister: FileUploadListerPort,
         s3_client: S3ClientPort,
     ):
         self._config = config
@@ -93,6 +95,7 @@ class UploadController(UploadControllerPort):
         self._upload_activity_dao = upload_activity_dao
         self._box_stats_aggregator = box_stats_aggregator
         self._box_stats_queue = box_stats_queue
+        self._file_upload_lister = file_upload_lister
         self._s3_client = s3_client
         # Wakes this process's box stats worker as soon as a box is marked
         self._box_stats_marked = asyncio.Event()
@@ -189,26 +192,15 @@ class UploadController(UploadControllerPort):
         _ = await self._get_box(box_id=box_id, require_unlocked=False)
 
         try:
-            find_result = self._file_upload_dao.find_all(
-                filter_={"box_id": box_id},
+            return await self._file_upload_lister.list_box_uploads(
+                box_id=box_id,
                 skip=skip,
                 limit=limit,
                 sort=sort,
+                with_checksums=with_checksums,
             )
         except ValueError as err:
             raise self.PaginationError() from err
-
-        if with_checksums:
-            file_uploads = await find_result.to_list()
-        else:
-            file_uploads = [
-                x.model_copy(
-                    update={"encrypted_parts_md5": None, "encrypted_parts_sha256": None}
-                )
-                async for x in find_result
-            ]
-        total_count = await find_result.total_count()
-        return file_uploads, total_count
 
     async def get_file_state_counts(
         self, *, box_ids: Collection[UUID4]

@@ -37,6 +37,7 @@ from ucs.adapters.outbound.box_stats import (
     MongoDbBoxStatsQueue,
 )
 from ucs.adapters.outbound.dao import UploadDaoPublisherFactory, get_upload_activity_dao
+from ucs.adapters.outbound.file_uploads import MongoDbFileUploadLister
 from ucs.adapters.outbound.metrics import file_upload_counter
 from ucs.adapters.outbound.s3 import S3Client
 from ucs.config import Config
@@ -95,6 +96,11 @@ async def prepare_core(
             collection_name=BOX_STATS_QUEUE_COLLECTION,
             claim_seconds=BOX_STATS_CLAIM_SECONDS,
         )
+        file_upload_lister = MongoDbFileUploadLister(
+            client=mongo_client,
+            db_name=config.db_name,
+            collection_name=FILE_UPLOADS_COLLECTION,
+        )
 
         controller = UploadController(
             config=config,
@@ -103,6 +109,7 @@ async def prepare_core(
             upload_activity_dao=upload_activity_dao,
             box_stats_aggregator=box_stats_aggregator,
             box_stats_queue=box_stats_queue,
+            file_upload_lister=file_upload_lister,
             s3_client=s3_client,
         )
         yield controller
