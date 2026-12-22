@@ -15,8 +15,9 @@
 
 """Module hosting the dependency injection container."""
 
+import asyncio
 from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager, nullcontext
+from contextlib import asynccontextmanager, nullcontext, suppress
 
 from fastapi import FastAPI
 
@@ -31,12 +32,21 @@ from ucs.adapters.inbound.fastapi_.configure import get_configured_app
 from ucs.adapters.inbound.fastapi_.http_authorization import (
     JWTAuthContextProviderBundle,
 )
-from ucs.adapters.outbound.box_stats import MongoDbBoxStatsAggregator
+from ucs.adapters.outbound.box_stats import (
+    MongoDbBoxStatsAggregator,
+    MongoDbBoxStatsQueue,
+)
 from ucs.adapters.outbound.dao import UploadDaoPublisherFactory, get_upload_activity_dao
 from ucs.adapters.outbound.metrics import file_upload_counter
 from ucs.adapters.outbound.s3 import S3Client
 from ucs.config import Config
-from ucs.constants import FILE_UPLOADS_COLLECTION
+from ucs.constants import (
+    BOX_STATS_CLAIM_SECONDS,
+    BOX_STATS_POLL_SECONDS,
+    BOX_STATS_QUEUE_COLLECTION,
+    BOX_STATS_WAIT_SECONDS,
+    FILE_UPLOADS_COLLECTION,
+)
 from ucs.core.controller import UploadController
 from ucs.ports.inbound.controller import UploadControllerPort
 
@@ -79,6 +89,12 @@ async def prepare_core(
             db_name=config.db_name,
             collection_name=FILE_UPLOADS_COLLECTION,
         )
+        box_stats_queue = MongoDbBoxStatsQueue(
+            client=mongo_client,
+            db_name=config.db_name,
+            collection_name=BOX_STATS_QUEUE_COLLECTION,
+            claim_seconds=BOX_STATS_CLAIM_SECONDS,
+        )
 
         controller = UploadController(
             config=config,
@@ -86,9 +102,29 @@ async def prepare_core(
             file_upload_dao=file_upload_dao,
             upload_activity_dao=upload_activity_dao,
             box_stats_aggregator=box_stats_aggregator,
+            box_stats_queue=box_stats_queue,
             s3_client=s3_client,
         )
         yield controller
+
+
+@asynccontextmanager
+async def run_box_stats_worker(
+    *, controller: UploadControllerPort
+) -> AsyncGenerator[None]:
+    """Refresh queued box stats in the background."""
+    worker = asyncio.create_task(
+        controller.run_box_stats_worker(
+            poll_timeout_seconds=BOX_STATS_POLL_SECONDS,
+            wait_seconds=BOX_STATS_WAIT_SECONDS,
+        )
+    )
+    try:
+        yield
+    finally:
+        worker.cancel()
+        with suppress(asyncio.CancelledError):
+            await worker
 
 
 def prepare_core_with_override(

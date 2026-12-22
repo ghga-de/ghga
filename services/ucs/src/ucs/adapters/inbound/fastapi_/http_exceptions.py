@@ -462,13 +462,14 @@ class HttpPaginationError(HttpCustomExceptionBase):
 
 
 class HttpBoxStatsUnavailableError(HttpCustomExceptionBase):
-    """Thrown when the FileUploadBox stats could not be updated.
+    """Thrown when the FileUploadBox stats could not be checked or updated.
 
-    The requested action itself succeeded, so the client should repeat the request:
-    - Completing or removing a file upload can be repeated as is.
-    - Locking, unlocking or archiving a box has already raised the box version the
-      request carries, so the client must fetch the box again and retry with the
-      new version. Set `versioned` for these.
+    The client can repeat the request in all cases.
+    - Creating a file upload: The client can repeat the request as is.
+    - Completing or removing a file upload: Repeats queue the box for
+      a stats refresh.
+    - Updating a box may have raised its version. The client needs to fetch
+      the box again and retry with the current version.
     """
 
     exception_id = "boxStatsUnavailable"
@@ -489,7 +490,7 @@ class HttpBoxStatsUnavailableError(HttpCustomExceptionBase):
         )
         super().__init__(
             status_code=status_code,
-            description=f"The box stats could not be updated. {retry_hint}",
+            description=f"The box stats could not be checked or updated. {retry_hint}",
             data={"box_id": str(box_id)},
         )
 

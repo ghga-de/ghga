@@ -29,6 +29,7 @@ from ucs.inject import (
     prepare_event_subscriber,
     prepare_outbox_publisher,
     prepare_rest_app,
+    run_box_stats_worker,
 )
 
 log = logging.getLogger(__name__)
@@ -44,7 +45,11 @@ async def run_rest_app() -> None:
     configure_logging(config=config)
     configure_opentelemetry(service_name=config.service_name, config=config)
 
-    async with prepare_rest_app(config=config) as app:
+    async with (
+        prepare_core(config=config) as controller,
+        prepare_rest_app(config=config, core_override=controller) as app,
+        run_box_stats_worker(controller=controller),
+    ):
         await run_server(app=app, config=config)
 
 
@@ -71,7 +76,13 @@ async def consume_events(run_forever: bool = True):
     configure_logging(config=config)
     configure_opentelemetry(service_name=config.service_name, config=config)
 
-    async with prepare_event_subscriber(config=config) as event_subscriber:
+    async with (
+        prepare_core(config=config) as controller,
+        prepare_event_subscriber(
+            config=config, core_override=controller
+        ) as event_subscriber,
+        run_box_stats_worker(controller=controller),
+    ):
         await event_subscriber.run(forever=run_forever)
 
 
@@ -92,6 +103,7 @@ async def perform_cleanup(
             is_first_run = False
             log.info("Running stale upload cleanup job.")
             await controller.cleanup_stale_uploads(ignore_safeguards=ignore_safeguards)
+            await controller.mark_all_box_stats()
             log.info("Stale upload cleanup job complete.")
             if run_forever:
                 log.info(

@@ -162,11 +162,11 @@ class UploadControllerPort(ABC):
             )
             super().__init__(msg)
 
-    class BoxStatsCalcError(UploadError):
-        """Raised when the statistics for a FileUploadBox cannot be calculated."""
+    class BoxStatsError(UploadError):
+        """Raised when a box's stats can't be calculated or queued for a refresh."""
 
         def __init__(self, *, box_id: UUID4):
-            msg = f"Failed to calculate statistics for FileUploadBox {box_id}."
+            msg = f"Failed to calculate or queue statistics for FileUploadBox {box_id}."
             super().__init__(msg)
 
     class BoxMaxSizeTooLowError(UploadError):
@@ -309,6 +309,7 @@ class UploadControllerPort(ABC):
             parts than S3 allows, or is smaller or larger than what S3 allows.
         - `BucketMissingError` if the configured bucket does not exist in S3.
         - `S3OperationError` if S3 returns any other unexpected error.
+        - `BoxStatsError` if the box's files can't be counted.
         """
         ...
 
@@ -367,8 +368,7 @@ class UploadControllerPort(ABC):
         - `BucketMissingError` if the configured bucket does not exist in S3.
         - `S3ObjectMissingError` if the completed object can't be found in S3.
         - `S3OperationError` if S3 returns any other unexpected error.
-        - `BoxStatsCalcError` if there's a problem calculating box size and file count,
-          or if the database can't be updated due to a race condition.
+        - `BoxStatsError` if the box can't be queued for a stats refresh.
         """
         ...
 
@@ -421,8 +421,7 @@ class UploadControllerPort(ABC):
         - `UploadAbortError` if there's an error instructing S3 to abort the upload.
         - `BucketMissingError` if the configured bucket does not exist in S3.
         - `S3OperationError` if S3 returns any other unexpected error.
-        - `BoxStatsCalcError` if there's a problem calculating box size and file count,
-          or if the database can't be updated due to a race condition.
+        - `BoxStatsError` if the box can't be queued for a stats refresh.
         """
         ...
 
@@ -482,6 +481,7 @@ class UploadControllerPort(ABC):
         - `BoxVersionError` if the supplied version doesn't match the current version.
         - `BoxMaxSizeTooLowError` if the new max_size is smaller than what has
             already been uploaded.
+        - `BoxStatsError` if the box's files can't be counted.
         """
         ...
 
@@ -496,8 +496,7 @@ class UploadControllerPort(ABC):
         - `BoxVersionError` if the supplied version doesn't match the current version.
         - `IncompleteOrFailedError` if force=False and there are files still uploading
           or that failed interrogation, or uploads that failed or were deleted.
-        - `BoxStatsCalcError` if there's a problem calculating box size and file count,
-          or if the database can't be updated due to a race condition.
+        - `BoxStatsError` if the box can't be queued for a stats refresh.
         """
         ...
 
@@ -509,8 +508,7 @@ class UploadControllerPort(ABC):
         - `BoxNotFoundError` if the FileUploadBox isn't found in the DB.
         - `BoxVersionError` if the supplied version doesn't match the current version.
         - `BoxStateError` if the box is archived and cannot be unlocked.
-        - `BoxStatsCalcError` if there's a problem calculating box size and file count,
-          or if the database can't be updated due to a race condition.
+        - `BoxStatsError` if the box can't be queued for a stats refresh.
         """
         ...
 
@@ -525,8 +523,7 @@ class UploadControllerPort(ABC):
         - `IncompleteOrFailedError` if the FileUploadBox has incomplete or
           'failed_interrogation' FileUploads.
         - `FileArchivalError` if there's a problem archiving a given FileUpload.
-        - `BoxStatsCalcError` if there's a problem calculating box size and file count,
-          or if the database can't be updated due to a race condition.
+        - `BoxStatsError` if the box can't be queued for a stats refresh.
         """
         ...
 
@@ -622,6 +619,22 @@ class UploadControllerPort(ABC):
 
         If no FileUpload with the given ID exists, merely logs a warning and returns.
         """
+        ...
+
+    @abstractmethod
+    async def run_box_stats_worker(
+        self, *, poll_timeout_seconds: float, wait_seconds: float
+    ) -> None:
+        """Refresh queued box stats
+
+        The worker runs `wait_seconds` after this process marks a box, and every
+        `poll_timeout_seconds` for boxes marked by other processes or left by a failure.
+        """
+        ...
+
+    @abstractmethod
+    async def mark_all_box_stats(self) -> None:
+        """Queue every open or locked box for a stats refresh."""
         ...
 
     @abstractmethod

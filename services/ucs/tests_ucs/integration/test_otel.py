@@ -142,6 +142,8 @@ async def test_file_upload_creation_records_s3_spans(
             # Autoinstrumented MongoDB access (pymongo)
             "test.find",
             "test.find",
+            # The box's size, counted from its files for the size check
+            "test.aggregate",
             "test.insert",
             "test.update",
             "test.update",

@@ -18,6 +18,7 @@
 # for convenience: forward errors that may be thrown by DAO instances:
 from abc import ABC, abstractmethod
 from collections.abc import Collection
+from typing import NamedTuple
 
 from pydantic import UUID4
 
@@ -29,6 +30,8 @@ from ucs.core.models import FileUploadBox, UploadActivity
 
 __all__ = [
     "BoxStatsAggregatorPort",
+    "BoxStatsClaim",
+    "BoxStatsQueuePort",
     "FileUploadBoxDao",
     "FileUploadDao",
     "ResourceAlreadyExistsError",
@@ -65,6 +68,63 @@ class BoxStatsAggregatorPort(ABC):
         All states are counted, also those not in `COUNTED_UPLOAD_STATES`. Boxes
         without FileUploads and states without FileUploads are absent.
         """
+
+
+class BoxStatsClaim(NamedTuple):
+    """A box claimed for a stats refresh."""
+
+    box_id: UUID4
+    # How often the box was queued, to tell whether it was queued again
+    seq: int
+    # From the request that queued the box last, if it had one
+    correlation_id: UUID4 | None
+
+
+class BoxStatsQueuePort(ABC):
+    """Port for the queue of boxes whose stats need refreshing.
+
+    A request that changes which files a box counts only queues the box, which is one
+    atomic write that never conflicts with another. A worker claims a queued box,
+    refreshes its stats and releases it. Queuing the box again in the meantime keeps
+    it queued, so the refresh that runs last counts every change.
+    """
+
+    class ClaimLostError(RuntimeError):
+        """Raised when another worker took over a claimed box after its claim ran out."""
+
+        def __init__(self, *, box_id: UUID4):
+            super().__init__(f"The claim on the stats of box {box_id} ran out.")
+
+    @abstractmethod
+    async def queue(self, *, box_id: UUID4) -> None:
+        """Queue the box for a stats refresh, under the current correlation ID."""
+
+    @abstractmethod
+    async def claim(self) -> BoxStatsClaim | None:
+        """Claim a queued box that no other worker holds, or return None when no box
+        is free.
+
+        The claim runs out, so a stalled or crashed worker can't hold a box forever.
+        """
+
+    @abstractmethod
+    async def release(self, *, claim: BoxStatsClaim, wait_seconds: float) -> None:
+        """Remove a claimed box from the queue, unless it was queued again.
+
+        A box queued again since the claim's `seq` stays queued, and the claim is
+        extended by `wait_seconds` for another refresh.
+
+        Raises:
+            ClaimLostError: when the claim ran out and another worker holds the box.
+        """
+
+    @abstractmethod
+    async def postpone(self, *, box_id: UUID4, seconds: float) -> None:
+        """Keep a claimed box queued, extending the claim."""
+
+    @abstractmethod
+    async def queue_all(self, *, box_ids: Collection[UUID4]) -> None:
+        """Queue several boxes for a stats refresh."""
 
 
 class UploadDaoPublisherFactoryPort(ABC):

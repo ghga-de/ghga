@@ -1134,8 +1134,8 @@ paths:
                 $ref: '#/components/schemas/HttpBoxStatsUnavailableError'
           description: 'Exceptions by ID:
 
-            - boxStatsUnavailable: The FileUploadBox stats could not be updated. Fetch
-            the box again and repeat the request with its latest version.'
+            - boxStatsUnavailable: The FileUploadBox stats could not be checked or
+            updated. Fetch the box again and repeat the request with its latest version.'
       security:
       - HTTPBearer: []
       summary: Update a FileUploadBox (lock/unlock/archive/resize)
@@ -1311,6 +1311,15 @@ paths:
 
             - tooManyOpenUploads: The box already has the maximum number of concurrent
             in-progress uploads.'
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HttpBoxStatsUnavailableError'
+          description: 'Exceptions by ID:
+
+            - boxStatsUnavailable: The FileUploadBox stats could not be checked or
+            updated. Repeat the request.'
         '507':
           content:
             application/json:
@@ -1398,8 +1407,8 @@ paths:
                 $ref: '#/components/schemas/HttpBoxStatsUnavailableError'
           description: 'Exceptions by ID:
 
-            - boxStatsUnavailable: The FileUploadBox stats could not be updated. Repeat
-            the request.'
+            - boxStatsUnavailable: The FileUploadBox stats could not be checked or
+            updated. Repeat the request.'
       security:
       - HTTPBearer: []
       summary: Remove a FileUpload from the FileUploadBox
@@ -1488,8 +1497,8 @@ paths:
                 $ref: '#/components/schemas/HttpBoxStatsUnavailableError'
           description: 'Exceptions by ID:
 
-            - boxStatsUnavailable: The FileUploadBox stats could not be updated. Repeat
-            the request.'
+            - boxStatsUnavailable: The FileUploadBox stats could not be checked or
+            updated. Repeat the request.'
       security:
       - HTTPBearer: []
       summary: Complete file upload

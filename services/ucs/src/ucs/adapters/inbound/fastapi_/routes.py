@@ -46,16 +46,17 @@ ERROR_RESPONSES = {
     "boxStatsUnavailable": {
         "description": (
             "Exceptions by ID:"
-            + "\n- boxStatsUnavailable: The FileUploadBox stats could not be updated."
-            + " Repeat the request."
+            + "\n- boxStatsUnavailable: The FileUploadBox stats could not be checked"
+            + " or updated. Repeat the request."
         ),
         "model": http_exceptions.HttpBoxStatsUnavailableError.get_body_model(),
     },
     "boxStatsUnavailableVersioned": {
         "description": (
             "Exceptions by ID:"
-            + "\n- boxStatsUnavailable: The FileUploadBox stats could not be updated."
-            + " Fetch the box again and repeat the request with its latest version."
+            + "\n- boxStatsUnavailable: The FileUploadBox stats could not be checked"
+            + " or updated. Fetch the box again and repeat the request with its latest"
+            + " version."
         ),
         "model": http_exceptions.HttpBoxStatsUnavailableError.get_body_model(),
     },
@@ -337,7 +338,7 @@ async def update_box(  # noqa: C901, PLR0912
             need_attention=error.need_attention,
             not_uploaded=error.not_uploaded,
         ) from error
-    except UploadControllerPort.BoxStatsCalcError as error:
+    except UploadControllerPort.BoxStatsError as error:
         # The controller already logs the underlying cause, so don't re-log here
         raise http_exceptions.HttpBoxStatsUnavailableError(
             box_id=box_id, versioned=True
@@ -462,6 +463,7 @@ async def get_file_state_counts(
         | ERROR_RESPONSES["orphanedMultipartUpload"],
         status.HTTP_507_INSUFFICIENT_STORAGE: ERROR_RESPONSES["boxMaxSizeExceeded"],
         status.HTTP_429_TOO_MANY_REQUESTS: ERROR_RESPONSES["tooManyOpenUploads"],
+        status.HTTP_503_SERVICE_UNAVAILABLE: ERROR_RESPONSES["boxStatsUnavailable"],
     },
 )
 @TRACER.start_as_current_span("routes.create_file_upload")
@@ -530,6 +532,9 @@ async def create_file_upload(  # noqa: C901
         raise http_exceptions.HttpPartSizeError(
             file_alias=file_alias, part_size=error.part_size
         ) from error
+    except UploadControllerPort.BoxStatsError as error:
+        # The box's size could not be counted, the request should be repeated
+        raise http_exceptions.HttpBoxStatsUnavailableError(box_id=box_id) from error
     except Exception as error:
         log.error(error, exc_info=True)
         raise http_exceptions.HttpInternalError() from error
@@ -661,7 +666,7 @@ async def complete_file_upload(  # noqa: C901
         raise http_exceptions.HttpChecksumMismatchError(file_id=file_id) from error
     except UploadControllerPort.UploadSizeMismatchError as error:
         raise http_exceptions.HttpUploadSizeMismatchError(file_id=file_id) from error
-    except UploadControllerPort.BoxStatsCalcError as error:
+    except UploadControllerPort.BoxStatsError as error:
         # The controller already logs the underlying cause, so don't re-log here
         raise http_exceptions.HttpBoxStatsUnavailableError(box_id=box_id) from error
     except Exception as error:
@@ -821,7 +826,7 @@ async def remove_file_upload(
         raise http_exceptions.HttpUnknownStorageAliasError() from error
     except UploadControllerPort.UploadAbortError as error:
         raise http_exceptions.HttpUploadAbortError() from error
-    except UploadControllerPort.BoxStatsCalcError as error:
+    except UploadControllerPort.BoxStatsError as error:
         # The controller already logs the underlying cause, so don't re-log here
         raise http_exceptions.HttpBoxStatsUnavailableError(box_id=box_id) from error
     except Exception as error:

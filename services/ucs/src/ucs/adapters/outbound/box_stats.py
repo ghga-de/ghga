@@ -15,14 +15,23 @@
 
 """MongoDB adapter for aggregating FileUploadBox statistics."""
 
+import contextlib
 from collections.abc import Collection
+from datetime import timedelta
+from uuid import uuid4
 
 from pydantic import UUID4
-from pymongo import AsyncMongoClient
+from pymongo import AsyncMongoClient, ReturnDocument, UpdateOne
 
 from ghga_event_schemas.pydantic_ import FileUploadState
+from hexkit.correlation import CorrelationIdContextError, get_correlation_id
+from hexkit.utils import now_utc_ms_prec
 from ucs.constants import COUNTED_UPLOAD_STATES
-from ucs.ports.outbound.dao import BoxStatsAggregatorPort
+from ucs.ports.outbound.dao import (
+    BoxStatsAggregatorPort,
+    BoxStatsClaim,
+    BoxStatsQueuePort,
+)
 
 
 class MongoDbBoxStatsAggregator(BoxStatsAggregatorPort):
@@ -86,3 +95,91 @@ class MongoDbBoxStatsAggregator(BoxStatsAggregatorPort):
             key = group["_id"]
             counts.setdefault(key["box_id"], {})[key["state"]] = group["count"]
         return counts
+
+
+class MongoDbBoxStatsQueue(BoxStatsQueuePort):
+    """Keeps one document per queued box: its mark count and who holds its claim.
+
+    This bypasses the hexkit DAO because marking has to be one atomic increment, which
+    the DAO does not offer, and claiming has to be one atomic find-and-update.
+    """
+
+    def __init__(
+        self,
+        *,
+        client: AsyncMongoClient,
+        db_name: str,
+        collection_name: str,
+        claim_seconds: float,
+    ):
+        self._collection = client[db_name][collection_name]
+        self._claim_duration = timedelta(seconds=claim_seconds)
+        self._owner = uuid4()
+
+    @staticmethod
+    def _update() -> dict:
+        update: dict = {"$inc": {"seq": 1}}
+        # The refresh runs under the correlation ID of the request that marked last
+        with contextlib.suppress(CorrelationIdContextError):
+            update["$set"] = {"correlation_id": get_correlation_id()}
+        return update
+
+    async def queue(self, *, box_id: UUID4) -> None:
+        """Queue the box for a stats refresh, under the current correlation ID."""
+        await self._collection.update_one({"_id": box_id}, self._update(), upsert=True)
+
+    async def queue_all(self, *, box_ids: Collection[UUID4]) -> None:
+        """Queue several boxes for a stats refresh."""
+        if box_ids:
+            await self._collection.bulk_write(
+                [
+                    UpdateOne({"_id": box_id}, self._update(), upsert=True)
+                    for box_id in box_ids
+                ],
+                ordered=False,
+            )
+
+    async def claim(self) -> BoxStatsClaim | None:
+        """Claim a queued box that no other worker holds."""
+        now = now_utc_ms_prec()
+        document = await self._collection.find_one_and_update(
+            # A box that was never claimed has no `claimed_until`, which matches None
+            {"$or": [{"claimed_until": None}, {"claimed_until": {"$lte": now}}]},
+            {
+                "$set": {
+                    "claimed_until": now + self._claim_duration,
+                    "owner": self._owner,
+                }
+            },
+            return_document=ReturnDocument.AFTER,
+        )
+        if document is None:
+            return None
+        return BoxStatsClaim(
+            box_id=document["_id"],
+            seq=document["seq"],
+            correlation_id=document.get("correlation_id"),
+        )
+
+    async def release(self, *, claim: BoxStatsClaim, wait_seconds: float) -> None:
+        """Remove a claimed box from the queue, unless it was queued again."""
+        deleted = await self._collection.delete_one(
+            {"_id": claim.box_id, "seq": claim.seq, "owner": self._owner}
+        )
+        if deleted.deleted_count:
+            return
+        # Queued again since the claim. Extend the claim for another refresh
+        if not await self._hold(box_id=claim.box_id, seconds=wait_seconds):
+            raise self.ClaimLostError(box_id=claim.box_id)
+
+    async def postpone(self, *, box_id: UUID4, seconds: float) -> None:
+        """Keep a claimed box queued, extending the claim."""
+        await self._hold(box_id=box_id, seconds=seconds)
+
+    async def _hold(self, *, box_id: UUID4, seconds: float) -> bool:
+        """Postpone the box if this worker still holds it; return whether it does."""
+        result = await self._collection.update_one(
+            {"_id": box_id, "owner": self._owner},
+            {"$set": {"claimed_until": now_utc_ms_prec() + timedelta(seconds=seconds)}},
+        )
+        return bool(result.matched_count)

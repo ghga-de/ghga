@@ -17,8 +17,10 @@
 
 __all__ = ["JointFixture", "joint_fixture"]
 
+import math
+import time
 from collections.abc import AsyncGenerator, Collection
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import httpx2
 import pytest
@@ -53,7 +55,12 @@ from ucs.core.controller import UploadController
 from ucs.core.models import FileUpload, FileUploadBox, UploadActivity
 from ucs.inject import prepare_core, prepare_event_subscriber, prepare_rest_app
 from ucs.ports.inbound.controller import UploadControllerPort
-from ucs.ports.outbound.dao import BoxStatsAggregatorPort, FileUploadDao
+from ucs.ports.outbound.dao import (
+    BoxStatsAggregatorPort,
+    BoxStatsClaim,
+    BoxStatsQueuePort,
+    FileUploadDao,
+)
 from ucs.ports.outbound.storage import S3ClientPort
 
 
@@ -87,6 +94,43 @@ class InMemBoxStatsAggregator(BoxStatsAggregatorPort):
             box_counts = counts.setdefault(file_upload.box_id, {})
             box_counts[file_upload.state] = box_counts.get(file_upload.state, 0) + 1
         return counts
+
+
+@dataclass
+class _QueueEntry:
+    seq: int = 0
+    # Infinite while claimed, as the claims of this queue never run out
+    claimable_at: float = 0.0
+
+
+@dataclass
+class InMemBoxStatsQueue(BoxStatsQueuePort):
+    """In-memory box stats queue for unit tests, whose claims never run out."""
+
+    entries: dict[UUID4, _QueueEntry] = field(default_factory=dict)
+
+    async def queue(self, *, box_id: UUID4) -> None:
+        self.entries.setdefault(box_id, _QueueEntry()).seq += 1
+
+    async def queue_all(self, *, box_ids: Collection[UUID4]) -> None:
+        for box_id in box_ids:
+            await self.queue(box_id=box_id)
+
+    async def claim(self) -> BoxStatsClaim | None:
+        for box_id, entry in self.entries.items():
+            if entry.claimable_at <= time.monotonic():
+                entry.claimable_at = math.inf
+                return BoxStatsClaim(box_id=box_id, seq=entry.seq, correlation_id=None)
+        return None
+
+    async def release(self, *, claim: BoxStatsClaim, wait_seconds: float) -> None:
+        if self.entries[claim.box_id].seq == claim.seq:
+            del self.entries[claim.box_id]
+        else:
+            await self.postpone(box_id=claim.box_id, seconds=wait_seconds)
+
+    async def postpone(self, *, box_id: UUID4, seconds: float) -> None:
+        self.entries[box_id].claimable_at = time.monotonic() + seconds
 
 
 @dataclass
@@ -168,6 +212,11 @@ class JointRig:
     object_storages: ObjectStorages
     controller: UploadController
     s3_client: S3ClientPort
+    box_stats_queue: InMemBoxStatsQueue
+
+    async def refresh_box_stats(self) -> None:
+        """Run the box stats worker once, as it runs after each mark in production."""
+        await self.controller.refresh_marked_box_stats()
 
     async def create_default_box(self) -> UUID4:
         """Create a box for the "test" storage alias with `max_size=TEST_MAX_BOX_SIZE`"""
@@ -219,6 +268,7 @@ def rig(config: ConfigFixture, patch_s3_calls) -> JointRig:
     storage.get_object_metadata = mock_get_object_metadata
 
     box_stats_aggregator = InMemBoxStatsAggregator(file_upload_dao=file_upload_dao)
+    box_stats_queue = InMemBoxStatsQueue()
 
     controller = UploadController(
         config=(_config),
@@ -226,6 +276,7 @@ def rig(config: ConfigFixture, patch_s3_calls) -> JointRig:
         file_upload_dao=(file_upload_dao),
         upload_activity_dao=upload_activity_dao,
         box_stats_aggregator=box_stats_aggregator,
+        box_stats_queue=box_stats_queue,
         s3_client=s3_client,
     )
 
@@ -237,4 +288,5 @@ def rig(config: ConfigFixture, patch_s3_calls) -> JointRig:
         object_storages=object_storages,
         controller=controller,
         s3_client=s3_client,
+        box_stats_queue=box_stats_queue,
     )
