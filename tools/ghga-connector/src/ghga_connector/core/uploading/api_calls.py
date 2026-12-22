@@ -26,7 +26,7 @@ from pydantic import UUID4, ValidationError
 from ghga_connector import exceptions
 from ghga_connector.config import get_upload_api_url
 from ghga_connector.constants import UPLOAD_LISTING_PAGE_SIZE
-from ghga_connector.core.api_calls.utils import is_service_healthy
+from ghga_connector.core.api_calls.utils import exception_id_of, is_service_healthy
 from ghga_connector.core.client import OpenUploadLimitReached
 from ghga_connector.core.uploading.structs import UploadedFileInfo
 from ghga_connector.core.work_package import WorkPackageClient
@@ -96,41 +96,43 @@ class UploadClient:
     ):
         """Translate unsuccessful status codes for calls to the Upload API"""
         work_package_id = self._work_package_client.package_id
+        # These need no exception ID, and an auth failure carries none
         match status_code:
-            case 400:
-                _handle_400(
-                    exception_id=response.json()["exception_id"],
-                    work_package_id=work_package_id,
-                )
             case 401 | 403:
                 raise exceptions.AuthorizationError()
+            case 429:
+                raise exceptions.TooManyRequestsError()
+
+        exception_id = exception_id_of(response)
+        if exception_id is None:
+            raise exceptions.UnexpectedError(
+                f"Upload API returned status code {status_code}"
+            )
+        match status_code:
+            case 400:
+                _handle_400(exception_id=exception_id, work_package_id=work_package_id)
             case 404:
                 _handle_404(
-                    exception_id=response.json()["exception_id"],
+                    exception_id=exception_id,
                     work_package_id=work_package_id,
                     file_alias=file_alias,
                     file_id=file_id,
                 )
             case 409:
                 _handle_409(
-                    exception_id=response.json()["exception_id"],
+                    exception_id=exception_id,
                     work_package_id=work_package_id,
                     file_upload_box_id=file_upload_box_id,
                     file_alias=file_alias,
                 )
-            case 429:
-                raise exceptions.TooManyRequestsError()
             case 507:
-                if response.json()["exception_id"] == "boxMaxSizeExceeded":
+                if exception_id == "boxMaxSizeExceeded":
                     raise exceptions.UploadBoxSizeExceededError(
                         file_alias=file_alias,  # type: ignore
                         file_upload_box_id=file_upload_box_id,  # type: ignore
                     )
             case 503:
-                _handle_503(
-                    exception_id=response.json()["exception_id"],
-                    file_alias=file_alias,
-                )
+                _handle_503(exception_id=exception_id, file_alias=file_alias)
 
         # If we didn't find a matching case, raise default error
         msg = f"Upload API returned status code {status_code}"

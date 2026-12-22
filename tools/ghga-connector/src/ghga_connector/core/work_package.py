@@ -61,7 +61,8 @@ class WorkPackageClient:
             data=encrypted_token, key=my_private_key.get_secret_value()
         )
 
-        # Per-instance cache so each instance (and its event loop) gets its own cache.
+        # Cache a work package's boxes, as they never change, so their IDs are fetched once.
+        self.get_package_box_ids = alru_cache(maxsize=1)(self._get_package_box_ids)
         self.get_upload_wot = alru_cache(
             maxsize=UPLOAD_WOT_CACHE_SIZE, typed=True, ttl=UPLOAD_WOT_CACHE_TIME
         )(self._get_upload_wot)
@@ -124,10 +125,12 @@ class WorkPackageClient:
         work_package = await self._get_work_package()
         return work_package["files"]
 
-    async def get_package_box_ids(self) -> tuple[UUID4, UUID4]:
+    async def _get_package_box_ids(self) -> tuple[UUID4, UUID4]:
         """Call Work Package API and retrieve the ResearchDataUploadBox and FileUploadBox IDs.
 
         Returns a 2-tuple containing the RDUB ID and FUB ID, in that order.
+
+        Cached per instance: call it as `get_package_box_ids()`.
 
         Raises:
             NoWorkPackageAccessError: If a 403 is received.

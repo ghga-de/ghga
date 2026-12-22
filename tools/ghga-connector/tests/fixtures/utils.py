@@ -15,6 +15,7 @@
 
 """Utils for Fixture handling"""
 
+import signal
 from pathlib import Path
 from unittest.mock import AsyncMock
 from uuid import UUID
@@ -72,11 +73,14 @@ def make_mock_uploader(
 @pytest.fixture()
 def patch_work_package_functions(monkeypatch):
     """Patches work package functions for up and download as well as input"""
-    box_ids_mock = AsyncMock()
-    box_ids_mock.return_value = (TEST_RDUB_ID, TEST_FUB_ID)
+
+    # A function rather than an AsyncMock, which the alru_cache around it can't wrap
+    async def get_package_box_ids(self) -> tuple[UUID, UUID]:
+        return TEST_RDUB_ID, TEST_FUB_ID
+
     monkeypatch.setattr(
-        "ghga_connector.core.work_package.WorkPackageClient.get_package_box_ids",
-        box_ids_mock,
+        "ghga_connector.core.work_package.WorkPackageClient._get_package_box_ids",
+        get_package_box_ids,
     )
     monkeypatch.setattr(
         "ghga_connector.core.work_package.get_work_package_token",
@@ -121,3 +125,18 @@ class RecordingClient(httpx2.AsyncClient):
     async def post(self, *args, **kwargs) -> httpx2.Response:
         """Record POST calls."""
         return await self._do_request("post", *args, **kwargs)
+
+
+@pytest.fixture()
+def sigint_net():
+    """Catch a SIGINT the code under test does not handle, which would otherwise end
+    the test run with KeyboardInterrupt, and record it.
+    """
+    caught: list[int] = []
+    previous = signal.signal(
+        signal.SIGINT, lambda signum, _frame: caught.append(signum)
+    )
+    try:
+        yield caught
+    finally:
+        signal.signal(signal.SIGINT, previous)
